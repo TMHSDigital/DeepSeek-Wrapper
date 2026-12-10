@@ -128,6 +128,7 @@ The following environment variables can be configured for deployment:
 | `DEEPSEEK_API_KEY` | Your DeepSeek API key (required) | None |
 | `DEEPSEEK_BASE_URL` | API base URL | https://api.deepseek.com/v1 |
 | `DEEPSEEK_DEFAULT_MODEL` | Default model name | deepseek-chat |
+| `DEEPSEEK_CONFIG_FILE` | Path to the local JSON settings file | `config.json` in the working directory |
 | `SESSION_SECRET_KEY` | Secret for session middleware | supersecret |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
 | `OPENWEATHERMAP_API_KEY` | API key for Weather tool |  |
@@ -137,6 +138,8 @@ The following environment variables can be configured for deployment:
 | `EMAIL_PASSWORD` | SMTP password |  |
 | `EMAIL_TEMPLATE_DIR` | Email templates directory | ./email_templates |
 | `WOLFRAM_ALPHA_APP_ID` | App ID for Wolfram Alpha tool |  |
+
+Settings use explicit client arguments first, then environment variables, then the JSON file, then built-in defaults. To start with a file, copy `config.example.json` to `config.json`. Loading settings does not write to disk; changes saved in the UI update the local file.
 
 ## Scaling Considerations
 

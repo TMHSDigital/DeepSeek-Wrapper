@@ -18,3 +18,5 @@ build/
 project_prompt.md
 api_key_links.md
 ./uploads
+# Local application settings
+/config.json
