@@ -1,0 +1,95 @@
+import pytest
+
+from deepseek_wrapper.utils.safe_markdown import is_safe_url, render_markdown
+
+
+@pytest.mark.parametrize(
+    "source, must_not_contain",
+    [
+        ("text <b onclick=x>bold</b>", "<b"),
+        ("<div>block</div>", "<div"),
+        ("[a](javascript:x)", "javascript"),
+        ("[a](&#106;avascript:x)", "avascript"),
+        ("[a](java\tscript:x)", "script:"),
+        ("![i](data:text/plain,x)", "data:"),
+        ("para\n{: onclick=\"x\" }", "onclick"),
+        ("para\n{: style=\"color:red\" }", "style"),
+    ],
+)
+def test_markdown_output_keeps_only_safe_markup(source, must_not_contain):
+    assert must_not_contain not in render_markdown(source)
+
+
+def test_markdown_still_renders_normal_content():
+    out = render_markdown(
+        "**bold** `code <x>`\n\n[site](https://example.com/?a=1&b=2) [doc](/docs) [mail](mailto:a@example.com)\n\n"
+        "|a|b|\n|:-|-:|\n|1|2|"
+    )
+    assert "<strong>bold</strong>" in out
+    assert "<code>code &lt;x&gt;</code>" in out
+    assert 'href="https://example.com/?a=1&amp;b=2"' in out
+    assert 'href="/docs"' in out
+    assert 'href="mailto:a@example.com"' in out
+    assert 'style="text-align: left;"' in out
+
+
+@pytest.mark.parametrize("url", ["https://a.example", "http://a.example", "/x", "#top", "page.html", "mailto:a@b"])
+def test_is_safe_url_accepts(url):
+    assert is_safe_url(url)
+
+
+@pytest.mark.parametrize("url", ["javascript:x", " JAVASCRIPT:x", "vbscript:x", "data:text/plain,x", "java\nscript:x"])
+def test_is_safe_url_rejects(url):
+    assert not is_safe_url(url)
+
+
+def test_chat_history_is_rendered_as_text(web_app, web_client, monkeypatch):
+    async def reply(*args, **kwargs):
+        return "Hi <i onclick=x>there</i>\n\n[go](javascript:x)"
+
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    monkeypatch.setattr(web_app.client, "async_chat_completion", reply)
+    monkeypatch.setattr(web_app, "process_model_response", lambda text, *a, **k: text)
+
+    web_client.post("/chat", data={"user_message": "a < b & <u>c</u>"})
+    web_client.post("/upload", files={"file": ("notes <b onclick=x>1.txt", b"hi", "text/plain")})
+    page = web_client.get("/").text
+
+    assert "a &lt; b &amp; &lt;u&gt;c&lt;/u&gt;" in page
+    assert "<u>c</u>" not in page
+    assert "&lt;i onclick=x&gt;there&lt;/i&gt;" in page
+    assert "javascript:" not in page
+    assert "notes &lt;b onclick=x&gt;1.txt" in page
+    assert "<b onclick=x>" not in page
+
+
+def test_uploads_are_served_with_safe_headers(web_app, tmp_path):
+    from fastapi.testclient import TestClient
+    from starlette.applications import Starlette
+    from starlette.routing import Mount
+
+    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "notes.txt").write_text("hello")
+    (tmp_path / "page.html").write_text("<p>hi</p>")
+    app = Starlette(routes=[Mount("/uploads", app=web_app.UploadFiles(directory=str(tmp_path)))])
+    client = TestClient(app)
+
+    image = client.get("/uploads/pic.png")
+    assert image.status_code == 200
+    assert image.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in image.headers
+
+    text = client.get("/uploads/notes.txt")
+    assert text.status_code == 200
+    assert text.headers["content-disposition"] == "attachment"
+
+    assert client.get("/uploads/page.html").status_code == 404
+
+
+def test_chat_page_sanitizes_rendered_markdown(web_client):
+    page = web_client.get("/").text
+
+    assert "dompurify@" in page and 'integrity="sha384-' in page
+    assert "container.innerHTML = sanitizeHtml(html);" in page
+    assert "${data.error}" not in page
+    assert "${data.message.content.replace" not in page

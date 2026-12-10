@@ -8,7 +8,7 @@ from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.utils import get_realtime_info
 import os
 from datetime import datetime
-import markdown as md
+import html
 import json
 import asyncio
 import traceback
@@ -28,6 +28,7 @@ try:
 except ImportError:
     PyPDF2 = None
 from deepseek_wrapper.utils.response_processor import extract_final_answer, process_model_response
+from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
 
 # Configure logging
@@ -132,7 +133,26 @@ except Exception as e:
 
 UPLOAD_DIR = os.path.join(BASE_DIR, '../uploads')
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+
+class UploadFiles(StaticFiles):
+    """Serve uploads without letting the browser treat them as pages.
+
+    Only allow-listed file types are served; images display inline and
+    everything else is sent as a download.
+    """
+
+    async def get_response(self, path, scope):
+        if os.path.splitext(path)[1].lower() not in ALLOWED_UPLOAD_EXTENSIONS:
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        response = await super().get_response(path, scope)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if not is_image(path):
+            response.headers["Content-Disposition"] = "attachment"
+        return response
+
+
+app.mount("/uploads", UploadFiles(directory=UPLOAD_DIR), name="uploads")
 
 MAX_FILE_CHARS = 4000  # Limit injected text for context
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -297,17 +317,18 @@ def render_history(history):
             
         if msg.get("file"):
             # File upload message
-            fname = msg["file"]["filename"]
-            ctype = msg["file"]["content_type"]
-            url = "/uploads/" + quote(msg["file"].get("stored_name") or display_filename(fname))
-            if is_image(fname):
+            raw_name = msg["file"]["filename"] or ""
+            fname = html.escape(raw_name)
+            ctype = html.escape(msg["file"].get("content_type") or "")
+            url = html.escape("/uploads/" + quote(msg["file"].get("stored_name") or display_filename(raw_name)))
+            if is_image(raw_name):
                 msg["content_html"] = f'<img src="{url}" alt="{fname}" style="max-width:200px;max-height:120px;" />'
             else:
                 msg["content_html"] = f'<a href="{url}" download>{fname}</a> <span style="font-size:0.9em;color:#888">({ctype})</span>'
         elif msg["role"] == "assistant":
-            msg["content_html"] = md.markdown(msg["content"], extensions=["extra", "sane_lists"])
+            msg["content_html"] = render_markdown(msg["content"])
         else:
-            msg["content_html"] = msg["content"]
+            msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
     return rendered
 
