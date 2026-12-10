@@ -1,4 +1,4 @@
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 setup(
     name="deepseek-wrapper",
@@ -13,6 +13,8 @@ setup(
     install_requires=[
         "httpx>=0.27.0",
         "python-dotenv>=1.0.1",
+        "pytz>=2024.1",
+        "requests>=2.32.0",
     ],
     python_requires=">=3.8",
     classifiers=[
@@ -20,4 +22,4 @@ setup(
         "License :: OSI Approved :: Apache Software License",
         "Operating System :: OS Independent",
     ],
-) 
+)
