@@ -5,10 +5,6 @@ from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
-# Default path for the config file, relative to the project root
-DEFAULT_CONFIG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 
-                                 "config.json")
-
 # Default configuration values
 DEFAULT_CONFIG = {
     "api_key": None,
@@ -19,55 +15,35 @@ DEFAULT_CONFIG = {
     "extract_answer_only": False  # Added setting to control answer extraction
 }
 
+def _config_path(config_file: Optional[str] = None) -> str:
+    return os.path.abspath(config_file or os.getenv("DEEPSEEK_CONFIG_FILE") or "config.json")
+
+
+def _load_saved_config(config_file: str) -> Dict[str, Any]:
+    try:
+        with open(config_file, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        logger.error("Error loading config file %s: %s", config_file, e)
+        return {}
+
+
 def load_config(config_file: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Load configuration from a JSON file.
-    
-    Args:
-        config_file: Path to the config file. If None, uses the default path.
-        
-    Returns:
-        Dictionary containing configuration values.
-    """
-    config_file = config_file or DEFAULT_CONFIG_FILE
-    
-    # Start with default configuration
-    config = DEFAULT_CONFIG.copy()
-    
-    # Try to load from environment variables first (higher priority than config file for secrets)
-    if os.getenv("DEEPSEEK_API_KEY"):
-        config["api_key"] = os.getenv("DEEPSEEK_API_KEY")
-    
-    if os.getenv("DEEPSEEK_BASE_URL"):
-        config["base_url"] = os.getenv("DEEPSEEK_BASE_URL")
-    elif os.getenv("DEEPSEEK_API_BASE_URL"):
-        # Back-compat for older env variable name
-        config["base_url"] = os.getenv("DEEPSEEK_API_BASE_URL")
-    
-    # Override with values from config file if it exists
-    if os.path.exists(config_file):
-        try:
-            with open(config_file, 'r') as f:
-                file_config = json.load(f)
-                
-            # Update config with values from file, except API key which should come from env vars
-            for key, value in file_config.items():
-                if key != "api_key" or not config["api_key"]:  # Don't override API key from env
-                    config[key] = value
-                    
-            logger.info(f"Loaded configuration from {config_file}")
-        except Exception as e:
-            logger.error(f"Error loading config file {config_file}: {str(e)}")
-    else:
-        logger.info(f"Config file {config_file} not found, using defaults")
-        
-        # Create the config file with default values if it doesn't exist
-        try:
-            save_config(config, config_file)
-        except Exception as e:
-            logger.warning(f"Could not create default config file: {str(e)}")
-    
+    """Read configuration without writing it. Environment overrides the file."""
+    config = {**DEFAULT_CONFIG, **_load_saved_config(_config_path(config_file))}
+    overrides = {
+        "api_key": os.getenv("DEEPSEEK_API_KEY"),
+        "base_url": os.getenv("DEEPSEEK_BASE_URL") or os.getenv("DEEPSEEK_API_BASE_URL"),
+        "default_model": os.getenv("DEEPSEEK_DEFAULT_MODEL"),
+    }
+    config.update({key: value for key, value in overrides.items() if value})
     return config
+
 
 def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bool:
     """
@@ -80,7 +56,7 @@ def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bo
     Returns:
         True if successful, False otherwise.
     """
-    config_file = config_file or DEFAULT_CONFIG_FILE
+    config_file = _config_path(config_file)
     
     try:
         # Create directory if it doesn't exist
@@ -91,7 +67,7 @@ def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bo
         if "api_key" in save_config:
             save_config["api_key"] = None
             
-        with open(config_file, 'w') as f:
+        with open(config_file, "w", encoding="utf-8") as f:
             json.dump(save_config, f, indent=2)
             
         logger.info(f"Saved configuration to {config_file}")
@@ -112,7 +88,8 @@ def update_config(key: str, value: Any, config_file: Optional[str] = None) -> bo
     Returns:
         True if successful, False otherwise.
     """
-    config = load_config(config_file)
+    config_file = _config_path(config_file)
+    config = _load_saved_config(config_file)
     config[key] = value
     return save_config(config, config_file)
 
@@ -128,4 +105,4 @@ def get_config_value(key: str, config_file: Optional[str] = None) -> Any:
         The value for the specified key, or None if the key doesn't exist.
     """
     config = load_config(config_file)
-    return config.get(key) 
+    return config.get(key)
