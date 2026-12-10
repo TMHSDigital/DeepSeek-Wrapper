@@ -1,0 +1,53 @@
+import os
+
+import pytest
+
+
+def _files_under(root):
+    found = []
+    for dirpath, _, files in os.walk(root):
+        found.extend(os.path.join(dirpath, f) for f in files)
+    return found
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["../notes.txt", "..\\notes.txt", "../../notes.txt", "/tmp/notes.txt", "C:\\temp\\notes.txt"],
+)
+def test_upload_stores_files_inside_upload_dir(web_app, web_client, tmp_path, filename):
+    resp = web_client.post("/upload", files={"file": (filename, b"hello", "text/plain")})
+
+    assert resp.status_code == 200
+    upload_root = os.path.realpath(web_app.UPLOAD_DIR)
+    written = [p for p in _files_under(tmp_path) if p.endswith(".txt")]
+    assert written, "the upload was not stored"
+    for path in written:
+        assert os.path.dirname(os.path.realpath(path)) == upload_root
+    body = resp.json()
+    assert body["filename"] == "notes.txt"
+    assert body["url"].startswith("/uploads/")
+    assert "notes" not in body["url"]
+
+
+def test_upload_rejects_disallowed_extension(web_app, web_client):
+    resp = web_client.post("/upload", files={"file": ("page.html", b"<p>hi</p>", "text/html")})
+
+    assert resp.status_code == 400
+    assert os.listdir(web_app.UPLOAD_DIR) == []
+
+
+def test_upload_rejects_oversized_file(web_app, web_client, monkeypatch):
+    monkeypatch.setattr(web_app, "MAX_UPLOAD_BYTES", 10)
+    resp = web_client.post("/upload", files={"file": ("big.txt", b"x" * 11, "text/plain")})
+
+    assert resp.status_code == 413
+    assert os.listdir(web_app.UPLOAD_DIR) == []
+
+
+def test_uploaded_text_is_added_to_history(web_client):
+    resp = web_client.post("/upload", files={"file": ("a.txt", b"some text", "text/plain")})
+
+    assert resp.status_code == 200
+    assert resp.json()["extracted"] is True
+    page = web_client.get("/")
+    assert resp.json()["url"] in page.text

@@ -838,7 +838,7 @@
                 const data = JSON.parse(xhr.responseText);
                 uploadStatus.textContent = '✓ Uploaded: ' + data.filename.substring(0,25)+(data.filename.length > 25 ? '...' : '');
                 if (data.content_type.startsWith('image/')) {
-                    const url = '/uploads/' + data.filename;
+                    const url = data.url;
                     imagePreview.innerHTML = `<img src="${url}" alt="${data.filename}" />`;
                 }
                 // Clear chips after successful upload

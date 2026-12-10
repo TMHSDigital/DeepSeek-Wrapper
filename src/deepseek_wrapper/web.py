@@ -13,7 +13,10 @@ import asyncio
 import traceback
 import logging
 import io
+import re
+import uuid
 from typing import Optional
+from urllib.parse import quote
 try:
     import docx
 except ImportError:
@@ -87,6 +90,36 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 MAX_FILE_CHARS = 4000  # Limit injected text for context
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".txt", ".pdf", ".doc", ".docx",
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+}
+
+
+def display_filename(filename):
+    """Return only the final path component of a client-supplied filename.
+
+    Used for display. It is never used to build a path on disk.
+    """
+    name = re.split(r"[\\/]", filename or "")[-1].strip()
+    return name[:255] or "upload"
+
+
+def new_upload_path(filename):
+    """Pick a server-generated storage name inside UPLOAD_DIR.
+
+    Returns (stored_name, absolute_path), or None if the extension is not allowed.
+    """
+    ext = os.path.splitext(display_filename(filename))[1].lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        return None
+    stored_name = uuid.uuid4().hex + ext
+    root = os.path.realpath(UPLOAD_DIR)
+    path = os.path.realpath(os.path.join(root, stored_name))
+    if os.path.commonpath([root, path]) != root:
+        return None
+    return stored_name, path
 
 # Function to update .env file with API keys
 def update_env_file(api_keys):
@@ -181,10 +214,11 @@ def render_history(history):
             # File upload message
             fname = msg["file"]["filename"]
             ctype = msg["file"]["content_type"]
+            url = "/uploads/" + quote(msg["file"].get("stored_name") or display_filename(fname))
             if is_image(fname):
-                msg["content_html"] = f'<img src="/uploads/{fname}" alt="{fname}" style="max-width:200px;max-height:120px;" />'
+                msg["content_html"] = f'<img src="{url}" alt="{fname}" style="max-width:200px;max-height:120px;" />'
             else:
-                msg["content_html"] = f'<a href="/uploads/{fname}" download>{fname}</a> <span style="font-size:0.9em;color:#888">({ctype})</span>'
+                msg["content_html"] = f'<a href="{url}" download>{fname}</a> <span style="font-size:0.9em;color:#888">({ctype})</span>'
         elif msg["role"] == "assistant":
             msg["content_html"] = md.markdown(msg["content"], extensions=["extra", "sane_lists"])
         else:
@@ -314,9 +348,16 @@ def extract_text_from_file(file_path, content_type):
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), request: Request = None):
-    file_location = os.path.join(UPLOAD_DIR, file.filename)
+    original_name = display_filename(file.filename)
+    target = new_upload_path(original_name)
+    if target is None:
+        return JSONResponse({"error": "File type not allowed"}, status_code=400)
+    stored_name, file_location = target
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        return JSONResponse({"error": "File too large"}, status_code=413)
     with open(file_location, "wb") as f:
-        f.write(await file.read())
+        f.write(data)
     extracted_text = extract_text_from_file(file_location, file.content_type)
     # Add file message to chat history if session is available
     if request is not None:
@@ -324,7 +365,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         history.append({
             "role": "user",
             "content": "",  # Add empty content field for API compatibility
-            "file": {"filename": file.filename, "content_type": file.content_type},
+            "file": {"filename": original_name, "stored_name": stored_name, "content_type": file.content_type},
             "timestamp": now_str()
         })
         # Inject extracted text as a user message if available
@@ -332,11 +373,16 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
             truncated = extracted_text[:MAX_FILE_CHARS]
             history.append({
                 "role": "user",
-                "content": f"[File: {file.filename}]\n\n{truncated}",
+                "content": f"[File: {original_name}]\n\n{truncated}",
                 "timestamp": now_str()
             })
         request.session["history"] = history
-    return JSONResponse({"filename": file.filename, "content_type": file.content_type, "extracted": bool(extracted_text)})
+    return JSONResponse({
+        "filename": original_name,
+        "url": f"/uploads/{stored_name}",
+        "content_type": file.content_type,
+        "extracted": bool(extracted_text),
+    })
 
 @app.get("/chat/stream")
 async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None), user_name: str = Query(None), user_avatar: str = Query(None)):
