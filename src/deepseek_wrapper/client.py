@@ -11,6 +11,13 @@ import asyncio
 
 logger = logging.getLogger(__name__)
 
+# Text tool-call parsing. Each pattern is written so that a match attempt
+# cannot backtrack over the rest of the input.
+MAX_TOOL_PARSE_CHARS = 100_000
+_JSON_BLOCK_PATTERN = re.compile(r"```json([^`]*)```")
+_CODE_BLOCK_PATTERN = re.compile(r"```\w*([^`]*)```")
+_FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\s*\(([^()]*)\)")
+
 class DeepSeekClient:
     """Client for interacting with DeepSeek LLM API."""
     def __init__(self, config: Optional[DeepSeekConfig] = None):
@@ -117,14 +124,15 @@ class DeepSeekClient:
             List of parsed tool calls with name and arguments
         """
         tool_calls = []
-        
+        # Every pattern below runs in linear time; the cap bounds the work further.
+        content = (content or "")[:MAX_TOOL_PARSE_CHARS]
+
         # Pattern 1: JSON format - {"name": "tool_name", "arguments": {...}}
-        json_pattern = r'```json\s*({[^`]*})\s*```'
-        json_matches = re.findall(json_pattern, content, re.DOTALL)
-        
+        json_matches = _JSON_BLOCK_PATTERN.findall(content)
+
         for match in json_matches:
             try:
-                data = json.loads(match)
+                data = json.loads(match.strip())
                 if isinstance(data, dict) and "name" in data and "arguments" in data:
                     tool_calls.append({
                         "name": data["name"],
@@ -134,15 +142,15 @@ class DeepSeekClient:
                 logger.warning(f"Failed to parse JSON tool call: {e}")
         
         # Pattern 2: Function-like syntax - tool_name(arg1="value1", arg2="value2")
-        func_pattern = r'(\w+)\s*\(\s*((?:[^,\)]+(?:,\s*)?)+)\)'
-        func_matches = re.findall(func_pattern, content)
-        
+        func_matches = _FUNC_CALL_PATTERN.findall(content)
+        code_blocks = _CODE_BLOCK_PATTERN.findall(content) if "```" in content else []
+
         for name, args_str in func_matches:
+            if not args_str.strip(" \t\r\n,"):
+                continue
             # Skip if it's likely a regular function in code example
-            if "```" in content:
-                code_blocks = re.findall(r'```(?:\w+)?\s*([^`]+)\s*```', content, re.DOTALL)
-                if any(name in block for block in code_blocks):
-                    continue
+            if any(name in block for block in code_blocks):
+                continue
             
             try:
                 # Parse arguments
