@@ -382,8 +382,6 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | GET | `/api/key-status` |
 | ✓ | GET | `/api/tool-status` |
 | ✓ | POST | `/api/clear-caches` |
-| ✓ | GET | `/api/test-weather` |
-| ✓ | GET | `/test-weather` |
 | ✓ | GET | `/api/models` |
 | ✓ | POST | `/api/set-model` |
 | ✓ | GET | `/api/config` |

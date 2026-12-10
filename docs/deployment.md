@@ -24,6 +24,8 @@ uvicorn src.deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 4
 
 This uses the Uvicorn ASGI server with multiple worker processes for better performance.
 
+The web UI has no login. It only answers requests whose `Host` header is listed in `ALLOWED_HOSTS` (default `localhost,127.0.0.1`), and it refuses state-changing requests sent from other sites. Before binding to `0.0.0.0`, set `ALLOWED_HOSTS` to the host names you serve it under, set a fixed `SESSION_SECRET_KEY`, and put it behind a reverse proxy that requires authentication.
+
 ## Docker Deployment
 
 ### Building the Docker Image
@@ -128,7 +130,8 @@ The following environment variables can be configured for deployment:
 | `DEEPSEEK_API_KEY` | Your DeepSeek API key (required) | None |
 | `DEEPSEEK_BASE_URL` | API base URL | https://api.deepseek.com/v1 |
 | `DEEPSEEK_DEFAULT_MODEL` | Default model name | deepseek-chat |
-| `SESSION_SECRET_KEY` | Secret for session middleware | supersecret |
+| `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
+| `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
 | `OPENWEATHERMAP_API_KEY` | API key for Weather tool |  |
 | `EMAIL_SMTP_SERVER` | SMTP server for Email tool | smtp.gmail.com |

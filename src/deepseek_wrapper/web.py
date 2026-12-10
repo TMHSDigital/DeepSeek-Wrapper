@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Stre
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.utils import get_realtime_info
 import os
@@ -14,9 +15,10 @@ import traceback
 import logging
 import io
 import re
+import secrets
 import uuid
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 try:
     import docx
 except ImportError:
@@ -37,8 +39,51 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
+def session_secret():
+    """Return SESSION_SECRET_KEY, or a random per-process secret if it is unset."""
+    secret = os.getenv("SESSION_SECRET_KEY")
+    if secret:
+        return secret
+    logger.warning(
+        "SESSION_SECRET_KEY is not set; using a random secret. "
+        "Chat sessions will not survive a restart."
+    )
+    return secrets.token_urlsafe(32)
+
+
+def allowed_hosts():
+    """Host names the app answers to, from ALLOWED_HOSTS (comma-separated)."""
+    raw = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1")
+    return [h.strip() for h in raw.split(",") if h.strip()]
+
+
+# Requests that change state must come from this app's own pages.
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+STATEFUL_GET_PATHS = {"/chat/stream"}
+
+
+def is_cross_site(request: Request) -> bool:
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return urlsplit(origin).netloc != request.headers.get("host", "")
+    return False
+
+
 app = FastAPI()
-app.add_middleware(SessionMiddleware, secret_key=os.getenv("SESSION_SECRET_KEY", "supersecret"))
+
+
+@app.middleware("http")
+async def reject_cross_site_requests(request: Request, call_next):
+    if (request.method not in SAFE_METHODS or request.url.path in STATEFUL_GET_PATHS) and is_cross_site(request):
+        return JSONResponse({"error": "Cross-site request refused"}, status_code=403)
+    return await call_next(request)
+
+
+app.add_middleware(SessionMiddleware, secret_key=session_secret())
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -121,10 +166,39 @@ def new_upload_path(filename):
         return None
     return stored_name, path
 
+ENV_FILE = os.path.join(BASE_DIR, '../.env')
+
+# Settings the web UI may write to .env. Anything else is refused.
+SETTABLE_ENV_KEYS = {
+    "SEARCH_API_KEY",
+    "SEARCH_ENGINE_ID",
+    "OPENWEATHERMAP_API_KEY",
+    "EMAIL_SMTP_SERVER",
+    "EMAIL_SMTP_PORT",
+    "EMAIL_USERNAME",
+    "EMAIL_PASSWORD",
+    "WOLFRAM_ALPHA_APP_ID",
+}
+
+# Config keys the web UI may change through /api/set-config, with their type.
+SETTABLE_CONFIG_KEYS = {"extract_answer_only": bool}
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def is_json_request(request: Request) -> bool:
+    content_type = request.headers.get("content-type", "")
+    return content_type.split(";")[0].strip().lower() == "application/json"
+
+
+def quote_env_value(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 # Function to update .env file with API keys
 def update_env_file(api_keys):
-    env_path = os.path.join(BASE_DIR, '../.env')
-    
+    env_path = ENV_FILE
+
     # Read existing .env content
     env_content = {}
     if os.path.exists(env_path):
@@ -136,7 +210,7 @@ def update_env_file(api_keys):
                     env_content[key.strip()] = value.strip()
     
     # Update with new values
-    env_content.update(api_keys)
+    env_content.update({key: quote_env_value(value) for key, value in api_keys.items()})
     
     # Write back to .env file
     with open(env_path, 'w') as f:
@@ -148,14 +222,25 @@ def update_env_file(api_keys):
 @app.post("/save_api_keys")
 async def save_api_keys(request: Request):
     try:
+        if not is_json_request(request):
+            return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
-        
+        if not isinstance(data, dict):
+            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
+
+        unknown = sorted(k for k in data if k not in SETTABLE_ENV_KEYS)
+        if unknown:
+            return JSONResponse({"success": False, "error": f"Unsupported setting(s): {', '.join(unknown)}"}, status_code=400)
+
         # Validate data
         api_keys = {}
         for key, value in data.items():
-            if key and value and isinstance(value, str):
-                api_keys[key] = value.strip()
-        
+            if value and isinstance(value, str):
+                value = value.strip()
+                if _CONTROL_CHARS.search(value):
+                    return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
+                api_keys[key] = value
+
         # Update .env file
         success = update_env_file(api_keys)
         
@@ -639,50 +724,6 @@ async def clear_tool_caches(request: Request, tool_name: Optional[str] = None):
             "error": str(e)
         }, status_code=500)
 
-@app.get("/api/test-weather")
-async def test_weather():
-    """Test endpoint for the weather tool."""
-    try:
-        # Check if the weather tool is registered
-        from deepseek_wrapper.tools import WeatherTool
-        
-        # Check OpenWeatherMap API key
-        api_key = os.getenv("OPENWEATHERMAP_API_KEY")
-        if not api_key:
-            return JSONResponse({
-                "success": False, 
-                "error": "No OpenWeatherMap API key configured", 
-                "env_vars": {k: bool(v) for k, v in os.environ.items() if "API" in k}
-            })
-        
-        # Create and test the weather tool
-        weather_tool = WeatherTool()
-        result = weather_tool.run(location="New York", forecast_days=1)
-        
-        return JSONResponse({
-            "success": True,
-            "result": result,
-            "api_key_found": bool(api_key),
-            "api_key_masked": api_key[:4] + "****" + api_key[-4:] if api_key and len(api_key) > 8 else None
-        })
-    except Exception as e:
-        logger.error(f"Error testing weather tool: {str(e)}", exc_info=True)
-        return JSONResponse({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }, status_code=500)
-
-@app.get("/test-weather")
-async def simple_test_weather():
-    """Simple test endpoint for the weather tool."""
-    api_key = os.getenv("OPENWEATHERMAP_API_KEY")
-    return JSONResponse({
-        "api_key_exists": bool(api_key),
-        "api_key_masked": api_key[:4] + "****" + api_key[-4:] if api_key and len(api_key) > 8 else None,
-        "env_keys": {k: "exists" for k in os.environ.keys() if "API" in k or "KEY" in k}
-    })
-
 @app.get("/api/models")
 async def get_models():
     """Get available models and current default model."""
@@ -718,6 +759,8 @@ async def set_model(request: Request):
         )
     
     try:
+        if not is_json_request(request):
+            return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
         model_name = data.get("model")
         
@@ -770,16 +813,30 @@ async def get_config():
 async def set_config(request: Request):
     """Set a specific configuration value."""
     try:
+        if not is_json_request(request):
+            return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
         key = data.get("key")
         value = data.get("value")
-        
+
         if not key:
             return JSONResponse(
                 {"success": False, "error": "Key is required"},
                 status_code=400
             )
-        
+
+        expected_type = SETTABLE_CONFIG_KEYS.get(key)
+        if expected_type is None:
+            return JSONResponse(
+                {"success": False, "error": f"Setting '{key}' cannot be changed here"},
+                status_code=400
+            )
+        if not isinstance(value, expected_type):
+            return JSONResponse(
+                {"success": False, "error": f"Setting '{key}' must be a {expected_type.__name__}"},
+                status_code=400
+            )
+
         success = update_config(key, value)
         
         if success:
