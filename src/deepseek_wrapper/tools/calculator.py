@@ -78,7 +78,7 @@ class CalculatorTool(Tool[Dict[str, Any]]):
         Returns:
             Dictionary containing the result and metadata
         """
-        self.logger.info(f"Evaluating expression: {expression}")
+        self.logger.debug(f"Evaluating an expression of {len(expression)} characters")
 
         # Errors propagate so Tool.run reports a failed (and uncached) result.
         processed_expr = self._preprocess_expression(expression)

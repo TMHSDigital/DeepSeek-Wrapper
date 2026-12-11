@@ -70,7 +70,7 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         units = units.lower() if units in ["metric", "imperial"] else "metric"
         timeout = max(1, min(30, timeout))  # Clamp between 1 and 30
         
-        self.logger.info(f"Querying Wolfram Alpha: '{query}' (units: {units})")
+        self.logger.info(f"Querying Wolfram Alpha (units: {units})")
         
         try:
             if not self.app_id:

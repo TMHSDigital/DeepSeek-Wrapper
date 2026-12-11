@@ -177,7 +177,7 @@ class WebSearchTool(Tool[Dict[str, Any]]):
         num_results = max(1, min(10, num_results))  # Clamp between 1 and 10
         
         # Log the search attempt
-        self.logger.info(f"Searching for: '{query}' (max results: {num_results})")
+        self.logger.info(f"Searching the web (max results: {num_results})")
         
         try:
             # Validate credentials on first use or if validation has expired

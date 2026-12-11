@@ -154,7 +154,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
         forecast_days = max(0, min(7, forecast_days))  # Clamp between 0 and 7
         units = units.lower() if units in ["metric", "imperial"] else "metric"
         
-        self.logger.info(f"Getting weather for location: '{location}' (forecast days: {forecast_days})")
+        self.logger.info(f"Getting weather (forecast days: {forecast_days})")
         
         try:
             # Validate API key on first use or if validation has expired

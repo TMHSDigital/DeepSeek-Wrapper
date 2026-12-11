@@ -212,12 +212,12 @@ class EmailTool(Tool[Dict[str, Any]]):
             
         # Send email
         try:
-            self.logger.info(f"Sending email to {len(recipients)} recipients with subject: {subject}")
+            self.logger.info(f"Sending email to {len(recipients)} recipients")
             
             # For safety in development/testing, log but don't actually send
             # REMOVE THIS CONDITION FOR PRODUCTION USE
             if os.getenv("EMAIL_DRY_RUN") == "true":
-                self.logger.info("DRY RUN MODE: Email would be sent to: " + ", ".join(recipients))
+                self.logger.info(f"DRY RUN MODE: email to {len(recipients)} recipients not sent")
                 return {
                     "status": "success", 
                     "message": "[DRY RUN] Email would be sent successfully",

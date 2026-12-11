@@ -191,7 +191,7 @@ class Tool(ABC, Generic[T]):
                         self.logger.info(f"Cleaned up {removed} expired cache entries for tool '{self.name}'")
             
             # Run the actual tool implementation
-            self.logger.info(f"Running tool '{self.name}' with params: {kwargs}")
+            self.logger.info(f"Running tool '{self.name}' with params: {sorted(kwargs)}")
             result = self._run(**kwargs)
             self.logger.info(f"Tool '{self.name}' completed successfully")
             

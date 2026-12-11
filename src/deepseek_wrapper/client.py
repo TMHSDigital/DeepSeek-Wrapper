@@ -195,7 +195,7 @@ class DeepSeekClient:
             tool_name = call.get("name")
             args = call.get("arguments", {})
             
-            logger.info(f"Executing tool call: {tool_name} with args: {args}")
+            logger.info("Executing tool call: %s (arguments: %s)", tool_name, sorted(args) if isinstance(args, dict) else "?")
             
             try:
                 result = self._tool_registry.run_tool(tool_name, **args)
@@ -625,7 +625,8 @@ class DeepSeekClient:
         if tools:
             payload["tools"] = tools
         url = f"{self.config.base_url}/chat/completions"
-        logger.debug(f"Streaming request to DeepSeek API: URL={url}, payload={json.dumps(payload, indent=2)}")
+        logger.debug("Streaming request: model=%s, %d messages, tools=%d",
+                     payload["model"], len(messages), len(tools or []))
 
         calls: Dict[int, Dict[str, str]] = {}
         try:

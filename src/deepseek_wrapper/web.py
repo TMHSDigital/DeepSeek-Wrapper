@@ -33,8 +33,14 @@ from deepseek_wrapper.utils.response_processor import extract_final_answer, proc
 from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
 
-# Configure logging
-logging.basicConfig(level=logging.DEBUG)
+# Logging: the package logs at LOG_LEVEL (default INFO). Message content is never
+# logged; DEBUG adds metadata such as message counts and lengths.
+_package_logger = logging.getLogger("deepseek_wrapper")
+_package_logger.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
+if not logging.getLogger().handlers and not _package_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
+    _package_logger.addHandler(_handler)
 logger = logging.getLogger(__name__)
 
 # Determine base directory for resources
@@ -442,7 +448,7 @@ async def chat(request: Request, user_message: str = Form(...)):
             
             # Log tool usage if any
             if tool_usage:
-                logger.info(f"Tools used in conversation: {tool_usage}")
+                logger.info("Tools used in conversation: %s", [u.get("tool_name") for u in tool_usage])
         else:
             # Fall back to regular chat completion
             logger.info("Using regular chat completion (no tools registered)")
@@ -609,9 +615,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 # Skip file messages for the API call, as DeepSeek doesn't support them natively
                 if "file" not in msg:
                     formatted_history.append({"role": msg["role"], "content": msg["content"]})
-                else:
-                    print(f"DEBUG: chat_stream - Skipping file message in history: {msg}")
-        print(f"DEBUG: chat_stream - Formatted history for API: {json.dumps(formatted_history)}")
+        logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
         user_msg = {"role": "user", "content": user_message, "timestamp": now_str()}
         formatted_history.append({"role": "user", "content": user_message})
@@ -619,7 +623,6 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         history.append(user_msg)
         save_history(request, history)
         async def event_generator():
-            print(f"DEBUG: chat_stream - Processing user message: '{user_msg['content']}'")
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
             await asyncio.sleep(0.1)
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
@@ -639,7 +642,6 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     if event["type"] != "content":
                         continue
                     content_chunk = event["text"]
-                    print(f"DEBUG: chat_stream - Received chunk from DeepSeek: '{content_chunk}'") # Critical log
                     collected_content.append(content_chunk)
                     yield f"data: {json.dumps({'type': 'content_chunk', 'chunk': content_chunk})}\n\n"
                 
@@ -665,7 +667,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 if reasoning:
                     # Kept for display only; chat_stream never sends it back to the API.
                     complete_msg["reasoning"] = reasoning
-                print(f"DEBUG: chat_stream - Streaming complete. Full AI content: '{complete_msg['content']}'")
+                logger.debug("chat_stream: reply complete (%d chars, %d reasoning chars)",
+                             len(complete_msg["content"]), len(reasoning))
                 last_user_msg_idx = -1
                 for i in range(len(history) - 1, -1, -1):
                     if history[i]["role"] == "user":
@@ -676,11 +679,10 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 else:
                     history.append(complete_msg)
                 save_history(request, history)
-                print(f"DEBUG: chat_stream - Session history updated (last 3): {history[-3:]}")
                 yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
             except Exception as e:
                 error_msg = str(e)
-                print(f"ERROR: chat_stream - Exception during DeepSeek stream: {error_msg}\nTraceback: {traceback.format_exc()}")
+                logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)
                 yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
                 error_response_for_history = {"role": "assistant", "content": f"Error communicating with AI: {error_msg}", "timestamp": now_str()}
                 last_user_msg_idx = -1
@@ -693,10 +695,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 else:
                     history.append(error_response_for_history)
                 save_history(request, history)
-                print(f"DEBUG: chat_stream - Session history updated after error (last 3): {history[-3:]}")
         return StreamingResponse(event_generator(), media_type="text/event-stream")
     except Exception as e:
-        print(f"ERROR: chat_stream - Outer exception: {str(e)}\nTraceback: {traceback.format_exc()}")
+        logger.error("chat_stream: %s", e, exc_info=True)
         return JSONResponse({"error": str(e)}, status_code=500)
 
 @app.get("/api/key-status")
