@@ -241,7 +241,14 @@
                         assistantMsgElement = currentAssistantBubble.querySelector('.thinking-details .content.streaming-content');
                         scrollChat();
                         break;
-                        
+
+                    case 'tool_call':
+                        if (currentAssistantBubble) {
+                            const title = currentAssistantBubble.querySelector('.thinking-title span');
+                            if (title) title.textContent = `Using ${data.name}…`;
+                        }
+                        break;
+
                     case 'content_chunk':
                         if (assistantMsgElement) {
                             const chunk = data.chunk;

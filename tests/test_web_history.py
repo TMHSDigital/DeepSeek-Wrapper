@@ -14,6 +14,7 @@ def stream_replies(web_app, monkeypatch):
             yield part
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     return replies
 
 
@@ -43,6 +44,7 @@ def test_earlier_turns_are_sent_to_the_model(web_app, web_client, monkeypatch):
         yield "reply"
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     _stream(web_client, "one")
     _stream(web_client, "two")
 

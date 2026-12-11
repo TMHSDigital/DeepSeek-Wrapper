@@ -617,51 +617,158 @@ class DeepSeekClient:
         raise RuntimeError(f"Failed after {max_attempts} attempts")
         
     async def _async_chat_completion_stream_impl(self, messages: List[Dict[str, str]], **kwargs) -> AsyncGenerator[str, None]:
-        """Internal implementation of streaming chat completion."""
+        """Internal implementation of streaming chat completion (answer text only)."""
+        async for event in self._stream_events(messages, **kwargs):
+            if event["type"] == "content":
+                yield event["text"]
+
+    async def _stream_events(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
+                             **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
+        """Stream one chat completion as typed events.
+
+        Yields ``{"type": "content", "text": ...}`` for answer text,
+        ``{"type": "reasoning", "text": ...}`` for reasoning text, and, when
+        the model asks for tools, one final
+        ``{"type": "tool_calls", "calls": [{"id", "name", "arguments"}]}``
+        where ``arguments`` is the raw JSON string from the model.
+        """
         payload = {
             "model": kwargs.get("model", self.config.default_model),
             "messages": messages,
             "max_tokens": kwargs.get("max_tokens", 256),
             "stream": True,  # Enable streaming
-            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream")},
+            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream", "tools")},
         }
+        if tools:
+            payload["tools"] = tools
         url = f"{self.config.base_url}/chat/completions"
         logger.debug(f"Streaming request to DeepSeek API: URL={url}, payload={json.dumps(payload, indent=2)}")
-        
+
+        calls: Dict[int, Dict[str, str]] = {}
         try:
             async with self._async_client.stream('POST', url, json=payload, headers=self._headers) as resp:
                 if resp.status_code == 401:
                     raise DeepSeekAuthError("Invalid or missing API key.")
                 logger.debug(f"DeepSeek API response status: {resp.status_code}")
-                logger.debug(f"DeepSeek API response headers: {resp.headers}")
+                if resp.status_code >= 400:
+                    await resp.aread()
                 resp.raise_for_status()
                 buffer = ""
+                done = False
                 async for chunk in resp.aiter_text():
                     buffer += chunk
-                    while "\n" in buffer:
+                    while "\n" in buffer and not done:
                         line, buffer = buffer.split("\n", 1)
                         line = line.strip()
                         if not line or not line.startswith("data: "):
                             continue
                         data = line[6:]
                         if data.strip() == "[DONE]":
-                            return
+                            done = True
+                            break
                         try:
                             chunk_data = json.loads(data)
-                            if 'choices' in chunk_data and len(chunk_data['choices']) > 0:
-                                delta = chunk_data['choices'][0].get('delta', {})
-                                content = delta.get('content')
-                                if content:
-                                    yield content
-                        except Exception as e:
+                        except ValueError as e:
                             logger.error(f"Error processing chunk: {e}")
                             continue
+                        choices = chunk_data.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        if delta.get("reasoning_content"):
+                            yield {"type": "reasoning", "text": delta["reasoning_content"]}
+                        if delta.get("content"):
+                            yield {"type": "content", "text": delta["content"]}
+                        for part in delta.get("tool_calls") or []:
+                            call = calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                            function = part.get("function") or {}
+                            call["id"] = part.get("id") or call["id"]
+                            call["name"] += function.get("name") or ""
+                            call["arguments"] += function.get("arguments") or ""
+                    if done:
+                        break
         except httpx.HTTPStatusError as e:
             raise _api_error_from_response(e.response) from e
         except DeepSeekAPIError:
             raise
         except Exception as e:
             raise DeepSeekAPIError(str(e)) from e
+
+        if calls:
+            ordered = [calls[i] for i in sorted(calls)]
+            for n, call in enumerate(ordered):
+                call["id"] = call["id"] or f"call_{n}"
+            yield {"type": "tool_calls", "calls": ordered}
+
+    async def async_chat_completion_stream_with_tools(self, messages: List[Dict[str, Any]],
+                                                      max_tool_rounds: int = 3,
+                                                      **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
+        """Stream a chat completion, running registered tools the model asks for.
+
+        Uses DeepSeek's native ``tools`` parameter. Between tool rounds the
+        tools run in a worker thread and their results are sent back as
+        ``tool`` messages. Yields the events of ``_stream_events`` (except
+        ``tool_calls``), plus ``{"type": "tool_call", "name": ...}`` before a
+        tool runs and ``{"type": "tool_result", "name": ..., "success": ...}``
+        after. If the model rejects the ``tools`` parameter before producing
+        any output, the request is repeated without tools.
+
+        The caller's ``messages`` are not modified.
+        """
+        history = [dict(m) for m in messages]
+        tools = [{"type": "function", "function": schema} for schema in self._get_tools_as_functions()]
+
+        for round_number in range(max_tool_rounds + 1):
+            offer_tools = tools if round_number < max_tool_rounds else None
+            calls = None
+            produced = False
+            try:
+                async for event in self._stream_events(history, tools=offer_tools, **kwargs):
+                    if event["type"] == "tool_calls":
+                        calls = event["calls"]
+                    else:
+                        produced = True
+                        yield event
+            except DeepSeekAPIError as e:
+                if not (offer_tools and not produced and e.status_code == 400):
+                    raise
+                logger.warning(f"Model rejected tool definitions, continuing without tools: {e}")
+                tools = []
+                async for event in self._stream_events(history, **kwargs):
+                    if event["type"] != "tool_calls":
+                        yield event
+                return
+
+            if not calls:
+                return
+
+            history.append({
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+                    for c in calls
+                ],
+            })
+            for call in calls:
+                yield {"type": "tool_call", "name": call["name"]}
+                try:
+                    arguments = json.loads(call["arguments"] or "{}")
+                    if not isinstance(arguments, dict):
+                        raise ValueError("arguments must be a JSON object")
+                except ValueError as e:
+                    result = {"tool_name": call["name"], "success": False, "result": None,
+                              "error": f"Invalid arguments: {e}"}
+                else:
+                    result = (await asyncio.to_thread(
+                        self._execute_tool_calls, [{"name": call["name"], "arguments": arguments}]))[0]
+                content = result["result"] if result["success"] else {"error": result["error"]}
+                history.append({
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": content if isinstance(content, str) else json.dumps(content, default=str),
+                })
+                yield {"type": "tool_result", "name": call["name"], "success": result["success"]}
 
     def _format_tool_instructions(self, function_defs: List[Dict[str, Any]]) -> str:
         """Format tool instructions for the system message.

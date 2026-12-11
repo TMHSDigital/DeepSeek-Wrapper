@@ -547,6 +547,17 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         "extracted": bool(extracted_text),
     })
 
+async def stream_reply_events(messages):
+    """Stream the model's reply as events, running registered tools when asked."""
+    options = {"model": client.get_default_model(), "temperature": 0.7, "max_tokens": 2048}
+    if client.list_tools():
+        async for event in client.async_chat_completion_stream_with_tools(messages, **options):
+            yield event
+    else:
+        async for text in client.async_chat_completion_stream(messages, **options):
+            yield {"type": "content", "text": text}
+
+
 @app.get("/chat/stream")
 async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None), user_name: str = Query(None), user_avatar: str = Query(None)):
     """Stream chat responses using Server-Sent Events."""
@@ -602,13 +613,13 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             try:
                 collected_content = []
                 
-                # Directly iterate over the async generator without awaiting it first
-                async for content_chunk in client.async_chat_completion_stream(
-                    formatted_history, 
-                    model=client.get_default_model(),
-                    temperature=0.7,
-                    max_tokens=2048
-                ):
+                async for event in stream_reply_events(formatted_history):
+                    if event["type"] == "tool_call":
+                        yield f"data: {json.dumps({'type': 'tool_call', 'name': event['name']})}\n\n"
+                        continue
+                    if event["type"] != "content":
+                        continue
+                    content_chunk = event["text"]
                     print(f"DEBUG: chat_stream - Received chunk from DeepSeek: '{content_chunk}'") # Critical log
                     collected_content.append(content_chunk)
                     yield f"data: {json.dumps({'type': 'content_chunk', 'chunk': content_chunk})}\n\n"
