@@ -60,12 +60,12 @@ def test_web_stream_sends_reasoning_separately_and_never_back(web_app, web_clien
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
     monkeypatch.setattr(web_app, "get_config_value", lambda key: True)  # extract_answer_only on
 
-    events = _events(web_client.get("/chat/stream", params={"user_message": "2+2?"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "2+2?"}))
     assert {"type": "reasoning_chunk", "chunk": "step <1>"} in events
     assert events[-1]["message"]["content"] == "The result is 4."
     assert events[-1]["message"]["reasoning"] == "step <1>"
 
-    web_client.get("/chat/stream", params={"user_message": "next"})
+    web_client.post("/chat/stream", json={"user_message": "next"})
     assert all("reasoning" not in m for m in sent[1])
     assert all("step <1>" not in m["content"] for m in sent[1])
 
