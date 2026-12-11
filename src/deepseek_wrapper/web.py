@@ -84,11 +84,17 @@ def is_cross_site(request: Request) -> bool:
 app = FastAPI()
 
 
+# Pages load images only from this site (and data:/blob: URLs).
+CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:"
+
+
 @app.middleware("http")
 async def reject_cross_site_requests(request: Request, call_next):
     if (request.method not in SAFE_METHODS or request.url.path in STATEFUL_GET_PATHS) and is_cross_site(request):
         return JSONResponse({"error": "Cross-site request refused"}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    return response
 
 
 app.add_middleware(SessionMiddleware, secret_key=session_secret())

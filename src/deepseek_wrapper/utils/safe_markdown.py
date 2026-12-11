@@ -1,8 +1,9 @@
 """Render chat Markdown to HTML that is safe to insert into the page.
 
-Raw HTML in the source is shown as text, links and images may only use
-http, https or mailto URLs (or relative ones), and only a fixed set of
-attributes survives on the generated elements.
+Raw HTML in the source is shown as text, links may only use http, https
+or mailto URLs (or relative ones), images are shown only from this site
+(others become links), and only a fixed set of attributes survives on the
+generated elements.
 """
 import html
 import re
@@ -19,6 +20,25 @@ _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
 _IGNORED_IN_URL = re.compile(r"[\x00-\x20\x7f]+")
 
 
+def is_same_site_path(url: str) -> bool:
+    """True for a path on this site ("/uploads/x.png", "img.png"), not another host."""
+    decoded = _IGNORED_IN_URL.sub("", html.unescape((url or "").replace(AMP_SUBSTITUTE, "&")))
+    # Browsers read "\\" as "/", so "/\\host" is "//host" (another site).
+    normalized = decoded.replace("\\", "/")
+    return bool(decoded) and not _SCHEME.match(decoded) and not normalized.startswith("//")
+
+
+def _image_to_link(element) -> None:
+    """Turn an <img> that would load from another site into a plain link to it."""
+    src = element.attrib.get("src", "")
+    label = element.attrib.get("alt") or src
+    element.attrib.clear()
+    element.tag = "a"
+    if is_safe_url(src):
+        element.set("href", src)
+    element.text = label
+
+
 def is_safe_url(url: str) -> bool:
     """True for relative URLs and http, https or mailto URLs."""
     # Decode entities the browser would decode (Markdown keeps "&" as a placeholder).
@@ -30,6 +50,8 @@ def is_safe_url(url: str) -> bool:
 class _AttributeFilter(Treeprocessor):
     def run(self, root):
         for element in root.iter():
+            if element.tag == "img" and not is_same_site_path(element.attrib.get("src", "")):
+                _image_to_link(element)
             for name in list(element.attrib):
                 value = element.attrib[name]
                 keep = (

@@ -25,9 +25,27 @@
     }
     // Clean rendered Markdown before it goes into the page. If DOMPurify
     // did not load, show the markup as text instead of rendering it.
+    // Images are shown only from this site; others become plain links, so
+    // the browser does not fetch them on its own.
     function sanitizeHtml(html) {
         if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
-            return window.DOMPurify.sanitize(html);
+            const template = document.createElement('template');
+            template.innerHTML = window.DOMPurify.sanitize(html);
+            template.content.querySelectorAll('img').forEach(function(img) {
+                const src = img.getAttribute('src') || '';
+                let url = null;
+                try { url = new URL(src, window.location.href); } catch (e) { url = null; }
+                if (url && url.origin === window.location.origin) return;
+                const link = document.createElement('a');
+                if (url && (url.protocol === 'http:' || url.protocol === 'https:')) {
+                    link.href = url.href;
+                    link.rel = 'noopener noreferrer';
+                    link.target = '_blank';
+                }
+                link.textContent = img.getAttribute('alt') || src;
+                img.replaceWith(link);
+            });
+            return template.innerHTML;
         }
         return escapeHtml(html);
     }

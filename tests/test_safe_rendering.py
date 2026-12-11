@@ -93,3 +93,25 @@ def test_chat_page_sanitizes_rendered_markdown(web_client):
     assert "container.innerHTML = sanitizeHtml(html);" in page
     assert "${data.error}" not in page
     assert "${data.message.content.replace" not in page
+
+
+@pytest.mark.parametrize("source, link", [
+    ("![chart](https://img.example/c.png)", '<a href="https://img.example/c.png">chart</a>'),
+    ("![](//img.example/c.png)", '<a href="//img.example/c.png">//img.example/c.png</a>'),
+    ("![x](/\\img.example/c.png)", "<a href="),
+])
+def test_images_from_other_sites_are_shown_as_links(source, link):
+    out = render_markdown(source)
+
+    assert "<img" not in out
+    assert link in out
+
+
+def test_images_from_this_site_still_display():
+    assert '<img alt="plot" src="/uploads/abc.png" />' in render_markdown("![plot](/uploads/abc.png)")
+
+
+def test_pages_limit_image_sources(web_client):
+    policy = web_client.get("/").headers["content-security-policy"]
+
+    assert "img-src 'self'" in policy

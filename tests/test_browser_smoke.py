@@ -104,3 +104,28 @@ def test_settings_modal_opens_and_lists_models(page):
     )
     assert "deepseek-flash" in names
     assert page.errors == []
+
+
+def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monkeypatch):
+    async def reply_with_image(messages, **kwargs):
+        yield {"type": "content", "text": "See ![chart](https://img.example/chart.png) here"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_with_image)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        requested = []
+        pg.route("https://img.example/**", lambda route: (requested.append(route.request.url), route.abort()))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history a[href='https://img.example/chart.png']", timeout=15000)
+        streamed_images = pg.locator("#chat-history img[src*='img.example']").count()
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        reloaded_images = pg.locator("#chat-history img[src*='img.example']").count()
+        browser.close()
+
+    assert streamed_images == 0 and reloaded_images == 0
+    assert requested == []
