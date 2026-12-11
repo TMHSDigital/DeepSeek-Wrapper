@@ -866,7 +866,8 @@ async def get_models():
         )
     
     try:
-        available_models = client.get_available_models()
+        # Asks the API for its model list; keep that request off the event loop.
+        available_models = await asyncio.to_thread(client.get_available_models)
         current_model = client.get_default_model()
         
         return JSONResponse({
@@ -902,7 +903,7 @@ async def set_model(request: Request):
                 status_code=400
             )
         
-        success = client.set_default_model(model_name)
+        success = await asyncio.to_thread(client.set_default_model, model_name)
         
         if success:
             return JSONResponse({

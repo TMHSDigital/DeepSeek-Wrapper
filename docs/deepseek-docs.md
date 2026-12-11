@@ -1,5 +1,7 @@
 # DeepSeek LLM API Documentation
 
+> **Out of date:** this is an older summary of DeepSeek's docs. DeepSeek retired the `deepseek-chat` and `deepseek-reasoner` model names on 2026-07-24; current models include `deepseek-flash` and `deepseek-v4-pro`. See the [DeepSeek API docs](https://api-docs.deepseek.com/) for the current model list.
+
 DeepSeek provides an API that is compatible with the OpenAI format, making it relatively easy to integrate for developers already familiar with OpenAI's services. This documentation provides a comprehensive overview of the DeepSeek API, including its endpoints, authentication methods, request formats, supported models, error codes, and example implementations.
 
 ## Authentication

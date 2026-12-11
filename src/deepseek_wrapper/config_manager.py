@@ -23,7 +23,7 @@ DEFAULT_CONFIG_FILE: Optional[str] = None
 DEFAULT_CONFIG = {
     "api_key": None,
     "base_url": "https://api.deepseek.com/v1",
-    "default_model": "deepseek-chat",
+    "default_model": "deepseek-flash",
     "timeout": 30.0,
     "max_retries": 3,
     "extract_answer_only": False  # Added setting to control answer extraction

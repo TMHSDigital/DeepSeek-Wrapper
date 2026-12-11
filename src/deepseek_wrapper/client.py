@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import asyncio
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class DeepSeekClient:
         self._client = httpx.Client(timeout=self.config.timeout)
         self._async_client = httpx.AsyncClient(timeout=self.config.timeout)
         self._tool_registry = ToolRegistry()
+        self._models_cache: Optional[Tuple[float, List[str]]] = None
 
     @property
     def _headers(self) -> Dict[str, str]:
@@ -541,7 +543,7 @@ class DeepSeekClient:
                                                   **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
         """Stream a chat completion as ``content`` and ``reasoning`` events.
 
-        ``reasoning`` events carry deepseek-reasoner's ``reasoning_content``;
+        ``reasoning`` events carry the model's ``reasoning_content`` (thinking mode);
         never send that text back to the API in later messages. A failed
         request is retried only while nothing has been yielded yet, so
         callers never receive the same text twice.
@@ -668,7 +670,7 @@ class DeepSeekClient:
         Returns:
             True if successful, False if the model is not supported
         """
-        if model_name in self.config.get_available_models():
+        if model_name in self.get_available_models():
             self.config.set_default_model(model_name)
             return True
         return False
@@ -681,10 +683,33 @@ class DeepSeekClient:
         """
         return self.config.default_model
     
+    MODEL_LIST_TTL = 600  # seconds to reuse the API's model list
+
+    def _fetch_models(self) -> List[str]:
+        """Ask the API which models it serves (GET /models)."""
+        resp = self._client.get(f"{self.config.base_url.rstrip('/')}/models", headers=self._headers)
+        data = self._read_response(resp, "models")
+        models = [m["id"] for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
+        if not models:
+            raise DeepSeekAPIError("The model list from the API was empty.")
+        return models
+
     def get_available_models(self) -> List[str]:
-        """Get a list of available models.
-        
+        """Get the models the API serves, falling back to the built-in list.
+
+        The API's list is cached for MODEL_LIST_TTL seconds.
+
         Returns:
             List of available model names
         """
-        return self.config.get_available_models() 
+        now = time.monotonic()
+        if self._models_cache and now - self._models_cache[0] < self.MODEL_LIST_TTL:
+            return list(self._models_cache[1])
+        try:
+            models = self._fetch_models()
+        except Exception as e:
+            logger.warning("Could not get the model list from the API (%s); using the built-in list",
+                           type(e).__name__)
+            return self.config.get_available_models()
+        self._models_cache = (now, models)
+        return list(models)

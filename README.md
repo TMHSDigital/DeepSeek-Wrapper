@@ -129,9 +129,8 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 - **Tool configuration in settings panel with API key management**
 
 Note on models:
-- Default documented model: `deepseek-chat`
-- You can change the runtime model via the REST API: `POST /api/set-model` (✓)
-- The UI Model tab is informational for now (X) and won’t switch the backend model yet
+- Default model: `deepseek-flash`; the list of models comes from the DeepSeek API (see [Models](#models))
+- Change the runtime model with `POST /api/set-model` or the Model tab in Settings
 
 For a comprehensive guide to using the web interface, see the [Web UI Guide](docs/web-ui-guide.md).
 
@@ -250,7 +249,7 @@ For a complete API reference and advanced usage, see the [API Reference](docs/ap
 - Optionally set `DEEPSEEK_BASE_URL`, `timeout`, `max_retries`
 - See `.env.example`
 
-**Default model:** `deepseek-chat` (per DeepSeek docs)
+**Default model:** `deepseek-flash` (see [Models](#models))
 
 For deployment options and environment configurations, see the [Deployment Guide](docs/deployment.md).
 
@@ -276,18 +275,10 @@ pytest --cov=src/deepseek_wrapper
 
 Licensed under the Apache-2.0 license. See [LICENSE](LICENSE).
 
-## Model Selection (Coming Soon)
+## Models
 
-> **Note:** The model selection feature is currently under development and **IS NOT functional yet**. 
+The model list comes from the DeepSeek API (`GET /models`), so new models show up without a code change. If that request fails, the app offers its built-in list: `deepseek-flash` (the default) and `deepseek-v4-pro`. Both show their reasoning in the Thinking panel.
 
-The DeepSeek Wrapper will soon support switching between different DeepSeek models:
-- deepseek-chat
-- deepseek-coder
-- deepseek-llm-67b-chat
-- deepseek-llm-7b-chat
-- deepseek-reasoner
+Choose the model with `DEEPSEEK_DEFAULT_MODEL`, at runtime with `POST /api/set-model`, or in the Model tab of Settings. Any model ID the API offers can be used.
 
-When complete, users will be able to:
-1. Select different models through the settings panel
-2. See the currently active model in the UI
-3. Configure model-specific settings, such as extracting only final answers from reasoning models
+DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. If one of these, or an older name such as `deepseek-coder`, is set in the environment or the config file, the app logs a warning and uses `deepseek-flash` instead.

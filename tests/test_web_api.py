@@ -5,14 +5,14 @@ import pytest
 
 
 def test_set_model_rejects_unknown_and_accepts_reasoner(web_app, web_client, monkeypatch):
-    monkeypatch.setattr(web_app.client.config, "default_model", "deepseek-chat")
+    monkeypatch.setattr(web_app.client.config, "default_model", "deepseek-flash")
 
     bad = web_client.post("/api/set-model", json={"model": "gpt-4"})
     assert bad.status_code == 400
 
-    good = web_client.post("/api/set-model", json={"model": "deepseek-reasoner"})
+    good = web_client.post("/api/set-model", json={"model": "deepseek-v4-pro"})
     assert good.status_code == 200
-    assert web_client.get("/api/models").json()["current_model"] == "deepseek-reasoner"
+    assert web_client.get("/api/models").json()["current_model"] == "deepseek-v4-pro"
 
 
 def test_set_config_round_trips_through_get_config(web_client):

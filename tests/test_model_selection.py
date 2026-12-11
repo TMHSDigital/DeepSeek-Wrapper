@@ -21,13 +21,13 @@ def test_selected_model_is_used_for_the_next_reply(web_app, web_client, monkeypa
     original = web_app.client.get_default_model()
     try:
         _stream(web_client, "before")
-        resp = web_client.post("/api/set-model", json={"model": "deepseek-reasoner"})
+        resp = web_client.post("/api/set-model", json={"model": "deepseek-v4-pro"})
         assert resp.status_code == 200 and resp.json()["success"]
         _stream(web_client, "after")
 
-        assert used == ["deepseek-chat", "deepseek-reasoner"]
-        assert web_client.get("/api/models").json()["current_model"] == "deepseek-reasoner"
-        assert load_config()["default_model"] == "deepseek-reasoner"
+        assert used == ["deepseek-flash", "deepseek-v4-pro"]
+        assert web_client.get("/api/models").json()["current_model"] == "deepseek-v4-pro"
+        assert load_config()["default_model"] == "deepseek-v4-pro"
     finally:
         web_app.client.set_default_model(original)
 

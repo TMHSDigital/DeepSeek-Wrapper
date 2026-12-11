@@ -130,7 +130,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 |----------|-------------|---------|
 | `DEEPSEEK_API_KEY` | Your DeepSeek API key (required) | None |
 | `DEEPSEEK_BASE_URL` | API base URL | https://api.deepseek.com/v1 |
-| `DEEPSEEK_DEFAULT_MODEL` | Default model name | deepseek-chat |
+| `DEEPSEEK_DEFAULT_MODEL` | Default model ID (retired names such as `deepseek-chat` are replaced by the default) | deepseek-flash |
 | `DEEPSEEK_CONFIG_FILE` | Path of the settings file the app reads and writes | `config.json` in the working directory |
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
