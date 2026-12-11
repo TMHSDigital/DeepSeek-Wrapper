@@ -354,26 +354,36 @@ def quote_env_value(value):
 
 # Function to update .env file with API keys
 def update_env_file(api_keys):
-    env_path = ENV_FILE
+    """Set keys in the .env file, keeping its other lines (comments included) as they are.
 
-    # Read existing .env content
-    env_content = {}
+    A key that is already in the file is replaced where it stands; new keys
+    are added at the end.
+    """
+    env_path = ENV_FILE
+    new_values = {key: quote_env_value(value) for key, value in api_keys.items()}
+
+    lines = []
     if os.path.exists(env_path):
         with open(env_path, 'r', encoding='utf-8') as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith('#') and '=' in line:
-                    key, value = line.split('=', 1)
-                    env_content[key.strip()] = value.strip()
-    
-    # Update with new values
-    env_content.update({key: quote_env_value(value) for key, value in api_keys.items()})
-    
-    # Write back to .env file
+            lines = f.readlines()
+
+    written = set()
+    output = []
+    for line in lines:
+        stripped = line.strip()
+        key = stripped.split('=', 1)[0].strip() if '=' in stripped and not stripped.startswith('#') else None
+        if key in new_values:
+            output.append(f"{key}={new_values[key]}\n")
+            written.add(key)
+        else:
+            output.append(line if line.endswith('\n') else line + '\n')
+    for key, value in new_values.items():
+        if key not in written:
+            output.append(f"{key}={value}\n")
+
     with open(env_path, 'w', encoding='utf-8') as f:
-        for key, value in env_content.items():
-            f.write(f"{key}={value}\n")
-    
+        f.writelines(output)
+
     return True
 
 @app.post("/save_api_keys")

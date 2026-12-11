@@ -188,3 +188,17 @@ def test_saving_unrelated_settings_leaves_other_tools_alone(web_app, web_client,
     assert web_client.post("/save_api_keys", json={"WOLFRAM_ALPHA_APP_ID": "app2"}).status_code == 200
 
     assert web_app.client._tool_registry.get_tool("web_search") is search
+
+
+def test_saving_keys_keeps_the_rest_of_the_env_file(web_app, tmp_path, monkeypatch):
+    env = tmp_path / "keep.env"
+    env.write_text("# DeepSeek\nDEEPSEEK_API_KEY=dummy\n\n# Weather\nOPENWEATHERMAP_API_KEY=old\nLOG_LEVEL=INFO",
+                   encoding="utf-8")
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+
+    web_app.update_env_file({"OPENWEATHERMAP_API_KEY": "new", "SEARCH_API_KEY": "abc"})
+
+    assert env.read_text(encoding="utf-8").splitlines() == [
+        "# DeepSeek", "DEEPSEEK_API_KEY=dummy", "", "# Weather",
+        'OPENWEATHERMAP_API_KEY="new"', "LOG_LEVEL=INFO", 'SEARCH_API_KEY="abc"',
+    ]
