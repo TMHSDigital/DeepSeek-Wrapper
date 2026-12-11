@@ -57,21 +57,73 @@ def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
     server.send_message.assert_called_once()
 
 
-def test_weather_without_key_makes_no_request(monkeypatch):
+@pytest.mark.parametrize("forecast_days", [0, 2])
+def test_weather_without_key_makes_no_request(monkeypatch, forecast_days):
     monkeypatch.delenv("OPENWEATHERMAP_API_KEY", raising=False)
+    tool = WeatherTool()
+
     with patch("deepseek_wrapper.tools.weather.requests.get") as get:
-        result = WeatherTool().run(location="Paris")
+        result = tool.run(location="Paris", forecast_days=forecast_days)
 
     get.assert_not_called()
-    assert "No OpenWeatherMap API key configured" in str(result.content or result.error)
+    assert not result.success
+    assert result.error == "No OpenWeatherMap API key configured"
+    assert tool.get_cache_stats()["size"] == 0
 
 
-@pytest.mark.parametrize("status, message", [(401, "Invalid API key"), (404, "not found"), (429, "Rate limit")])
+def test_weather_rejected_key_returns_uncached_error():
+    tool = WeatherTool(api_key="test")
+    response = MagicMock(status_code=401)
+
+    with patch(
+        "deepseek_wrapper.tools.weather.requests.get", return_value=response
+    ) as get:
+        result = tool.run(location="Paris")
+
+    get.assert_called_once()
+    assert not result.success
+    assert result.error == "Invalid API key for weather service"
+    assert tool.get_cache_stats()["size"] == 0
+
+
+def test_weather_checks_configured_key_on_first_run():
+    tool = WeatherTool(api_key="test")
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"name": "Paris", "main": {"temp": 12}}
+
+    with patch(
+        "deepseek_wrapper.tools.weather.requests.get", return_value=response
+    ) as get:
+        result = tool.run(location="Paris")
+        cached = tool.run(location="Paris")
+
+    assert [call.kwargs["params"]["q"] for call in get.call_args_list] == [
+        "London",
+        "Paris",
+    ]
+    assert result.success
+    assert result.content["location"] == "Paris"
+    assert result.content["temperature"] == "12 °C"
+    assert cached is result
+
+
+@pytest.mark.parametrize(
+    "status, message",
+    [(401, "Invalid API key"), (404, "not found"), (429, "Rate limit")],
+)
 def test_weather_maps_http_errors(status, message):
+    tool = WeatherTool(api_key="test", retry_delay=0, retry_attempts=0)
+    validation = MagicMock(status_code=200)
     response = MagicMock(status_code=status)
     response.json.return_value = {"message": "x"}
-    with patch.object(WeatherTool, "_validate_api_key", lambda self: None):
-        tool = WeatherTool(api_key="test", retry_delay=0, retry_attempts=0)
-    with patch("deepseek_wrapper.tools.weather.requests.get", return_value=response):
-        with pytest.raises(Exception, match=message):
-            tool._get_forecast("Paris", 1, "metric")
+
+    with patch(
+        "deepseek_wrapper.tools.weather.requests.get",
+        side_effect=[validation, response],
+    ) as get:
+        result = tool.run(location="Paris", forecast_days=1)
+
+    assert get.call_count == 2
+    assert not result.success
+    assert message in result.error
+    assert tool.get_cache_stats()["size"] == 0
