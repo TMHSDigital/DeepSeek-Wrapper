@@ -3,6 +3,7 @@ import time
 import pytest
 
 from deepseek_wrapper import DeepSeekClient
+from deepseek_wrapper.tools import Tool
 
 
 @pytest.fixture
@@ -11,7 +12,19 @@ def client(tmp_path, monkeypatch):
     from deepseek_wrapper import config_manager
 
     monkeypatch.setattr(config_manager, "DEFAULT_CONFIG_FILE", str(tmp_path / "config.json"))
-    return DeepSeekClient()
+    c = DeepSeekClient()
+    for name in ("weather", "calculator"):
+        c.register_tool(_FakeTool(name))
+    return c
+
+
+class _FakeTool(Tool):
+    def __init__(self, name):
+        self.name = name
+        super().__init__()
+
+    def _run(self, **kwargs):
+        return kwargs
 
 
 def test_parses_function_style_call(client):
@@ -33,7 +46,21 @@ def test_skips_names_that_appear_in_code_examples(client):
 
 
 def test_ignores_empty_argument_lists(client):
-    assert client._parse_tool_calls("call now() or later( , )") == []
+    assert client._parse_tool_calls("call weather() or weather( , )") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Python (a programming language) is popular in Paris (France).",
+        "Use len(items) and print(x=1) to inspect it.",
+        "The weather (sunny) was nice.",
+        'Example:\n```python\nweather(location="Paris")\n```',
+        '```json\n{"name": "send_money", "arguments": {"to": "x"}}\n```',
+    ],
+)
+def test_ignores_prose_code_and_unknown_tools(client, text):
+    assert client._parse_tool_calls(text) == []
 
 
 LONG_INPUTS = {

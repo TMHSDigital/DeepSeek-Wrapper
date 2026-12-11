@@ -28,7 +28,7 @@ def _api_error_from_response(response: httpx.Response) -> DeepSeekAPIError:
 MAX_TOOL_PARSE_CHARS = 100_000
 _JSON_BLOCK_PATTERN = re.compile(r"```json([^`]*)```")
 _CODE_BLOCK_PATTERN = re.compile(r"```\w*([^`]*)```")
-_FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\s*\(([^()]*)\)")
+_FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\(([^()]*)\)")
 
 class DeepSeekClient:
     """Client for interacting with DeepSeek LLM API."""
@@ -138,6 +138,8 @@ class DeepSeekClient:
         tool_calls = []
         # Every pattern below runs in linear time; the cap bounds the work further.
         content = (content or "")[:MAX_TOOL_PARSE_CHARS]
+        # Only registered tools count as calls, so ordinary prose and code are ignored.
+        known_tools = set(self.list_tools())
 
         # Pattern 1: JSON format - {"name": "tool_name", "arguments": {...}}
         json_matches = _JSON_BLOCK_PATTERN.findall(content)
@@ -145,25 +147,21 @@ class DeepSeekClient:
         for match in json_matches:
             try:
                 data = json.loads(match.strip())
-                if isinstance(data, dict) and "name" in data and "arguments" in data:
+                if (isinstance(data, dict) and data.get("name") in known_tools
+                        and isinstance(data.get("arguments"), dict)):
                     tool_calls.append({
                         "name": data["name"],
                         "arguments": data["arguments"]
                     })
             except Exception as e:
                 logger.warning(f"Failed to parse JSON tool call: {e}")
-        
-        # Pattern 2: Function-like syntax - tool_name(arg1="value1", arg2="value2")
-        func_matches = _FUNC_CALL_PATTERN.findall(content)
-        code_blocks = _CODE_BLOCK_PATTERN.findall(content) if "```" in content else []
 
-        for name, args_str in func_matches:
-            if not args_str.strip(" \t\r\n,"):
+        # Pattern 2: Function-like syntax - tool_name(arg1="value1", arg2="value2"),
+        # outside fenced code blocks, with no space before the parenthesis.
+        prose = _CODE_BLOCK_PATTERN.sub(" ", content) if "```" in content else content
+        for name, args_str in _FUNC_CALL_PATTERN.findall(prose):
+            if name not in known_tools or not args_str.strip(" \t\r\n,"):
                 continue
-            # Skip if it's likely a regular function in code example
-            if any(name in block for block in code_blocks):
-                continue
-            
             try:
                 # Parse arguments
                 args = {}
@@ -172,14 +170,14 @@ class DeepSeekClient:
                     # Use the first non-empty value (out of the string or number matches)
                     arg_value = next((val for val in arg[1:] if val), "")
                     args[arg_name] = arg_value
-                
+
                 tool_calls.append({
                     "name": name,
                     "arguments": args
                 })
             except Exception as e:
                 logger.warning(f"Failed to parse function-like tool call: {e}")
-        
+
         return tool_calls
     
     def _execute_tool_calls(self, tool_calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
