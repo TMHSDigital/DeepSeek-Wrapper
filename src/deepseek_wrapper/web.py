@@ -210,7 +210,8 @@ try:
         )
         client.register_tool(email_tool)
         logger.info(f"Email tool registered with template directory: {email_tool.template_dir}")
-        logger.info(f"Email tool in dry run mode: {os.getenv('EMAIL_DRY_RUN')=='true'}")
+        from deepseek_wrapper.tools.email_tool import is_dry_run
+        logger.info(f"Email tool in dry run mode: {is_dry_run()}")
         logger.info(f"Available email templates: {list(email_tool.templates.keys())}")
     else:
         logger.info("Email tool not registered - missing EMAIL_USERNAME or EMAIL_PASSWORD")

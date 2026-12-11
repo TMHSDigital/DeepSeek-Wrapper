@@ -1,3 +1,4 @@
+import datetime
 import os
 import smtplib
 import re
@@ -10,6 +11,11 @@ from typing import Dict, Any, List, Optional, Union
 from .base import Tool, ToolResult
 
 logger = logging.getLogger(__name__)
+
+
+def is_dry_run() -> bool:
+    """True when EMAIL_DRY_RUN asks for a dry run (true, 1, yes or on, in any case)."""
+    return os.getenv("EMAIL_DRY_RUN", "").strip().lower() in ("1", "true", "yes", "on")
 
 class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""
@@ -107,6 +113,7 @@ class EmailTool(Tool[Dict[str, Any]]):
         # Rate limiting
         self.rate_limit = kwargs.get("rate_limit", 50)  # Default 50 emails per day
         self.sent_count = 0
+        self.sent_date = datetime.date.today()  # the day sent_count counts
         
         # Draft storage (in-memory for simplicity)
         self.drafts = {}
@@ -196,7 +203,11 @@ class EmailTool(Tool[Dict[str, Any]]):
                 "message": "Email credentials not configured. Please set EMAIL_USERNAME and EMAIL_PASSWORD environment variables."
             }
         
-        # Check rate limit
+        # Check rate limit (per day: start counting again on a new day)
+        today = datetime.date.today()
+        if today != self.sent_date:
+            self.sent_date = today
+            self.sent_count = 0
         if self.sent_count >= self.rate_limit:
             return {"status": "error", "message": "Daily email limit reached"}
         
@@ -241,7 +252,7 @@ class EmailTool(Tool[Dict[str, Any]]):
             
             # For safety in development/testing, log but don't actually send
             # REMOVE THIS CONDITION FOR PRODUCTION USE
-            if os.getenv("EMAIL_DRY_RUN") == "true":
+            if is_dry_run():
                 self.logger.info(f"DRY RUN MODE: email to {len(recipients)} recipients not sent")
                 return {
                     "status": "success", 

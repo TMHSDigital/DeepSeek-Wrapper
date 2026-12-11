@@ -192,3 +192,25 @@ def test_identical_emails_are_each_sent(email, monkeypatch):
 
     assert server.send_message.call_count == 2
     assert email.sent_count == 2
+
+
+@pytest.mark.parametrize("value", ["True", "TRUE", "1", "yes", " on "])
+def test_email_dry_run_values(email, monkeypatch, value):
+    monkeypatch.setenv("EMAIL_DRY_RUN", value)
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+
+    assert result.success and "[DRY RUN]" in result.content["message"]
+    smtp.assert_not_called()
+
+
+def test_email_daily_limit_resets_on_a_new_day(email, monkeypatch):
+    import datetime
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    email.rate_limit = 1
+    email.sent_count = 1
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP"):
+        assert not email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello").success
+        email.sent_date = datetime.date.today() - datetime.timedelta(days=1)
+        assert email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello").success
+    assert email.sent_count == 1
