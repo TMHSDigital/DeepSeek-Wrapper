@@ -563,7 +563,8 @@ class DeepSeekClient:
             all_tool_calls.extend(tool_calls)
             
             # Execute the tool calls
-            tool_results = self._execute_tool_calls(tool_calls)
+            # Tools make blocking HTTP calls; keep them off the event loop.
+            tool_results = await asyncio.to_thread(self._execute_tool_calls, tool_calls)
             
             # Format the tool results as a new message
             tool_result_msg = self._format_tool_results_as_message(tool_results)

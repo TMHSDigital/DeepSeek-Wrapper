@@ -47,16 +47,29 @@ def config_file_path(config_file: Optional[str] = None) -> str:
     )
 
 
+# path -> ((mtime_ns, size), parsed contents); avoids re-reading on every request
+_file_cache: Dict[str, Any] = {}
+
+
 def _read_file(path: str) -> Dict[str, Any]:
-    if not os.path.exists(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        _file_cache.pop(path, None)
         return {}
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _file_cache.get(path)
+    if cached and cached[0] == stamp:
+        return dict(cached[1])
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
     except Exception as e:
         logger.error(f"Error loading config file {path}: {str(e)}")
         return {}
+    _file_cache[path] = (stamp, data)
+    return dict(data)
 
 
 def load_config(config_file: Optional[str] = None) -> Dict[str, Any]:
@@ -101,6 +114,7 @@ def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bo
             os.makedirs(directory, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+        _file_cache.pop(path, None)
         logger.info(f"Saved configuration to {path}")
         return True
     except Exception as e:

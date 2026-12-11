@@ -270,11 +270,20 @@
                         if (assistantMsgElement) {
                             // Accumulate the full content for proper markdown rendering
                             assistantMsgElement.dataset.fullContent = (assistantMsgElement.dataset.fullContent || '') + data.chunk;
-                            try {
-                                assistantMsgElement.innerHTML = renderMarkdown(assistantMsgElement.dataset.fullContent);
-                            } catch (error) {
-                                console.warn('Markdown rendering error during streaming:', error);
-                                assistantMsgElement.innerHTML = escapeHtml(assistantMsgElement.dataset.fullContent).replace(/\n/g, '<br>');
+                            // Re-render at most once per animation frame, without code highlighting
+                            if (!assistantMsgElement._renderPending) {
+                                assistantMsgElement._renderPending = true;
+                                const target = assistantMsgElement;
+                                requestAnimationFrame(() => {
+                                    target._renderPending = false;
+                                    if (!target.classList.contains('streaming-content')) return;  // already finalised
+                                    try {
+                                        target.innerHTML = renderMarkdown(target.dataset.fullContent || '', { highlight: false });
+                                    } catch (error) {
+                                        console.warn('Markdown rendering error during streaming:', error);
+                                        target.innerHTML = escapeHtml(target.dataset.fullContent || '').replace(/\n/g, '<br>');
+                                    }
+                                });
                             }
                             // Auto-scroll behavior if enabled
                             try {
@@ -406,7 +415,8 @@
         });
     }
 
-    function renderMarkdown(text) {
+    function renderMarkdown(text, options = {}) {
+        const highlight = options.highlight !== false;
         if (!text || typeof text !== 'string') {
             console.log('renderMarkdown: invalid input', {text, type: typeof text});
             return '';
@@ -547,14 +557,15 @@
                 wrapper.appendChild(preBlock);
             });
 
-            // Highlight code blocks after rendering (lazy-load hljs if needed)
-            setTimeout(async () => {
+            // Highlight code blocks after rendering (lazy-load hljs if needed).
+            // Skipped while a reply streams; only blocks not yet highlighted are touched.
+            if (highlight) setTimeout(async () => {
                 if (!window.hljs) {
                     await ensureHljs();
                 }
                 if (window.hljs) {
-                    document.querySelectorAll('pre code').forEach((block) => {
-                        try { window.hljs.highlightBlock(block); } catch (_) {}
+                    document.querySelectorAll('pre code:not(.hljs)').forEach((block) => {
+                        try { window.hljs.highlightElement(block); } catch (_) {}
                     });
                 }
             }, 0);
