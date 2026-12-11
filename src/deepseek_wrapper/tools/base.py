@@ -296,7 +296,11 @@ class ToolRegistry:
     def list_tools(self) -> List[str]:
         """Get a list of all registered tool names."""
         return list(self.tools.keys())
-    
+
+    def get_all_tools(self) -> List[Tool]:
+        """Get all registered tool instances."""
+        return list(self.tools.values())
+
     def get_schemas(self) -> List[Dict[str, Any]]:
         """Get JSON schemas for all registered tools."""
         return [tool.get_schema() for tool in self.tools.values()]

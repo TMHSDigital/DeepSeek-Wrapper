@@ -372,7 +372,7 @@ class DeepSeekClient:
             return self.chat_completion(messages, **kwargs), []
         
         # Make a copy of the messages to avoid modifying the original
-        messages_copy = messages.copy()
+        messages_copy = [dict(m) for m in messages]  # copy each message; the caller's list stays unchanged
         
         # Determine which tools to use
         if tools:
@@ -492,7 +492,7 @@ class DeepSeekClient:
             return await self.async_chat_completion(messages, **kwargs), []
         
         # Make a copy of the messages to avoid modifying the original
-        messages_copy = messages.copy()
+        messages_copy = [dict(m) for m in messages]  # copy each message; the caller's list stays unchanged
         
         # Determine which tools to use
         if tools:
