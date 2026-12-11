@@ -146,44 +146,30 @@ class WeatherTool(Tool[Dict[str, Any]]):
         Returns:
             Dictionary containing weather information
         """
-        # Apply rate limiting
+        if not self.api_key:
+            raise ValueError("No OpenWeatherMap API key configured")
+
         self._apply_rate_limit()
-        
+
         # Sanitize inputs
         location = location.strip()
         forecast_days = max(0, min(7, forecast_days))  # Clamp between 0 and 7
         units = units.lower() if units in ["metric", "imperial"] else "metric"
-        
+
         self.logger.info(f"Getting weather (forecast days: {forecast_days})")
-        
-        try:
-            # Validate API key on first use or if validation has expired
-            if not self.last_api_validation or not self._test_api_key():
-                self.logger.warning("No valid OpenWeatherMap API key, using fallback response")
-                return self._generate_fallback_response(location, forecast_days, units)
-            
-            # Get current weather or forecast based on parameters
-            if forecast_days == 0:
-                result = self._get_current_weather(location, units)
-            else:
-                result = self._get_forecast(location, forecast_days, units)
-            
-            # Reset network error count on success
-            self.network_error_count = 0
-            self.last_network_error = None
-            
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"Weather API error: {str(e)}", exc_info=True)
-            return {
-                "location": location,
-                "success": False,
-                "error": str(e),
-                "forecast_days": forecast_days,
-                "units": units
-            }
-    
+        if not self._test_api_key():
+            raise ValueError("Invalid API key for weather service")
+
+        if forecast_days == 0:
+            result = self._get_current_weather(location, units)
+        else:
+            result = self._get_forecast(location, forecast_days, units)
+
+        # Reset network error count on success
+        self.network_error_count = 0
+        self.last_network_error = None
+        return result
+
     def _apply_rate_limit(self) -> None:
         """Apply rate limiting to prevent overuse."""
         current_time = time.time()
@@ -582,39 +568,6 @@ class WeatherTool(Tool[Dict[str, Any]]):
         index = round(degrees / 22.5) % 16
         return directions[index]
     
-    def _generate_fallback_response(self, location: str, forecast_days: int, units: str) -> Dict[str, Any]:
-        """Generate a fallback response when no API key is available."""
-        if forecast_days == 0:
-            return {
-                "location": location,
-                "success": False,
-                "error": "No OpenWeatherMap API key configured",
-                "description": "To use this tool, please set the OPENWEATHERMAP_API_KEY environment variable.",
-                "temperature": "N/A",
-                "feels_like": "N/A",
-                "humidity": "N/A",
-                "pressure": "N/A",
-                "wind_speed": "N/A",
-                "wind_direction": "N/A",
-                "cloudiness": "N/A",
-                "sunrise": "N/A",
-                "sunset": "N/A",
-                "timestamp": time.time(),
-                "formatted_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            }
-        else:
-            return {
-                "location": location,
-                "success": False,
-                "error": "No OpenWeatherMap API key configured",
-                "forecast_days": forecast_days,
-                "units": units,
-                "forecast": [],
-                "description": "To use this tool, please set the OPENWEATHERMAP_API_KEY environment variable.",
-                "timestamp": time.time(),
-                "formatted_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            }
-            
     def get_status(self) -> Dict[str, Any]:
         """Get additional status information specific to the weather tool."""
         status = super().get_status()
