@@ -862,6 +862,7 @@
             if (xhr.status === 200) {
                 const data = JSON.parse(xhr.responseText);
                 uploadStatus.textContent = '✓ Uploaded: ' + data.filename.substring(0,25)+(data.filename.length > 25 ? '...' : '');
+                if (data.warning) uploadStatus.textContent += ' (' + data.warning + ')';
                 if (data.content_type.startsWith('image/')) {
                     const img = document.createElement('img');
                     img.src = data.url;

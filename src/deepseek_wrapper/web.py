@@ -490,6 +490,16 @@ async def reset(request: Request):
     save_history(request, [])
     return RedirectResponse("/", status_code=303)
 
+def extraction_warning(filename):
+    """Explain why no text was read from an uploaded document, if it is a known cause."""
+    ext = os.path.splitext(filename)[1].lower()
+    if (ext == ".pdf" and PyPDF2 is None) or (ext == ".docx" and docx is None):
+        return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
+    if ext == ".doc":
+        return "Text cannot be read from .doc files; save the file as .docx or PDF."
+    return None
+
+
 def extract_text_from_file(file_path, content_type):
     ext = os.path.splitext(file_path)[1].lower()
     try:
@@ -522,6 +532,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     with open(file_location, "wb") as f:
         f.write(data)
     extracted_text = extract_text_from_file(file_location, file.content_type)
+    warning = extraction_warning(stored_name) if not extracted_text else None
     # Add file message to chat history if session is available
     if request is not None:
         history = load_history(request)
@@ -545,6 +556,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         "url": f"/uploads/{stored_name}",
         "content_type": file.content_type,
         "extracted": bool(extracted_text),
+        "warning": warning,
     })
 
 async def stream_reply_events(messages):

@@ -51,3 +51,24 @@ def test_uploaded_text_is_added_to_history(web_client):
     assert resp.json()["extracted"] is True
     page = web_client.get("/")
     assert resp.json()["url"] in page.text
+
+
+def test_upload_warns_when_pdf_extraction_is_not_installed(web_app, web_client, monkeypatch):
+    monkeypatch.setattr(web_app, "PyPDF2", None)
+    resp = web_client.post("/upload", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
+
+    assert resp.status_code == 200
+    assert resp.json()["extracted"] is False
+    assert "deepseek-wrapper[files]" in resp.json()["warning"]
+
+
+def test_upload_explains_doc_files_are_not_read(web_client):
+    resp = web_client.post("/upload", files={"file": ("old.doc", b"\xd0\xcf", "application/msword")})
+
+    assert ".docx" in resp.json()["warning"]
+
+
+def test_text_upload_has_no_warning(web_client):
+    resp = web_client.post("/upload", files={"file": ("a.txt", b"text", "text/plain")})
+
+    assert resp.json()["warning"] is None
