@@ -556,17 +556,32 @@ async def stream_reply_events(messages):
 
 
 @app.get("/chat/stream")
-async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None), user_name: str = Query(None), user_avatar: str = Query(None)):
-    """Stream chat responses using Server-Sent Events."""
+async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
+                      user_name: str = Query(None), user_avatar: str = Query(None),
+                      regenerate: bool = Query(False), edit: bool = Query(False)):
+    """Stream chat responses using Server-Sent Events.
+
+    ``regenerate=true`` drops the last exchange and answers its user message
+    again; ``edit=true`` replaces the last user message with ``user_message``
+    (dropping the reply to it) and answers that.
+    """
     try:
-        if not user_message:
-            history_check = load_history(request)
-            if history_check and history_check[-1]["role"] == "user":
-                user_message = history_check[-1]["content"]
+        history = load_history(request)
+        if regenerate or edit:
+            last_user = next((i for i in range(len(history) - 1, -1, -1)
+                              if history[i].get("role") == "user" and "file" not in history[i]), None)
+            if last_user is None:
+                return JSONResponse({"error": "There is no message to regenerate or edit"}, status_code=400)
+            if regenerate:
+                user_message = history[last_user]["content"]
+            elif not user_message:
+                return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
+            history = history[:last_user]
+        elif not user_message:
+            if history and history[-1]["role"] == "user":
+                user_message = history[-1]["content"]
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
-        
-        history = load_history(request)
         
         # Make sure history has proper message format for DeepSeek API
         formatted_history = []
