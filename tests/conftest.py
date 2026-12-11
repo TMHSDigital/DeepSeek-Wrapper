@@ -68,3 +68,14 @@ def web_client(web_app):
     from fastapi.testclient import TestClient
 
     return TestClient(web_app.app, base_url="http://localhost")
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    """Skip retry backoff delays (time.sleep and asyncio.sleep)."""
+    import asyncio
+    import time
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())

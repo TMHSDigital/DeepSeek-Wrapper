@@ -6,6 +6,9 @@ import os
 from unittest.mock import patch, MagicMock, AsyncMock
 import asyncio
 
+pytestmark = pytest.mark.usefixtures("no_sleep")  # retries back off without waiting
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")

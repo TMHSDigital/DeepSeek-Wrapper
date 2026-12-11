@@ -13,11 +13,8 @@ def test_forecast_retries_after_a_timeout():
         tool = WeatherTool(api_key="test", retry_delay=0)
     with patch("deepseek_wrapper.tools.weather.requests.get",
                side_effect=[requests.exceptions.Timeout(), ok]) as get:
-        try:
-            tool._get_forecast("Paris", 1, "metric")
-        except UnboundLocalError as e:  # the retry path used to crash here
-            raise AssertionError(f"retry path crashed: {e}")
-        except Exception:
-            pass  # an empty forecast may be rejected; only the retry matters here
+        result = tool._get_forecast("Paris", 1, "metric")
 
     assert get.call_count == 2
+    assert result["success"] is True
+    assert result["forecast"] == []

@@ -18,13 +18,7 @@ def client(tmp_path, monkeypatch):
     return c
 
 
-@pytest.fixture(autouse=True)
-def no_sleep(monkeypatch):
-    import asyncio
-    import time
-
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+pytestmark = pytest.mark.usefixtures("no_sleep")  # from conftest.py
 
 
 def _response(status, body=None):
