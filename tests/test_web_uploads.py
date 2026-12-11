@@ -113,3 +113,49 @@ def test_uploaded_file_text_reaches_the_model(web_app, web_client, monkeypatch):
     file_msgs = [t for t in user_texts if t.startswith("[File: notes.txt]")]
     assert len(file_msgs) == 1
     assert "Quarterly figures." in file_msgs[0] and "MARKER-END" in file_msgs[0]
+
+
+def _model_file_message(web_app, web_client, monkeypatch, body):
+    import json
+    resp = web_client.post("/upload", files={"file": ("long.txt", body.encode(), "text/plain")})
+    assert resp.status_code == 200
+    seen = []
+
+    async def fake_stream(messages, **kwargs):
+        seen.extend(messages)
+        yield {"type": "content", "text": "ok"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    stream = web_client.get("/chat/stream", params={"user_message": "What is the last line?"})
+    events = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
+    assert events[-1]["type"] == "complete"
+    [msg] = [m["content"] for m in seen if m["role"] == "user" and m["content"].startswith("[File: long.txt]")]
+    return resp.json(), msg
+
+
+def test_long_upload_is_labeled_as_truncated(web_app, web_client, monkeypatch):
+    monkeypatch.setattr(web_app, "MAX_FILE_CHARS", 100)
+    body = "x" * 250 + "LAST-LINE"
+    data, msg = _model_file_message(web_app, web_client, monkeypatch, body)
+    assert data["truncated"] is True
+    assert "LAST-LINE" not in msg
+    assert "[Truncated: this is the first 100 of 259 characters of the file.]" in msg
+
+
+def test_upload_within_limit_is_sent_whole(web_app, web_client, monkeypatch):
+    monkeypatch.setattr(web_app, "MAX_FILE_CHARS", 100)
+    body = "y" * 90 + "LAST-LINE"
+    data, msg = _model_file_message(web_app, web_client, monkeypatch, body)
+    assert data["truncated"] is False
+    assert msg.endswith("LAST-LINE")
+    assert "Truncated" not in msg
+
+
+@pytest.mark.parametrize("value, expected", [(None, 20000), ("5000", 5000), ("abc", 20000), ("0", 1)])
+def test_upload_limit_comes_from_the_environment(web_app, monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv("UPLOAD_MAX_CHARS", raising=False)
+    else:
+        monkeypatch.setenv("UPLOAD_MAX_CHARS", value)
+    assert web_app.upload_max_chars() == expected

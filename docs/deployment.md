@@ -135,6 +135,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
+| `UPLOAD_MAX_CHARS` | Most characters of an uploaded file's text sent to the model; longer files are cut and labeled as truncated | 20000 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
 | `SEARCH_ENGINE_ID` | Search engine ID for the Web Search tool |  |
 | `OPENWEATHERMAP_API_KEY` | API key for Weather tool |  |

@@ -1029,6 +1029,7 @@
                 const data = JSON.parse(xhr.responseText);
                 uploadStatus.textContent = '✓ Uploaded: ' + data.filename.substring(0,25)+(data.filename.length > 25 ? '...' : '');
                 if (data.warning) uploadStatus.textContent += ' (' + data.warning + ')';
+                if (data.truncated) uploadStatus.textContent += ' (long file: only the beginning is sent to the model)';
                 if (data.content_type.startsWith('image/')) {
                     const img = document.createElement('img');
                     img.src = data.url;

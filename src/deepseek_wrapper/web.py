@@ -217,7 +217,17 @@ class UploadFiles(StaticFiles):
 
 app.mount("/uploads", UploadFiles(directory=UPLOAD_DIR), name="uploads")
 
-MAX_FILE_CHARS = 4000  # Limit injected text for context
+def upload_max_chars():
+    """Most characters of an uploaded file's text sent to the model (UPLOAD_MAX_CHARS)."""
+    try:
+        value = int(os.getenv("UPLOAD_MAX_CHARS", "20000"))
+    except ValueError:
+        logger.warning("UPLOAD_MAX_CHARS is not a number; using 20000")
+        return 20000
+    return max(1, value)
+
+
+MAX_FILE_CHARS = upload_max_chars()
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_UPLOAD_EXTENSIONS = {
     ".txt", ".pdf", ".doc", ".docx",
@@ -518,6 +528,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         f.write(data)
     extracted_text = extract_text_from_file(file_location, file.content_type)
     warning = extraction_warning(stored_name) if not extracted_text else None
+    truncated = bool(extracted_text) and len(extracted_text) > MAX_FILE_CHARS
     # Add file message to chat history if session is available
     if request is not None:
         history = load_history(request)
@@ -529,10 +540,14 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         })
         # Inject extracted text as a user message if available
         if extracted_text:
-            truncated = extracted_text[:MAX_FILE_CHARS]
+            content = f"[File: {original_name}]\n\n{extracted_text[:MAX_FILE_CHARS]}"
+            if truncated:
+                # Tell the model it has only part of the file.
+                content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} of "
+                            f"{len(extracted_text):,} characters of the file.]")
             history.append({
                 "role": "user",
-                "content": f"[File: {original_name}]\n\n{truncated}",
+                "content": content,
                 "timestamp": now_str()
             })
         save_history(request, history)
@@ -541,6 +556,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         "url": f"/uploads/{stored_name}",
         "content_type": file.content_type,
         "extracted": bool(extracted_text),
+        "truncated": truncated,
         "warning": warning,
     })
 
