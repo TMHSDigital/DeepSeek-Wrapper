@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
-from deepseek_wrapper.utils import get_realtime_info
+from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime
 import html
@@ -436,11 +436,10 @@ async def chat(request: Request, user_message: str = Form(...)):
         formatted_history = []
         
         # Add system message with real-time data
-        realtime_data = get_realtime_info()
         default_system_prompt = (
             "You are a helpful AI assistant with real-time awareness. "
             "You can access current date and time information when needed.\n\n"
-            f"Current date and time information:\n{realtime_data}"
+            f"{get_date_context()}"
         )
         formatted_history.append({"role": "system", "content": default_system_prompt})
         
@@ -615,16 +614,14 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         # Create a system prompt with real-time information if none provided
         if system_prompt:
             # Append real-time information to user-provided system prompt
-            realtime_data = get_realtime_info()
-            enhanced_system_prompt = f"{system_prompt}\n\nCurrent date and time information:\n{realtime_data}"
+            enhanced_system_prompt = f"{system_prompt}\n\n{get_date_context()}"
             formatted_history.append({"role": "system", "content": enhanced_system_prompt})
         else:
             # Create a default system prompt with real-time information
-            realtime_data = get_realtime_info()
             default_system_prompt = (
                 "You are a helpful AI assistant with real-time awareness. "
                 "You can access current date and time information when needed.\n\n"
-                f"Current date and time information:\n{realtime_data}"
+                f"{get_date_context()}"
             )
             formatted_history.append({"role": "system", "content": default_system_prompt})
             

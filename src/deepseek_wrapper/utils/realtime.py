@@ -41,4 +41,21 @@ def get_realtime_info():
         "formatted": common_formats,
     }
     
-    return json.dumps(realtime_info, indent=2) 
+    return json.dumps(realtime_info, indent=2)
+
+
+def get_date_context(now=None):
+    """Return today's date and the server's time zone for a system prompt.
+
+    It changes once a day, unlike get_realtime_info(), so a system prompt that
+    includes it keeps the same prefix across requests and DeepSeek's context
+    caching can apply. The exact time is available from the date_time tool.
+    """
+    now = (now or datetime.datetime.now().astimezone())
+    offset = now.strftime("%z")
+    offset = f"{offset[:3]}:{offset[3:]}" if offset else "+00:00"
+    return (
+        f"Today is {now.strftime('%A, %B %d, %Y')} "
+        f"(server time zone: {now.tzname() or 'unknown'}, UTC{offset}). "
+        "For the exact current time, use the date_time tool."
+    )
