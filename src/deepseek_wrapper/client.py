@@ -599,12 +599,15 @@ class DeepSeekClient:
             offer_tools = tools if round_number < max_tool_rounds else None
             calls = None
             produced = False
+            reasoning = []
             try:
                 async for event in self._stream_events_with_retry(history, tools=offer_tools, **kwargs):
                     if event["type"] == "tool_calls":
                         calls = event["calls"]
                     else:
                         produced = True
+                        if event["type"] == "reasoning":
+                            reasoning.append(event["text"])
                         yield event
             except DeepSeekAPIError as e:
                 if not (offer_tools and not produced and e.status_code == 400):
@@ -619,14 +622,19 @@ class DeepSeekClient:
             if not calls:
                 return
 
-            history.append({
+            assistant_turn = {
                 "role": "assistant",
                 "content": "",
                 "tool_calls": [
                     {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
                     for c in calls
                 ],
-            })
+            }
+            if reasoning:
+                # Thinking-mode models require the reasoning of a tool-calling
+                # turn to be sent back with it while the tool loop continues.
+                assistant_turn["reasoning_content"] = "".join(reasoning)
+            history.append(assistant_turn)
             for call in calls:
                 yield {"type": "tool_call", "name": call["name"]}
                 try:

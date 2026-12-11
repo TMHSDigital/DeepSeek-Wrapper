@@ -138,3 +138,36 @@ def test_web_stream_uses_tools(web_app, web_client, monkeypatch):
 
     assert {"type": "tool_call", "name": "calculator"} in events
     assert events[-1]["type"] == "complete" and events[-1]["message"]["content"] == "4"
+
+
+@pytest.mark.asyncio
+async def test_reasoning_is_sent_back_with_the_tool_call_turn(client):
+    requests = use_transport(client, [
+        sse(
+            delta(reasoning_content="I should "),
+            delta(reasoning_content="echo it."),
+            delta(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
+                               "function": {"name": "echo", "arguments": '{"text": "hi"}'}}]),
+        ),
+        sse(delta(content="done")),
+    ])
+
+    await collect(client.async_chat_completion_stream_with_tools([{"role": "user", "content": "echo hi"}]))
+
+    assistant = [m for m in requests[1]["messages"] if m["role"] == "assistant"]
+    assert assistant[-1]["reasoning_content"] == "I should echo it."
+    assert assistant[-1]["tool_calls"][0]["function"]["name"] == "echo"
+
+
+@pytest.mark.asyncio
+async def test_no_reasoning_field_without_reasoning(client):
+    requests = use_transport(client, [
+        sse(delta(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
+                               "function": {"name": "echo", "arguments": '{"text": "hi"}'}}])),
+        sse(delta(content="done")),
+    ])
+
+    await collect(client.async_chat_completion_stream_with_tools([{"role": "user", "content": "echo hi"}]))
+
+    assistant = [m for m in requests[1]["messages"] if m["role"] == "assistant"]
+    assert "reasoning_content" not in assistant[-1]
