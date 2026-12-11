@@ -844,6 +844,8 @@ async function saveModelSelection() {
         
         if (data.success) {
             showSuccessToast(`Model set to ${currentModel}`);
+            // Refresh the model name in the chat header (defined in chat.html).
+            if (typeof loadCurrentModel === 'function') loadCurrentModel();
             return true;
         } else {
             showErrorToast('Failed to set model: ' + (data.error || 'Unknown error'));
