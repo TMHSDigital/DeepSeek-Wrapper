@@ -106,7 +106,7 @@ A modern, session-based chat interface for DeepSeek, built with FastAPI and Jinj
 
 **To run locally:**
 ```bash
-uvicorn src.deepseek_wrapper.web:app --reload
+uvicorn deepseek_wrapper.web:app --reload
 ```
 Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
@@ -122,7 +122,7 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 - **Command palette (Ctrl+K) for quick actions**
 - **Appearance settings**: compact density, show timestamps, reduced motion
 - **Behavior settings**: auto-scroll during streaming, expand details by default
-- **File uploads with chips, image preview, and progress**
+- **File uploads with chips, image preview, and progress** (text is read from .txt, and from PDF and .docx with the `files` extra, which `requirements.txt` includes; .doc files are not read)
 - **Date separators for long conversations**
 - **Virtualized chat history with configurable window size**
 - **Accessible toasts for feedback (copy, errors, cache clears)**
@@ -138,18 +138,35 @@ For a comprehensive guide to using the web interface, see the [Web UI Guide](doc
 ## Installation
 
 ```bash
+# From a clone of this repository: installs the package in editable mode
+# with the web UI, PDF/Word extraction and development extras
 pip install -r requirements.txt
-pip install -e .  # for local development
+
+# Or pick extras yourself: core library only, or with the web UI
+pip install -e .
+pip install -e ".[web]"
 ```
 
 ### Quickstart (Web UI)
+
+PowerShell:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 "DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
-uvicorn src.deepseek_wrapper.web:app --reload
+uvicorn deepseek_wrapper.web:app --reload
+```
+
+bash:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+echo "DEEPSEEK_API_KEY=sk-your-key" > .env
+uvicorn deepseek_wrapper.web:app --reload
 ```
 
 For detailed installation instructions, see the [Getting Started Guide](docs/getting-started.md).

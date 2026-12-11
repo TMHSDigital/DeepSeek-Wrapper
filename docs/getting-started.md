@@ -57,6 +57,8 @@
     ```bash
     pip install -r requirements.txt
     ```
+
+    This installs the package itself in editable mode, with the web UI, PDF/Word extraction and development extras.
   </div>
 </div>
 
@@ -87,7 +89,7 @@
   
   ```bash
   # On Windows, macOS, or Linux
-  uvicorn src.deepseek_wrapper.web:app --reload
+  uvicorn deepseek_wrapper.web:app --reload
   ```
   
   <p>The application will start and be accessible at <a href="http://localhost:8000">http://localhost:8000</a> by default.</p>

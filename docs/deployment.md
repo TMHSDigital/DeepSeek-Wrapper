@@ -9,7 +9,7 @@ This guide covers different options for deploying the DeepSeek Wrapper applicati
 For local development, you can run the application with:
 
 ```bash
-uvicorn src.deepseek_wrapper.web:app --reload
+uvicorn deepseek_wrapper.web:app --reload
 ```
 
 This will start the application with auto-reload enabled for development purposes.
@@ -19,10 +19,10 @@ This will start the application with auto-reload enabled for development purpose
 For a more production-ready local deployment:
 
 ```bash
-uvicorn src.deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 4
+uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-This uses the Uvicorn ASGI server with multiple worker processes for better performance.
+Keep a single worker: chat histories, the selected model, tools registered from the Settings panel and tool caches live in the server process, so with several workers each request could land on a process with different state.
 
 The web UI has no login. It only answers requests whose `Host` header is listed in `ALLOWED_HOSTS` (default `localhost,127.0.0.1`), and it refuses state-changing requests sent from other sites. Before binding to `0.0.0.0`, set `ALLOWED_HOSTS` to the host names you serve it under, set a fixed `SESSION_SECRET_KEY`, and put it behind a reverse proxy that requires authentication.
 
@@ -134,12 +134,15 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `DEEPSEEK_CONFIG_FILE` | Path of the settings file the app reads and writes | `config.json` in the working directory |
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
+| `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
+| `SEARCH_ENGINE_ID` | Search engine ID for the Web Search tool |  |
 | `OPENWEATHERMAP_API_KEY` | API key for Weather tool |  |
 | `EMAIL_SMTP_SERVER` | SMTP server for Email tool | smtp.gmail.com |
 | `EMAIL_SMTP_PORT` | SMTP port | 587 |
 | `EMAIL_USERNAME` | SMTP username |  |
 | `EMAIL_PASSWORD` | SMTP password |  |
+| `EMAIL_DRY_RUN` | Log emails instead of sending them | true |
 | `EMAIL_TEMPLATE_DIR` | Email templates directory | ./email_templates |
 | `WOLFRAM_ALPHA_APP_ID` | App ID for Wolfram Alpha tool |  |
 
@@ -149,7 +152,7 @@ For high-traffic deployments, consider:
 
 1. Using a reverse proxy like Nginx in front of the application
 2. Implementing Redis for session storage
-3. Deploying with multiple workers/instances
+3. Moving chat history and settings out of process memory first, then deploying multiple workers or instances
 4. Setting up a load balancer for horizontal scaling
 
 ## Security Recommendations
