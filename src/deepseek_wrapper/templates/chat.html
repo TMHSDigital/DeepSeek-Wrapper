@@ -159,8 +159,12 @@
         // Encode user_message for URL query parameter
         const encodedUserMessage = encodeURIComponent(userMessageValue);
 
+        // Send the custom system prompt from Settings, if one is set
+        const systemPrompt = (localStorage.getItem('ds_system_prompt') || '').trim();
+        const promptParam = systemPrompt ? `&system_prompt=${encodeURIComponent(systemPrompt)}` : '';
+
         // Create and handle the EventSource for streaming
-        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}&_=${Date.now()}`, {
+        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}&_=${Date.now()}`, {
             withCredentials: true
         });
         

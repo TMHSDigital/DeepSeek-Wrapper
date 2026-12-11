@@ -90,3 +90,27 @@ def test_store_keeps_the_newest_items_within_limits():
     assert [m["content"] for m in store.get("b")] == []
     store.save("b", [{"content": str(i)} for i in range(5)])
     assert [m["content"] for m in store.get("b")] == ["2", "3", "4"]
+
+
+def test_custom_system_prompt_is_sent_first(web_app, web_client, monkeypatch):
+    seen = []
+
+    async def fake_stream(messages, **kwargs):
+        seen.append(messages)
+        yield {"type": "content", "text": "ok"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    web_client.get("/chat/stream", params={"user_message": "hi", "system_prompt": "Answer like a pirate."})
+    web_client.get("/chat/stream", params={"user_message": "hi"})
+
+    assert seen[0][0]["role"] == "system"
+    assert seen[0][0]["content"].startswith("Answer like a pirate.")
+    assert seen[1][0]["content"].startswith("You are a helpful AI assistant")
+
+
+def test_chat_page_sends_the_saved_system_prompt(web_client):
+    page = web_client.get("/").text
+
+    assert "localStorage.getItem('ds_system_prompt')" in page
+    assert "${promptParam}" in page
