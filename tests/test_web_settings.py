@@ -145,3 +145,11 @@ def test_non_ascii_values_survive_saving(web_app, web_client, monkeypatch):
     # Saving again re-reads the file, which must not fail on the non-ASCII value.
     assert web_client.post("/save_api_keys", json={"SEARCH_ENGINE_ID": "abc"}).status_code == 200
     assert _env_file(web_app)["EMAIL_PASSWORD"] == "pässwörd-日本"
+
+
+@pytest.mark.parametrize("path", ["/api/set-model", "/api/set-config", "/save_api_keys"])
+@pytest.mark.parametrize("body", ["[]", '"text"', "1", "null"])
+def test_settings_routes_reject_non_object_json(web_client, path, body):
+    resp = web_client.post(path, content=body, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "Expected a JSON object"

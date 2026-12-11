@@ -913,6 +913,8 @@ async def set_model(request: Request):
         if not is_json_request(request):
             return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
+        if not isinstance(data, dict):
+            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
         model_name = data.get("model")
         
         if not model_name:
@@ -967,6 +969,8 @@ async def set_config(request: Request):
         if not is_json_request(request):
             return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
+        if not isinstance(data, dict):
+            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
         key = data.get("key")
         value = data.get("value")
 
