@@ -660,18 +660,14 @@
         saveSettingsModal();
     }
     
-    // Theme Toggle
-    document.getElementById('theme-toggle').addEventListener('click', function() {
-        const currentTheme = document.documentElement.getAttribute('data-theme');
-        const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-        document.documentElement.setAttribute('data-theme', newTheme);
-        localStorage.setItem('theme', newTheme);
-    });
+    // The theme toggle is wired up further down, after its button exists.
 
-    // Keyboard shortcut hints in tooltips
-    document.getElementById('export-btn')?.setAttribute('title','Export conversation (Alt+E)');
-    document.getElementById('theme-toggle')?.setAttribute('title','Toggle theme (Alt+T)');
-    document.getElementById('file-input')?.setAttribute('title','Attach file (Alt+U)');
+    // Keyboard shortcut hints in tooltips (this script runs in <head>, before the body exists)
+    document.addEventListener('DOMContentLoaded', function() {
+        document.getElementById('export-btn')?.setAttribute('title','Export conversation (Alt+E)');
+        document.getElementById('theme-toggle')?.setAttribute('title','Toggle theme (Alt+T)');
+        document.getElementById('file-input')?.setAttribute('title','Attach file (Alt+U)');
+    });
     
     // Model indicator
     async function loadCurrentModel() {
@@ -696,21 +692,23 @@
     // Load model on page load
     loadCurrentModel();
     
-        // Make model indicator clickable to open settings (Model tab)
-        document.querySelector('.model-indicator').addEventListener('click', function() {
-        // Open settings modal and switch to model tab
-        openSettingsModal();
-        
-        // Switch to model tab
-        document.querySelectorAll('.modal-tab-btn').forEach(btn => {
-            btn.classList.remove('active');
+    // Make model indicator clickable to open settings (Model tab), once the body exists
+    document.addEventListener('DOMContentLoaded', function() {
+        document.querySelector('.model-indicator')?.addEventListener('click', function() {
+            // Open settings modal and switch to model tab
+            openSettingsModal();
+
+            // Switch to model tab
+            document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelectorAll('.modal-tab-content').forEach(content => {
+                content.classList.remove('active');
+            });
+
+            document.querySelector('.modal-tab-btn[data-tab="model"]')?.classList.add('active');
+            document.getElementById('model-tab')?.classList.add('active');
         });
-        document.querySelectorAll('.modal-tab-content').forEach(content => {
-            content.classList.remove('active');
-        });
-        
-        document.querySelector('.modal-tab-btn[data-tab="model"]').classList.add('active');
-        document.getElementById('model-tab').classList.add('active');
     });
     </script>
 </head>
