@@ -75,3 +75,15 @@ def test_weather_maps_http_errors(status, message):
     with patch("deepseek_wrapper.tools.weather.requests.get", return_value=response):
         with pytest.raises(Exception, match=message):
             tool._get_forecast("Paris", 1, "metric")
+
+
+def test_date_time_is_not_cached():
+    from unittest.mock import patch
+
+    from deepseek_wrapper.tools import DateTimeTool
+
+    tool = DateTimeTool()
+    assert tool.use_cache is False
+    with patch.object(DateTimeTool, "_run", side_effect=["first", "second"]):
+        assert tool.run(timezone="UTC").content == "first"
+        assert tool.run(timezone="UTC").content == "second"

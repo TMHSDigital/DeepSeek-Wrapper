@@ -25,6 +25,11 @@ class DateTimeTool(Tool[str]):
         }
     }
     
+    def __init__(self, **kwargs):
+        # The answer changes every second, so results are not cached unless asked.
+        kwargs.setdefault("use_cache", False)
+        super().__init__(**kwargs)
+
     def _run(self, timezone: str = "local", format: str = "full") -> str:
         """Get current date and time information.
         
