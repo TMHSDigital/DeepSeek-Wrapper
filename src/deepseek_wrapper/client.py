@@ -30,6 +30,29 @@ MAX_TOOL_PARSE_CHARS = 100_000
 _JSON_BLOCK_PATTERN = re.compile(r"```json([^`]*)```")
 _CODE_BLOCK_PATTERN = re.compile(r"```\w*([^`]*)```")
 _FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\(([^()]*)\)")
+# name="text" | name='text' | name=12 / -1.5 | name=true / false
+_FUNC_ARG_PATTERN = re.compile(
+    r"(\w+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(-?\d+(?:\.\d+)?)|(true|false|True|False)\b)"
+)
+
+
+def _parse_call_arguments(args_str: str) -> Dict[str, Any]:
+    """Arguments of a function-style tool call, with numbers and booleans typed."""
+    args: Dict[str, Any] = {}
+    for m in _FUNC_ARG_PATTERN.finditer(args_str):
+        name, double_quoted, single_quoted, number, boolean = m.groups()
+        if double_quoted is not None:
+            args[name] = double_quoted
+        elif single_quoted is not None:
+            args[name] = single_quoted
+        elif number is not None:
+            try:
+                args[name] = float(number) if "." in number else int(number)
+            except ValueError:  # too many digits to convert
+                args[name] = number
+        else:
+            args[name] = boolean.lower() == "true"
+    return args
 
 class DeepSeekClient:
     """Client for interacting with DeepSeek LLM API."""
@@ -179,17 +202,9 @@ class DeepSeekClient:
             if name not in known_tools or not args_str.strip(" \t\r\n,"):
                 continue
             try:
-                # Parse arguments
-                args = {}
-                for arg in re.findall(r'(\w+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|(\d+(?:\.\d+)?))', args_str):
-                    arg_name = arg[0]
-                    # Use the first non-empty value (out of the string or number matches)
-                    arg_value = next((val for val in arg[1:] if val), "")
-                    args[arg_name] = arg_value
-
                 tool_calls.append({
                     "name": name,
-                    "arguments": args
+                    "arguments": _parse_call_arguments(args_str)
                 })
             except Exception as e:
                 logger.warning(f"Failed to parse function-like tool call: {e}")

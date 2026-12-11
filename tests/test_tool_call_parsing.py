@@ -30,7 +30,7 @@ class _FakeTool(Tool):
 def test_parses_function_style_call(client):
     calls = client._parse_tool_calls('Let me check. weather(location="Paris", days=3)')
 
-    assert calls == [{"name": "weather", "arguments": {"location": "Paris", "days": "3"}}]
+    assert calls == [{"name": "weather", "arguments": {"location": "Paris", "days": 3}}]
 
 
 def test_parses_json_block_call(client):
@@ -81,3 +81,16 @@ def test_parsing_time_stays_linear_on_long_or_unbalanced_input(client, case):
     client._parse_tool_calls(text)
 
     assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize("args, expected", [
+    ('days=3', {"days": 3}),
+    ('temp=-1.5', {"temp": -1.5}),
+    ('is_html=true, draft=False', {"is_html": True, "draft": False}),
+    ('code="3", name=\'x\'', {"code": "3", "name": "x"}),
+    ('note=""', {"note": ""}),
+])
+def test_function_style_arguments_are_typed(client, args, expected):
+    calls = client._parse_tool_calls(f"weather({args})")
+
+    assert calls == [{"name": "weather", "arguments": expected}]
