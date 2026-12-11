@@ -72,24 +72,10 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         
         self.logger.info(f"Querying Wolfram Alpha (units: {units})")
         
-        try:
-            if not self.app_id:
-                self.logger.warning("No Wolfram Alpha App ID configured, using fallback response")
-                return self._generate_fallback_response(query)
-            
-            # Make the actual API call
-            result = self._query_wolfram_api(query, units, timeout)
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"Wolfram Alpha query error: {str(e)}", exc_info=True)
-            return {
-                "query": query,
-                "success": False,
-                "error": str(e),
-                "pods": [],
-                "texts": ["Error: " + str(e)]
-            }
+        # Failures raise, so Tool.run reports them as failed results.
+        if not self.app_id:
+            raise RuntimeError("Wolfram Alpha is not configured: set WOLFRAM_ALPHA_APP_ID")
+        return self._query_wolfram_api(query, units, timeout)
     
     def _apply_rate_limit(self) -> None:
         """Apply rate limiting to prevent overuse."""
@@ -178,18 +164,3 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         }
         
         return result
-    
-    def _generate_fallback_response(self, query: str) -> Dict[str, Any]:
-        """Generate a fallback response when no API key is available."""
-        return {
-            "query": query,
-            "success": False,
-            "pods": [],
-            "texts": [
-                "No Wolfram Alpha App ID configured.",
-                "To use this tool, please set the WOLFRAM_ALPHA_APP_ID environment variable.",
-                f"Your query was: '{query}'",
-                "In a real implementation, this would return data from Wolfram Alpha."
-            ],
-            "error": "No Wolfram Alpha App ID configured"
-        } 

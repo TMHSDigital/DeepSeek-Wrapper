@@ -51,7 +51,7 @@ class DateTimeTool(Tool[str]):
                 utc_now = datetime.datetime.now(pytz.UTC)
                 tz_now = utc_now.astimezone(tz)
             except pytz.exceptions.UnknownTimeZoneError:
-                return ToolResult.error_result(f"Unknown timezone: {timezone}").to_json()
+                raise ValueError(f"Unknown timezone: {timezone}")
         
         # Get UTC time for reference
         utc_now = datetime.datetime.now(pytz.UTC)

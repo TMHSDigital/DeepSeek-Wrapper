@@ -28,8 +28,8 @@ def test_email_rejects_invalid_recipients(email, to):
         result = email.run(action="send_email", to=to, subject="Hi", body="Hello")
 
     smtp.assert_not_called()
-    assert result.content["status"] == "error"
-    assert "Invalid email address" in result.content["message"]
+    assert not result.success
+    assert "Invalid email address" in result.error
 
 
 def test_email_without_credentials_is_refused(tmp_path, monkeypatch):
@@ -41,7 +41,8 @@ def test_email_without_credentials_is_refused(tmp_path, monkeypatch):
         result = tool.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
 
     smtp.assert_not_called()
-    assert "credentials not configured" in result.content["message"]
+    assert not result.success
+    assert "credentials not configured" in result.error
 
 
 def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
@@ -52,6 +53,7 @@ def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
         result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
 
     assert result.content["status"] == "success"
+    assert smtp.call_args.kwargs["timeout"] == 30
     server.starttls.assert_called_once()
     server.login.assert_called_once_with("bot@example.com", "pw")
     server.send_message.assert_called_once()
@@ -87,3 +89,53 @@ def test_date_time_is_not_cached():
     with patch.object(DateTimeTool, "_run", side_effect=["first", "second"]):
         assert tool.run(timezone="UTC").content == "first"
         assert tool.run(timezone="UTC").content == "second"
+
+
+def test_email_send_failure_is_reported_as_failure(email, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP", side_effect=OSError("unreachable")):
+        result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+
+    assert not result.success
+    assert "unreachable" in result.error
+
+
+def test_wolfram_without_app_id_is_a_failure(monkeypatch):
+    from deepseek_wrapper.tools import WolframAlphaTool
+
+    monkeypatch.delenv("WOLFRAM_ALPHA_APP_ID", raising=False)
+    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get") as get:
+        result = WolframAlphaTool(use_cache=False).run(query="2+2")
+    assert not result.success
+    assert "WOLFRAM_ALPHA_APP_ID" in result.error
+    get.assert_not_called()
+
+
+def test_wolfram_api_error_is_a_failure():
+    from deepseek_wrapper.tools import WolframAlphaTool
+
+    response = MagicMock(status_code=500)
+    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get", return_value=response):
+        result = WolframAlphaTool(app_id="test-app", use_cache=False).run(query="2+2")
+    assert not result.success
+    assert "500" in result.error
+
+
+def test_wolfram_parses_pods():
+    from deepseek_wrapper.tools import WolframAlphaTool
+
+    xml = (b'<queryresult success="true" error="false"><pod title="Result"><subpod title="">'
+           b'<plaintext>4</plaintext></subpod></pod></queryresult>')
+    response = MagicMock(status_code=200, content=xml)
+    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get", return_value=response):
+        result = WolframAlphaTool(app_id="test-app", use_cache=False).run(query="2+2")
+    assert result.success
+    assert result.content["texts"] == ["Result: 4"]
+
+
+def test_date_time_unknown_timezone_is_a_failure():
+    from deepseek_wrapper.tools import DateTimeTool
+
+    result = DateTimeTool().run(timezone="Mars/Olympus")
+    assert not result.success
+    assert "Unknown timezone" in result.error

@@ -83,6 +83,7 @@ class EmailTool(Tool[Dict[str, Any]]):
         # Get credentials from environment or config
         self.smtp_server = kwargs.get("smtp_server") or os.getenv("EMAIL_SMTP_SERVER", "smtp.gmail.com")
         self.smtp_port = int(kwargs.get("smtp_port") or os.getenv("EMAIL_SMTP_PORT", "587"))
+        self.smtp_timeout = float(kwargs.get("smtp_timeout") or 30)
         self.username = kwargs.get("username") or os.getenv("EMAIL_USERNAME")
         self.password = kwargs.get("password") or os.getenv("EMAIL_PASSWORD")
         self.default_sender = kwargs.get("default_sender") or self.username
@@ -134,18 +135,19 @@ class EmailTool(Tool[Dict[str, Any]]):
         action = kwargs.pop('action', 'send_email')
         
         if action == 'send_email':
-            return self._send_email(**kwargs)
+            result = self._send_email(**kwargs)
         elif action == 'send_template_email':
-            return self._send_template_email(**kwargs)
+            result = self._send_template_email(**kwargs)
         elif action == 'get_template':
-            return self._get_template(**kwargs)
+            result = self._get_template(**kwargs)
         elif action == 'save_draft':
-            return self._save_draft(**kwargs)
+            result = self._save_draft(**kwargs)
         else:
-            return {
-                "status": "error", 
-                "message": f"Unknown action: {action}"
-            }
+            result = {"status": "error", "message": f"Unknown action: {action}"}
+        # Report failures as failures, so Tool.run returns success=False.
+        if isinstance(result, dict) and result.get("status") == "error":
+            raise RuntimeError(result.get("message") or "Email tool failed")
+        return result
     
     def _send_email(self, 
                    to: str, 
@@ -225,7 +227,7 @@ class EmailTool(Tool[Dict[str, Any]]):
                     "subject": subject
                 }
             
-            with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
+            with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout) as server:
                 server.starttls()
                 server.login(self.username, self.password)
                 server.send_message(msg)
