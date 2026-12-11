@@ -69,3 +69,28 @@ def test_explicit_tool_list_accepts_names(client):
 
     system = completion.call_args.args[0][0]
     assert system["role"] == "system" and "calculator" in system["content"]
+
+
+def test_headers_follow_the_current_api_key(client):
+    client.config.api_key = "rotated-key"
+    with patch.object(client._client, "post", return_value=ok({"choices": [{"text": "x"}]})) as post:
+        client.generate_text("hi")
+
+    assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer rotated-key"
+
+
+def test_context_managers_close_both_clients():
+    with DeepSeekClient() as c:
+        pass
+    assert c._client.is_closed
+
+
+@pytest.mark.asyncio
+async def test_async_context_manager_closes_both_clients():
+    async with DeepSeekClient() as c:
+        pass
+    assert c._client.is_closed and c._async_client.is_closed
+
+
+def test_unused_completions_route_is_gone(web_client):
+    assert web_client.post("/completions", data={"prompt": "x"}).status_code in (404, 405)

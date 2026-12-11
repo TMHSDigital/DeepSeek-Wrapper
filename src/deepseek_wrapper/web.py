@@ -29,7 +29,7 @@ try:
     from pypdf import PdfReader
 except ImportError:
     PdfReader = None
-from deepseek_wrapper.utils.response_processor import extract_final_answer, process_model_response
+from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
 
@@ -465,31 +465,6 @@ async def chat(request: Request, user_message: str = Form(...)):
         error = str(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
         loading = False
-    history.append({"role": "assistant", "content": response, "timestamp": now_str()})
-    save_history(request, history)
-    rendered = render_history(history)
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
-
-@app.post("/completions", response_class=HTMLResponse)
-async def completions(request: Request, prompt: str = Form(...)):
-    history = load_history(request)
-    error = None
-    loading = True
-    try:
-        # Enhance prompt with real-time information
-        realtime_data = get_realtime_info()
-        enhanced_prompt = (
-            "You have access to current date and time information:\n\n"
-            f"{realtime_data}\n\n"
-            f"User prompt: {prompt}"
-        )
-        response = await client.async_generate_text(enhanced_prompt)
-        loading = False
-    except Exception as e:
-        response = f"Error: {e}"
-        error = str(e)
-        loading = False
-    history.append({"role": "user", "content": prompt, "timestamp": now_str()})
     history.append({"role": "assistant", "content": response, "timestamp": now_str()})
     save_history(request, history)
     rendered = render_history(history)

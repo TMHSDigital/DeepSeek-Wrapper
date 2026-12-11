@@ -373,7 +373,6 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 |--------|--------|------|
 | ✓ | GET | `/` |
 | ✓ | POST | `/chat` |
-| ✓ | POST | `/completions` |
 | ✓ | POST | `/reset` |
 | ✓ | POST | `/upload` |
 | ✓ | GET | `/chat/stream` |
@@ -412,6 +411,3 @@ Query params:
 
 ### Chat (✓ POST `/chat`)
 Form field `user_message` with current session history; returns the rendered HTML page.
-
-### Completions (✓ POST `/completions`)
-Form field `prompt`; returns the rendered HTML page with result.

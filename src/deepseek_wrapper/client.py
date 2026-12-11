@@ -36,14 +36,22 @@ class DeepSeekClient:
         self.config = config or DeepSeekConfig()
         self._client = httpx.Client(timeout=self.config.timeout)
         self._async_client = httpx.AsyncClient(timeout=self.config.timeout)
-        self._headers = {
+        self._tool_registry = ToolRegistry()
+
+    @property
+    def _headers(self) -> Dict[str, str]:
+        """Request headers, built from the current config (so a changed API key applies)."""
+        return {
             "Authorization": f"Bearer {self.config.api_key}",
             "Content-Type": "application/json",
         }
-        self._tool_registry = ToolRegistry()
-        
+
     def __del__(self):
-        """Cleanup resources when the client is garbage collected."""
+        """Close the synchronous client when garbage collected.
+
+        The async client can only be closed from a running event loop: call
+        ``await client.aclose()`` or use ``async with DeepSeekClient() as client``.
+        """
         self.close()
 
     def close(self):
@@ -52,16 +60,22 @@ class DeepSeekClient:
             self._client.close()
 
     async def aclose(self):
-        """Close the asynchronous client."""
+        """Close both HTTP clients."""
+        self.close()
         if hasattr(self, '_async_client') and self._async_client:
             await self._async_client.aclose()
 
-    def _update_headers(self):
-        """Update headers if API key changes."""
-        self._headers = {
-            "Authorization": f"Bearer {self.config.api_key}",
-            "Content-Type": "application/json",
-        }
+    def __enter__(self) -> "DeepSeekClient":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+    async def __aenter__(self) -> "DeepSeekClient":
+        return self
+
+    async def __aexit__(self, *exc_info) -> None:
+        await self.aclose()
     
     def register_tool(self, tool: Tool) -> None:
         """Register a tool with this client.
