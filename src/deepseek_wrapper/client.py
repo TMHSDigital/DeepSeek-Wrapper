@@ -548,6 +548,17 @@ class DeepSeekClient:
         request is retried only while nothing has been yielded yet, so
         callers never receive the same text twice.
         """
+        async for event in self._stream_events_with_retry(messages, **kwargs):
+            if event["type"] != "tool_calls":
+                yield event
+
+    async def _stream_events_with_retry(self, messages: List[Dict[str, Any]],
+                                        **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
+        """``_stream_events``, retrying a failed request until its first event.
+
+        Errors that are not retryable (such as 4xx other than 429) and errors
+        after the first event are raised.
+        """
         attempts = 0
         max_attempts = max(1, int(kwargs.pop("max_retries", self.config.max_retries) or 1))
         delay = 1.0
@@ -555,8 +566,6 @@ class DeepSeekClient:
             produced = False
             try:
                 async for event in self._stream_events(messages, **kwargs):
-                    if event["type"] == "tool_calls":
-                        continue
                     produced = True
                     yield event
                 return
@@ -591,7 +600,7 @@ class DeepSeekClient:
             calls = None
             produced = False
             try:
-                async for event in self._stream_events(history, tools=offer_tools, **kwargs):
+                async for event in self._stream_events_with_retry(history, tools=offer_tools, **kwargs):
                     if event["type"] == "tool_calls":
                         calls = event["calls"]
                     else:
@@ -602,7 +611,7 @@ class DeepSeekClient:
                     raise
                 logger.warning(f"Model rejected tool definitions, continuing without tools: {e}")
                 tools = []
-                async for event in self._stream_events(history, **kwargs):
+                async for event in self._stream_events_with_retry(history, **kwargs):
                     if event["type"] != "tool_calls":
                         yield event
                 return

@@ -77,3 +77,27 @@ async def test_gives_up_after_max_retries(client):
     with pytest.raises(DeepSeekAPIError):
         await collect(client)
     assert len(calls) == 3
+
+
+async def collect_with_tools(client):
+    client.list_tools = lambda: ["date_time"]
+    client._get_tools_as_functions = lambda: [{"name": "date_time", "parameters": {}}]
+    events = [e async for e in client.async_chat_completion_stream_with_tools([{"role": "user", "content": "q"}])]
+    return [e["text"] for e in events if e["type"] == "content"]
+
+
+@pytest.mark.asyncio
+async def test_tool_path_retries_before_any_output(client):
+    calls = scripted(client, [[DeepSeekAPIError("busy", status_code=503)], ["Hello ", "world"]])
+
+    assert await collect_with_tools(client) == ["Hello ", "world"]
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_tool_path_does_not_retry_after_output(client):
+    calls = scripted(client, [["Hello ", DeepSeekAPIError("dropped", status_code=503)], ["again"]])
+
+    with pytest.raises(DeepSeekAPIError):
+        await collect_with_tools(client)
+    assert len(calls) == 1
