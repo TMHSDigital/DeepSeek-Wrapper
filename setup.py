@@ -9,7 +9,9 @@ setup(
     url="https://github.com/TMHSDigital/deepseek-wrapper",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
-    include_package_data=True,
+    # The web UI's templates and static files are data of deepseek_wrapper,
+    # not packages of their own; list them here so every install ships them.
+    package_data={"deepseek_wrapper": ["templates/*.html", "static/*"]},
     install_requires=[
         "httpx>=0.27.0",
         "python-dotenv>=1.0.1",
