@@ -123,13 +123,15 @@ docker-compose up -d
 
 ## Environment Variables
 
-The following environment variables can be configured for deployment:
+The following environment variables can be configured for deployment.
+For the DeepSeek settings, an environment variable overrides the settings file, which overrides the built-in default. The settings file is only written when you change a setting in the UI (for example the model); copy `config.example.json` to `config.json` to start from a template.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DEEPSEEK_API_KEY` | Your DeepSeek API key (required) | None |
 | `DEEPSEEK_BASE_URL` | API base URL | https://api.deepseek.com/v1 |
 | `DEEPSEEK_DEFAULT_MODEL` | Default model name | deepseek-chat |
+| `DEEPSEEK_CONFIG_FILE` | Path of the settings file the app reads and writes | `config.json` in the working directory |
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |

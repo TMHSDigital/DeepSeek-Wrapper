@@ -1,7 +1,7 @@
 import os
 from typing import Optional, List
 from dotenv import load_dotenv
-from .config_manager import load_config, save_config, update_config
+from .config_manager import load_config, update_config
 
 load_dotenv()
 
@@ -21,48 +21,29 @@ class DeepSeekConfig:
         self,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        timeout: float = 30.0,
-        max_retries: int = 3,
+        timeout: Optional[float] = None,
+        max_retries: Optional[int] = None,
         default_model: Optional[str] = None,
     ):
-        # Load configuration from file
+        """Resolve each setting as: argument > environment variable > config file > default.
+
+        Creating a config never writes the config file; see config_manager.
+        """
         config = load_config()
-        
-        # API key is sensitive, so we prioritize the argument, then env var, then config
-        self.api_key = api_key or os.getenv("DEEPSEEK_API_KEY") or config.get("api_key")
-        # Support both DEEPSEEK_BASE_URL and legacy DEEPSEEK_API_BASE_URL
-        self.base_url = (
-            base_url
-            or os.getenv("DEEPSEEK_BASE_URL")
-            or os.getenv("DEEPSEEK_API_BASE_URL")
-            or config.get("base_url")
-        )
-        self.timeout = timeout if timeout != 30.0 else config.get("timeout", 30.0)
-        self.max_retries = max_retries if max_retries != 3 else config.get("max_retries", 3)
-        
-        # For model selection, prioritize argument, then config file, then env var as fallback
-        self.default_model = default_model or config.get("default_model") or os.getenv("DEEPSEEK_DEFAULT_MODEL", "deepseek-chat")
-        
+
+        self.api_key = api_key or config.get("api_key")
+        self.base_url = base_url or config.get("base_url")
+        self.timeout = float(timeout if timeout is not None else config.get("timeout", 30.0))
+        self.max_retries = int(max_retries if max_retries is not None else config.get("max_retries", 3))
+        self.default_model = default_model or config.get("default_model") or "deepseek-chat"
+
         # Validate that the default model is in the list of available models
         if self.default_model not in self.MODELS:
             self.default_model = "deepseek-chat"  # Fallback to default model
-            
+
         if not self.api_key:
             raise ValueError("DeepSeek API key must be set via argument or DEEPSEEK_API_KEY env var.")
-        
-        # Save the configuration back to file
-        self._save_config()
-    
-    def _save_config(self):
-        """Save the current configuration to the config file."""
-        config = {
-            "base_url": self.base_url,
-            "timeout": self.timeout,
-            "max_retries": self.max_retries,
-            "default_model": self.default_model
-        }
-        save_config(config)
-    
+
     def get_available_models(self) -> List[str]:
         """Return a list of available models."""
         return self.MODELS
