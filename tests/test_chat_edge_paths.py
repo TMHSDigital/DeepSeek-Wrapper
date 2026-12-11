@@ -1,0 +1,88 @@
+"""Error, edit and answer-extraction paths of /chat/stream and POST /chat (#61)."""
+import json
+
+import pytest
+
+from deepseek_wrapper.config_manager import update_config
+from deepseek_wrapper.errors import DeepSeekAPIError
+
+
+def _events(resp):
+    return [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+
+
+def _history(web_app):
+    return web_app.conversations.get(next(reversed(web_app.conversations._items)))
+
+
+@pytest.fixture
+def model(web_app, monkeypatch):
+    """Set what the model does: a list of events, with an exception instance meaning 'raise'."""
+    script = {"events": []}
+
+    async def fake_stream(messages, **kwargs):
+        for event in script["events"]:
+            if isinstance(event, Exception):
+                raise event
+            yield event
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    return script
+
+
+@pytest.mark.parametrize("before_error", [[], [{"type": "content", "text": "half "}]])
+def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_error):
+    model["events"] = before_error + [DeepSeekAPIError("upstream down", status_code=503)]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "hi"}))
+
+    assert events[-1] == {"type": "error", "error": "upstream down"}
+    assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == [e["text"] for e in before_error]
+    history = _history(web_app)
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[-1]["content"] == "Error communicating with AI: upstream down"
+
+
+def test_edit_without_a_message_is_refused(web_app, web_client, model):
+    model["events"] = [{"type": "content", "text": "answer"}]
+    web_client.get("/chat/stream", params={"user_message": "first"})
+    before = _history(web_app)
+
+    resp = web_client.get("/chat/stream", params={"edit": "true"})
+
+    assert resp.status_code == 400
+    assert _history(web_app) == before
+
+
+def test_no_message_and_no_history_is_refused(web_client, model):
+    resp = web_client.get("/chat/stream")
+
+    assert resp.status_code == 400
+
+
+def test_answer_extraction_replaces_the_streamed_text(web_app, web_client, model):
+    update_config("extract_answer_only", True)
+    model["events"] = [{"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "q"}))
+
+    assert {"type": "replace_content", "content": "42"} in events
+    assert _history(web_app)[-1]["content"] == "42"
+
+
+def test_no_answer_extraction_when_reasoning_is_separate(web_app, web_client, model):
+    update_config("extract_answer_only", True)
+    model["events"] = [{"type": "reasoning", "text": "thinking"},
+                       {"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "q"}))
+
+    assert not any(e["type"] == "replace_content" for e in events)
+    assert _history(web_app)[-1]["content"] == "Let me think.\n\nAnswer: 42"
+
+
+def test_post_chat_error_is_shown_and_stored(web_app, web_client, model):
+    model["events"] = [DeepSeekAPIError("upstream down", status_code=503)]
+    page = web_client.post("/chat", data={"user_message": "hello"}).text
+
+    assert "upstream down" in page
+    history = _history(web_app)
+    assert [m["content"] for m in history] == ["hello", "Error: upstream down"]
