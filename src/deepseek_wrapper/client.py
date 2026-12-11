@@ -8,6 +8,8 @@ import json
 import logging
 import re
 import asyncio
+import ssl
+import threading
 import time
 
 logger = logging.getLogger(__name__)
@@ -54,12 +56,30 @@ def _parse_call_arguments(args_str: str) -> Dict[str, Any]:
             args[name] = boolean.lower() == "true"
     return args
 
+_ssl_context: Optional[ssl.SSLContext] = None
+_ssl_context_lock = threading.Lock()
+
+
+def _shared_ssl_context() -> ssl.SSLContext:
+    """One TLS context per process, built with httpx's default trust settings.
+
+    Building a context loads the CA bundle, which takes a noticeable time;
+    every client shares this one instead of building its own.
+    """
+    global _ssl_context
+    with _ssl_context_lock:
+        if _ssl_context is None:
+            _ssl_context = httpx.create_ssl_context()
+        return _ssl_context
+
+
 class DeepSeekClient:
     """Client for interacting with DeepSeek LLM API."""
     def __init__(self, config: Optional[DeepSeekConfig] = None):
         self.config = config or DeepSeekConfig()
-        self._client = httpx.Client(timeout=self.config.timeout)
-        self._async_client = httpx.AsyncClient(timeout=self.config.timeout)
+        tls = _shared_ssl_context()
+        self._client = httpx.Client(timeout=self.config.timeout, verify=tls)
+        self._async_client = httpx.AsyncClient(timeout=self.config.timeout, verify=tls)
         self._tool_registry = ToolRegistry()
         self._models_cache: Optional[Tuple[float, List[str]]] = None
 

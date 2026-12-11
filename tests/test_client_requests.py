@@ -94,3 +94,18 @@ async def test_async_context_manager_closes_both_clients():
 
 def test_unused_completions_route_is_gone(web_client):
     assert web_client.post("/completions", data={"prompt": "x"}).status_code in (404, 405)
+
+
+def test_clients_share_one_verifying_tls_context(monkeypatch):
+    import ssl
+    from deepseek_wrapper import client as client_module
+
+    seen = []
+    monkeypatch.setattr(client_module.httpx, "Client", lambda **kw: seen.append(kw["verify"]) or MagicMock())
+    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kw: seen.append(kw["verify"]) or MagicMock())
+    DeepSeekClient()
+    DeepSeekClient()
+
+    assert len(seen) == 4 and all(ctx is seen[0] for ctx in seen)
+    assert isinstance(seen[0], ssl.SSLContext)
+    assert seen[0].verify_mode == ssl.CERT_REQUIRED and seen[0].check_hostname
