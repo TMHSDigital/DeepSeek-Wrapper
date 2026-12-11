@@ -250,342 +250,180 @@ class DeepSeekClient:
             "content": "\n".join(content_parts)
         }
 
-    @retry()
-    def generate_text(self, prompt: str, **kwargs) -> str:
-        """Synchronously generate text from DeepSeek."""
+    def _request(self, endpoint: str, body_key: str, body: Any, default_max_tokens: int,
+                 kwargs: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+        """Build the URL and JSON payload for a completions or chat request."""
         payload = {
             "model": kwargs.get("model", self.config.default_model),
-            "prompt": prompt,
-            "max_tokens": kwargs.get("max_tokens", 256),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens")},
+            body_key: body,
+            "max_tokens": kwargs.get("max_tokens", default_max_tokens),
+            **{k: v for k, v in kwargs.items() if k not in ("model", body_key, "max_tokens")},
         }
-        url = f"{self.config.base_url}/completions"
+        return f"{self.config.base_url}/{endpoint}", payload
+
+    @staticmethod
+    def _read_response(resp: httpx.Response, kind: str) -> Any:
+        """Turn an HTTP response into the generated text, or raise DeepSeekAPIError."""
         try:
-            resp = self._client.post(url, json=payload, headers=self._headers)
             if resp.status_code == 401:
                 raise DeepSeekAuthError("Invalid or missing API key.")
             resp.raise_for_status()
             data = resp.json()
-            return data["choices"][0]["text"] if "choices" in data else data
+            if "choices" not in data:
+                return data
+            choice = data["choices"][0]
+            return choice["text"] if kind == "text" else choice["message"]["content"]
         except httpx.HTTPStatusError as e:
             raise _api_error_from_response(e.response) from e
         except DeepSeekAPIError:
             raise
         except Exception as e:
             raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+
+    def _post(self, url: str, payload: Dict[str, Any], kind: str) -> Any:
+        try:
+            resp = self._client.post(url, json=payload, headers=self._headers)
+        except Exception as e:
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+        return self._read_response(resp, kind)
+
+    async def _apost(self, url: str, payload: Dict[str, Any], kind: str) -> Any:
+        try:
+            resp = await self._async_client.post(url, json=payload, headers=self._headers)
+        except Exception as e:
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+        return self._read_response(resp, kind)
+
+    @retry()
+    def generate_text(self, prompt: str, **kwargs) -> str:
+        """Synchronously generate text from DeepSeek."""
+        url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
+        return self._post(url, payload, "text")
 
     @retry()
     async def async_generate_text(self, prompt: str, **kwargs) -> str:
         """Asynchronously generate text from DeepSeek."""
-        payload = {
-            "model": kwargs.get("model", self.config.default_model),
-            "prompt": prompt,
-            "max_tokens": kwargs.get("max_tokens", 256),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens")},
-        }
-        url = f"{self.config.base_url}/completions"
-        try:
-            resp = await self._async_client.post(url, json=payload, headers=self._headers)
-            if resp.status_code == 401:
-                raise DeepSeekAuthError("Invalid or missing API key.")
-            resp.raise_for_status()
-            data = resp.json()
-            return data["choices"][0]["text"] if "choices" in data else data
-        except httpx.HTTPStatusError as e:
-            raise _api_error_from_response(e.response) from e
-        except DeepSeekAPIError:
-            raise
-        except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+        url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
+        return await self._apost(url, payload, "text")
 
     @retry()
     def chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
         """Synchronously generate chat completion from DeepSeek."""
-        payload = {
-            "model": kwargs.get("model", self.config.default_model),
-            "messages": messages,
-            "max_tokens": kwargs.get("max_tokens", 1024),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "messages", "max_tokens")},
-        }
-        url = f"{self.config.base_url}/chat/completions"
-        try:
-            resp = self._client.post(url, json=payload, headers=self._headers)
-            if resp.status_code == 401:
-                raise DeepSeekAuthError("Invalid or missing API key.")
-            resp.raise_for_status()
-            data = resp.json()
-            return data["choices"][0]["message"]["content"] if "choices" in data else data
-        except httpx.HTTPStatusError as e:
-            raise _api_error_from_response(e.response) from e
-        except DeepSeekAPIError:
-            raise
-        except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        return self._post(url, payload, "chat")
 
     @retry()
     async def async_chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
         """Asynchronously generate chat completion from DeepSeek."""
-        payload = {
-            "model": kwargs.get("model", self.config.default_model),
-            "messages": messages,
-            "max_tokens": kwargs.get("max_tokens", 1024),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "messages", "max_tokens")},
-        }
-        url = f"{self.config.base_url}/chat/completions"
-        try:
-            resp = await self._async_client.post(url, json=payload, headers=self._headers)
-            if resp.status_code == 401:
-                raise DeepSeekAuthError("Invalid or missing API key.")
-            resp.raise_for_status()
-            data = resp.json()
-            return data["choices"][0]["message"]["content"] if "choices" in data else data
-        except httpx.HTTPStatusError as e:
-            raise _api_error_from_response(e.response) from e
-        except DeepSeekAPIError:
-            raise
-        except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
-    
-    def chat_completion_with_tools(self, messages: List[Dict[str, str]], 
-                               tools: Optional[List[Tool]] = None, 
-                               tool_choice: str = "auto", 
-                               max_tools_to_use: int = 3,
-                               **kwargs) -> Tuple[str, List[Dict[str, Any]]]:
-        """Synchronously generate chat completion with tool usage from DeepSeek.
-        
-        This is a workaround function that uses a naive approach to tool/function calling
-        by adding instructions to the system message. It will be replaced once DeepSeek
-        adds native function calling support.
-        
-        Args:
-            messages: List of message dictionaries
-            tools: Optional list of specific tools to use, otherwise uses registered tools
-            tool_choice: "auto" to let AI decide or "none" to disable tool use
-            max_tools_to_use: Maximum number of tool calls to process in one turn
-            **kwargs: Additional arguments to pass to the completion API
-            
-        Returns:
-            A tuple containing (assistant_message, tool_usage_list)
-        """
-        if not self._tool_registry.list_tools() and not tools:
-            # If no tools registered and none provided, just do a normal chat completion
-            return self.chat_completion(messages, **kwargs), []
-        
-        # Make a copy of the messages to avoid modifying the original
-        messages_copy = [dict(m) for m in messages]  # copy each message; the caller's list stays unchanged
-        
-        # Determine which tools to use
-        if tools:
-            # Use only specifically provided tools
-            available_tools = [
-                self._tool_registry.get_tool(t.name) if isinstance(t, str) else t
-                for t in tools
-            ]
-            # Filter out any None values from tools that weren't found
-            available_tools = [t for t in available_tools if t]
-        else:
-            # Use all registered tools
-            available_tools = self._tool_registry.get_all_tools()
-            
-        if not available_tools:
-            # No tools available, just do a normal chat completion
-            return self.chat_completion(messages, **kwargs), []
-        
-        # Use the tool schemas
-        function_defs = []
-        for tool in available_tools:
-            schema = tool.get_schema()
-            if schema:
-                function_defs.append(schema)
-                
-        # Add tool information to system message
-        system_msg = None
-        for i, msg in enumerate(messages_copy):
-            if msg.get("role") == "system":
-                system_msg = msg
-                break
-                
-        if system_msg:
-            # Append to existing system message
-            tool_instructions = self._format_tool_instructions(function_defs)
-            system_msg["content"] += f"\n\n{tool_instructions}"
-        else:
-            # Create new system message with tool instructions
-            tool_instructions = self._format_tool_instructions(function_defs)
-            messages_copy.insert(0, {
-                "role": "system", 
-                "content": tool_instructions
-            })
-            
-        all_tool_calls = []
-        response_content = None
-        
-        if tool_choice == "none":
-            # User requested no tool usage
-            return self.chat_completion(messages_copy, **kwargs), []
-        
-        # Make the chat completion call with the modified messages
-        response = self.chat_completion(
-            messages_copy,
-            model=kwargs.get("model", self.config.default_model),
-            temperature=kwargs.get("temperature", 0.7),
-            max_tokens=kwargs.get("max_tokens", 1024),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
-        )
-        
-        response_content = response
-        
-        # Parse the response for tool calls
-        tool_calls = self._parse_tool_calls(response_content)
-        
-        # Execute tools and get results
-        if tool_calls and len(tool_calls) <= max_tools_to_use:
-            all_tool_calls.extend(tool_calls)
-            
-            # Execute the tool calls
-            tool_results = self._execute_tool_calls(tool_calls)
-            
-            # Format the tool results as a new message
-            tool_result_msg = self._format_tool_results_as_message(tool_results)
-            
-            # Add the original assistant response and tool results to the messages
-            messages_copy.append({"role": "assistant", "content": response_content})
-            messages_copy.append(tool_result_msg)
-            
-            # Make another call to get the final assistant response
-            final_response = self.chat_completion(
-                messages_copy,
-                model=kwargs.get("model", self.config.default_model),
-                temperature=kwargs.get("temperature", 0.7),
-                max_tokens=kwargs.get("max_tokens", 1024),
-                **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
-            )
-            
-            # Update the response content to the final response
-            response_content = final_response
-            
-        return response_content, all_tool_calls
+        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        return await self._apost(url, payload, "chat")
 
-    async def async_chat_completion_with_tools(self, messages: List[Dict[str, str]], 
-                                          tools: Optional[List[Tool]] = None, 
-                                          tool_choice: str = "auto", 
-                                          max_tools_to_use: int = 3,
-                                          **kwargs) -> Tuple[str, List[Dict[str, Any]]]:
-        """Asynchronously generate chat completion with tool usage from DeepSeek.
-        
-        This is a workaround function that uses a naive approach to tool/function calling
-        by adding instructions to the system message. It will be replaced once DeepSeek
-        adds native function calling support.
-        
+    def _prepare_tool_messages(self, messages: List[Dict[str, str]],
+                               tools: Optional[List[Tool]]) -> Optional[List[Dict[str, str]]]:
+        """Copy the messages and add tool instructions to the system message.
+
+        Returns None when no tools are available. The caller's messages are
+        not modified.
+        """
+        if tools:
+            # Use only specifically provided tools (names or Tool objects)
+            available_tools = [
+                self._tool_registry.get_tool(t) if isinstance(t, str) else t
+                for t in tools
+            ]
+            available_tools = [t for t in available_tools if t]
+        else:
+            available_tools = self._tool_registry.get_all_tools()
+        if not available_tools:
+            return None
+
+        function_defs = [schema for schema in (t.get_schema() for t in available_tools) if schema]
+        tool_instructions = self._format_tool_instructions(function_defs)
+
+        prepared = [dict(m) for m in messages]
+        system_msg = next((m for m in prepared if m.get("role") == "system"), None)
+        if system_msg:
+            system_msg["content"] += f"\n\n{tool_instructions}"
+        else:
+            prepared.insert(0, {"role": "system", "content": tool_instructions})
+        return prepared
+
+    def _tool_loop_options(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "model": kwargs.get("model", self.config.default_model),
+            "temperature": kwargs.get("temperature", 0.7),
+            "max_tokens": kwargs.get("max_tokens", 1024),
+            **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
+        }
+
+    def _calls_to_run(self, response_content: str, max_tools_to_use: int) -> List[Dict[str, Any]]:
+        """Tool calls in a response, or none if there are more than max_tools_to_use."""
+        tool_calls = self._parse_tool_calls(response_content)
+        return tool_calls if tool_calls and len(tool_calls) <= max_tools_to_use else []
+
+    def _append_tool_round(self, messages: List[Dict[str, str]], response_content: str,
+                           tool_results: List[Dict[str, Any]]) -> None:
+        messages.append({"role": "assistant", "content": response_content})
+        messages.append(self._format_tool_results_as_message(tool_results))
+
+    def chat_completion_with_tools(self, messages: List[Dict[str, str]],
+                                   tools: Optional[List[Tool]] = None,
+                                   tool_choice: str = "auto",
+                                   max_tools_to_use: int = 3,
+                                   **kwargs) -> Tuple[str, List[Dict[str, Any]]]:
+        """Synchronously generate chat completion with tool usage from DeepSeek.
+
+        Text-based tool calling: tool instructions are added to the system
+        message and the reply is parsed for calls. The web UI's streaming
+        path uses native tool calling instead (async_chat_completion_stream_with_tools).
+
         Args:
-            messages: List of message dictionaries
+            messages: List of message dictionaries (not modified)
             tools: Optional list of specific tools to use, otherwise uses registered tools
             tool_choice: "auto" to let AI decide or "none" to disable tool use
             max_tools_to_use: Maximum number of tool calls to process in one turn
             **kwargs: Additional arguments to pass to the completion API
-            
+
         Returns:
             A tuple containing (assistant_message, tool_usage_list)
         """
-        if not self._tool_registry.list_tools() and not tools:
-            # If no tools registered and none provided, just do a normal chat completion
-            return await self.async_chat_completion(messages, **kwargs), []
-        
-        # Make a copy of the messages to avoid modifying the original
-        messages_copy = [dict(m) for m in messages]  # copy each message; the caller's list stays unchanged
-        
-        # Determine which tools to use
-        if tools:
-            # Use only specifically provided tools
-            available_tools = [
-                self._tool_registry.get_tool(t.name) if isinstance(t, str) else t
-                for t in tools
-            ]
-            # Filter out any None values from tools that weren't found
-            available_tools = [t for t in available_tools if t]
-        else:
-            # Use all registered tools
-            available_tools = self._tool_registry.get_all_tools()
-            
-        if not available_tools:
-            # No tools available, just do a normal chat completion
-            return await self.async_chat_completion(messages, **kwargs), []
-        
-        # Use the tool schemas
-        function_defs = []
-        for tool in available_tools:
-            schema = tool.get_schema()
-            if schema:
-                function_defs.append(schema)
-                
-        # Add tool information to system message
-        system_msg = None
-        for i, msg in enumerate(messages_copy):
-            if msg.get("role") == "system":
-                system_msg = msg
-                break
-                
-        if system_msg:
-            # Append to existing system message
-            tool_instructions = self._format_tool_instructions(function_defs)
-            system_msg["content"] += f"\n\n{tool_instructions}"
-        else:
-            # Create new system message with tool instructions
-            tool_instructions = self._format_tool_instructions(function_defs)
-            messages_copy.insert(0, {
-                "role": "system", 
-                "content": tool_instructions
-            })
-            
-        all_tool_calls = []
-        response_content = None
-        
+        prepared = self._prepare_tool_messages(messages, tools)
+        if prepared is None:
+            return self.chat_completion(messages, **kwargs), []
         if tool_choice == "none":
-            # User requested no tool usage
-            return await self.async_chat_completion(messages_copy, **kwargs), []
-        
-        # Make the chat completion call with the modified messages
-        response = await self.async_chat_completion(
-            messages_copy,
-            model=kwargs.get("model", self.config.default_model),
-            temperature=kwargs.get("temperature", 0.7),
-            max_tokens=kwargs.get("max_tokens", 1024),
-            **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
-        )
-        
-        response_content = response
-        
-        # Parse the response for tool calls
-        tool_calls = self._parse_tool_calls(response_content)
-        
-        # Execute tools and get results
-        if tool_calls and len(tool_calls) <= max_tools_to_use:
-            all_tool_calls.extend(tool_calls)
-            
-            # Execute the tool calls
-            # Tools make blocking HTTP calls; keep them off the event loop.
-            tool_results = await asyncio.to_thread(self._execute_tool_calls, tool_calls)
-            
-            # Format the tool results as a new message
-            tool_result_msg = self._format_tool_results_as_message(tool_results)
-            
-            # Add the original assistant response and tool results to the messages
-            messages_copy.append({"role": "assistant", "content": response_content})
-            messages_copy.append(tool_result_msg)
-            
-            # Make another call to get the final assistant response
-            final_response = await self.async_chat_completion(
-                messages_copy,
-                model=kwargs.get("model", self.config.default_model),
-                temperature=kwargs.get("temperature", 0.7),
-                max_tokens=kwargs.get("max_tokens", 1024),
-                **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
-            )
-            
-            # Update the response content to the final response
-            response_content = final_response
-            
-        return response_content, all_tool_calls
+            return self.chat_completion(prepared, **kwargs), []
+
+        options = self._tool_loop_options(kwargs)
+        response = self.chat_completion(prepared, **options)
+        tool_calls = self._calls_to_run(response, max_tools_to_use)
+        if not tool_calls:
+            return response, []
+        self._append_tool_round(prepared, response, self._execute_tool_calls(tool_calls))
+        return self.chat_completion(prepared, **options), tool_calls
+
+    async def async_chat_completion_with_tools(self, messages: List[Dict[str, str]],
+                                               tools: Optional[List[Tool]] = None,
+                                               tool_choice: str = "auto",
+                                               max_tools_to_use: int = 3,
+                                               **kwargs) -> Tuple[str, List[Dict[str, Any]]]:
+        """Asynchronous version of chat_completion_with_tools.
+
+        Tools make blocking HTTP calls, so they run in a worker thread.
+        """
+        prepared = self._prepare_tool_messages(messages, tools)
+        if prepared is None:
+            return await self.async_chat_completion(messages, **kwargs), []
+        if tool_choice == "none":
+            return await self.async_chat_completion(prepared, **kwargs), []
+
+        options = self._tool_loop_options(kwargs)
+        response = await self.async_chat_completion(prepared, **options)
+        tool_calls = self._calls_to_run(response, max_tools_to_use)
+        if not tool_calls:
+            return response, []
+        tool_results = await asyncio.to_thread(self._execute_tool_calls, tool_calls)
+        self._append_tool_round(prepared, response, tool_results)
+        return await self.async_chat_completion(prepared, **options), tool_calls
 
     async def async_chat_completion_stream(self, messages: List[Dict[str, str]], **kwargs) -> AsyncGenerator[str, None]:
         """Stream chat completion from DeepSeek.
