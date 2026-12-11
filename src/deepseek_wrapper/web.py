@@ -495,8 +495,43 @@ async def chat(request: Request, user_message: str = Form(...)):
     rendered = render_history(history)
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
 
+def delete_uploads(history):
+    """Delete the stored files that this conversation's upload messages point to."""
+    root = os.path.realpath(UPLOAD_DIR)
+    for msg in history:
+        stored = (msg.get("file") or {}).get("stored_name")
+        if not stored or os.path.basename(stored) != stored:
+            continue
+        path = os.path.realpath(os.path.join(root, stored))
+        if os.path.commonpath([root, path]) == root:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning("Could not delete upload %s: %s", stored, e)
+
+
+def purge_old_uploads(now=None):
+    """Delete uploads older than UPLOAD_RETENTION_DAYS (default 30; 0 keeps them)."""
+    try:
+        days = float(os.getenv("UPLOAD_RETENTION_DAYS", "30"))
+    except ValueError:
+        days = 30.0
+    if days <= 0 or not os.path.isdir(UPLOAD_DIR):
+        return
+    cutoff = (now or datetime.now().timestamp()) - days * 86400
+    for entry in os.scandir(UPLOAD_DIR):
+        try:
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                os.remove(entry.path)
+        except OSError as e:
+            logger.warning("Could not delete old upload %s: %s", entry.name, e)
+
+
 @app.post("/reset", response_class=HTMLResponse)
 async def reset(request: Request):
+    delete_uploads(load_history(request))
     save_history(request, [])
     return RedirectResponse("/", status_code=303)
 
@@ -536,6 +571,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     if target is None:
         return JSONResponse({"error": "File type not allowed"}, status_code=400)
     stored_name, file_location = target
+    purge_old_uploads()
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         return JSONResponse({"error": "File too large"}, status_code=413)

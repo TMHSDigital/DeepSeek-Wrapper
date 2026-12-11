@@ -159,3 +159,39 @@ def test_upload_limit_comes_from_the_environment(web_app, monkeypatch, value, ex
     else:
         monkeypatch.setenv("UPLOAD_MAX_CHARS", value)
     assert web_app.upload_max_chars() == expected
+
+
+def test_new_chat_deletes_the_conversations_uploads(web_app, web_client):
+    resp = web_client.post("/upload", files={"file": ("notes.txt", b"hello", "text/plain")})
+    stored = resp.json()["url"].rsplit("/", 1)[-1]
+    path = os.path.join(web_app.UPLOAD_DIR, stored)
+    assert os.path.exists(path)
+
+    web_client.post("/reset")
+    assert not os.path.exists(path)
+
+
+def test_old_uploads_are_purged(web_app, monkeypatch):
+    import time
+    old = os.path.join(web_app.UPLOAD_DIR, "old.txt")
+    new = os.path.join(web_app.UPLOAD_DIR, "new.txt")
+    for p in (old, new):
+        open(p, "w").close()
+    past = time.time() - 31 * 86400
+    os.utime(old, (past, past))
+    monkeypatch.delenv("UPLOAD_RETENTION_DAYS", raising=False)
+
+    web_app.purge_old_uploads()
+    assert not os.path.exists(old) and os.path.exists(new)
+
+
+def test_retention_zero_keeps_uploads(web_app, monkeypatch):
+    import time
+    old = os.path.join(web_app.UPLOAD_DIR, "old.txt")
+    open(old, "w").close()
+    past = time.time() - 365 * 86400
+    os.utime(old, (past, past))
+    monkeypatch.setenv("UPLOAD_RETENTION_DAYS", "0")
+
+    web_app.purge_old_uploads()
+    assert os.path.exists(old)
