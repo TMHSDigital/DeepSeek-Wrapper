@@ -16,7 +16,9 @@ import logging
 import io
 import re
 import secrets
+import threading
 import uuid
+from collections import OrderedDict
 from typing import Optional
 from urllib.parse import quote, urlsplit
 try:
@@ -85,6 +87,61 @@ async def reject_cross_site_requests(request: Request, call_next):
 
 app.add_middleware(SessionMiddleware, secret_key=session_secret())
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
+
+
+class ConversationStore:
+    """Chat histories kept on the server, keyed by a random conversation id.
+
+    The session cookie holds only the id, so history no longer has to fit in
+    a cookie, and replies saved while a response is streaming are kept.
+    Histories live in process memory: they are lost on restart and are not
+    shared between worker processes. The oldest conversations are dropped
+    past ``max_conversations``, and each keeps its last ``max_messages``.
+    """
+
+    def __init__(self, max_conversations: int = 1000, max_messages: int = 500):
+        self.max_conversations = max_conversations
+        self.max_messages = max_messages
+        self._items: "OrderedDict[str, list]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, conversation_id: str) -> list:
+        with self._lock:
+            history = self._items.get(conversation_id)
+            if history is None:
+                return []
+            self._items.move_to_end(conversation_id)
+            return [dict(m) for m in history]
+
+    def save(self, conversation_id: str, history: list) -> None:
+        with self._lock:
+            self._items[conversation_id] = [dict(m) for m in history[-self.max_messages:]]
+            self._items.move_to_end(conversation_id)
+            while len(self._items) > self.max_conversations:
+                self._items.popitem(last=False)
+
+
+conversations = ConversationStore()
+
+
+def conversation_id(request: Request) -> str:
+    """Return this browser session's conversation id, creating one if needed."""
+    request.session.pop("history", None)  # history used to live in the cookie
+    cid = request.session.get("conversation_id")
+    if not cid:
+        cid = uuid.uuid4().hex
+        request.session["conversation_id"] = cid
+    return cid
+
+
+def load_history(request: Request) -> list:
+    return conversations.get(conversation_id(request))
+
+
+def save_history(request: Request, history: list) -> None:
+    conversations.save(conversation_id(request), history)
+
+
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -334,13 +391,13 @@ def render_history(history):
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
-    history = request.session.get("history", [])
+    history = load_history(request)
     rendered = render_history(history)
     return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": None, "loading": False})
 
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
-    history = request.session.get("history", [])
+    history = load_history(request)
     history.append({"role": "user", "content": user_message, "timestamp": now_str()})
     error = None
     loading = True
@@ -399,13 +456,13 @@ async def chat(request: Request, user_message: str = Form(...)):
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
         loading = False
     history.append({"role": "assistant", "content": response, "timestamp": now_str()})
-    request.session["history"] = history
+    save_history(request, history)
     rendered = render_history(history)
     return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": error, "loading": loading})
 
 @app.post("/completions", response_class=HTMLResponse)
 async def completions(request: Request, prompt: str = Form(...)):
-    history = request.session.get("history", [])
+    history = load_history(request)
     error = None
     loading = True
     try:
@@ -424,13 +481,13 @@ async def completions(request: Request, prompt: str = Form(...)):
         loading = False
     history.append({"role": "user", "content": prompt, "timestamp": now_str()})
     history.append({"role": "assistant", "content": response, "timestamp": now_str()})
-    request.session["history"] = history
+    save_history(request, history)
     rendered = render_history(history)
     return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": error, "loading": loading})
 
 @app.post("/reset", response_class=HTMLResponse)
 async def reset(request: Request):
-    request.session["history"] = []
+    save_history(request, [])
     return RedirectResponse("/", status_code=303)
 
 def extract_text_from_file(file_path, content_type):
@@ -467,7 +524,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     extracted_text = extract_text_from_file(file_location, file.content_type)
     # Add file message to chat history if session is available
     if request is not None:
-        history = request.session.get("history", [])
+        history = load_history(request)
         history.append({
             "role": "user",
             "content": "",  # Add empty content field for API compatibility
@@ -482,7 +539,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
                 "content": f"[File: {original_name}]\n\n{truncated}",
                 "timestamp": now_str()
             })
-        request.session["history"] = history
+        save_history(request, history)
     return JSONResponse({
         "filename": original_name,
         "url": f"/uploads/{stored_name}",
@@ -495,13 +552,13 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
     """Stream chat responses using Server-Sent Events."""
     try:
         if not user_message:
-            history_check = request.session.get("history", [])
+            history_check = load_history(request)
             if history_check and history_check[-1]["role"] == "user":
                 user_message = history_check[-1]["content"]
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
-        history = request.session.get("history", [])
+        history = load_history(request)
         
         # Make sure history has proper message format for DeepSeek API
         formatted_history = []
@@ -535,7 +592,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         formatted_history.append({"role": "user", "content": user_message})
         # Add to session history with timestamp
         history.append(user_msg)
-        request.session["history"] = history
+        save_history(request, history)
         async def event_generator():
             print(f"DEBUG: chat_stream - Processing user message: '{user_msg['content']}'")
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
@@ -582,7 +639,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     history[last_user_msg_idx + 1] = complete_msg
                 else:
                     history.append(complete_msg)
-                request.session["history"] = history
+                save_history(request, history)
                 print(f"DEBUG: chat_stream - Session history updated (last 3): {history[-3:]}")
                 yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
             except Exception as e:
@@ -599,7 +656,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     history[last_user_msg_idx + 1] = error_response_for_history
                 else:
                     history.append(error_response_for_history)
-                request.session["history"] = history
+                save_history(request, history)
                 print(f"DEBUG: chat_stream - Session history updated after error (last 3): {history[-3:]}")
         return StreamingResponse(event_generator(), media_type="text/event-stream")
     except Exception as e:
