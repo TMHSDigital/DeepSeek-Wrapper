@@ -4,6 +4,55 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-11
+
+### Breaking changes
+
+- Python 3.10 or newer is required. (18065e0)
+- The default model is now `deepseek-flash`; `deepseek-v4-pro` is the other built-in choice. `deepseek-chat` and `deepseek-reasoner` are retired by DeepSeek and are replaced with the default, with a warning. The model list comes from the API when it is reachable. (5739482)
+- The web UI's dependencies moved to an extra: install with `pip install "deepseek-wrapper[web]"` (and `[files]` for PDF and Word uploads). (06d734d)
+- `config.json` is read from the working directory, or from `DEEPSEEK_CONFIG_FILE`, and is no longer created or rewritten on load. Settings follow one order: argument, environment variable, `config.json`, default. (10f64be)
+- `.env` and uploads now live in the working directory instead of the installed package. Uploads can be moved with `UPLOAD_DIR`. (efcdbc9)
+- The email tool sends only to addresses in `EMAIL_ALLOWED_RECIPIENTS`, which defaults to the account's own address. (de53166)
+- Web search, Wolfram Alpha, email and date/time tools report failures as errors instead of returning simulated or empty results. (748dd7a, 0d5ae95)
+- The `/completions` route has been removed. (9f067e5)
+
+### Features
+
+- Stop button to cancel a reply, and Regenerate and Edit & resend for the last message. (d237996, 8c52adb)
+- Registered tools run from the streaming chat, and the Wolfram Alpha tool is turned on when configured. (37382d0, 236d40c)
+- Reasoning models' thinking appears in the Thinking panel and is sent back with tool-calling turns. (e1027fa, eca2ca7)
+- Truncated uploads are labeled, and the limit is set with `UPLOAD_MAX_CHARS`. (73e9762)
+- New Chat deletes that conversation's uploads, and uploads older than `UPLOAD_RETENTION_DAYS` (default 30) are removed. (f124ab7)
+
+### Fixes
+
+- Chat history is kept on the server, so long conversations and streamed replies are no longer lost. (4fc1f47)
+- The system prompt from Settings is sent with each message, and the header shows the model chosen there. (e02215b, d16fcc9)
+- Prose such as "Python (a language)" is no longer mistaken for a tool call. (92a4240)
+- Authentication errors are reported instead of retried; streams are retried only before any text is sent, including during tool calls. (dcd5557, 1c935b7, 97826ce)
+- The date/time tool no longer returns cached times, and the system prompt names the time zone. (314c0e7, 074968b)
+- Code highlighting loads again, and files from the CDN are pinned with integrity hashes. (cb68142)
+- `.env` and email templates are read and written as UTF-8. (18065e0)
+- Malformed JSON sent to the settings routes returns 400 instead of 500. (a31e1c3)
+- `POST /chat` uses the same path as streaming, and "extract answer only" works with current models. (77246f7)
+- The calculator works on Python 3.14; the chat page renders on current Starlette. (77071b6, 66ab66e)
+- A plain install now includes all runtime dependencies, and templates and static files ship with the package. (06d734d, 25db6e4)
+
+### Performance
+
+- Blocking work runs off the event loop, and streamed replies render with less work per chunk. (dcd8412)
+
+### Documentation
+
+- The quickstart and settings docs match the code; the deployment guide lists the new upload and email settings. (a8d28d0)
+
+### Internal
+
+- PyPDF2 replaced with pypdf. (f7b6b2e)
+- CI runs tests on Python 3.10 to 3.14 on Linux and Windows, and the actions are on current versions. (3901b13, 3cae7cb)
+- Many new tests; conversation content is no longer printed or logged. (ad2ab84, 4f57dde, 86e9ce5)
+
 ## [0.1.1] - 2026-12-10
 
 ### Breaking changes
@@ -23,4 +72,5 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.2.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.0
 [0.1.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.1.1
