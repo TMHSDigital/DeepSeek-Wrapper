@@ -179,3 +179,16 @@ def test_allowed_recipients_from_the_environment(tmp_path, monkeypatch):
     assert _send(tool, "anyone@partner.test")[0].success
     assert not _send(tool, "me@example.com")[0].success  # an explicit list replaces the default
     assert not _send(tool, "x@corp.test")[0].success
+
+
+def test_identical_emails_are_each_sent(email, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    server = MagicMock()
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        smtp.return_value.__enter__.return_value = server
+        for _ in range(2):
+            result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+            assert result.success
+
+    assert server.send_message.call_count == 2
+    assert email.sent_count == 2

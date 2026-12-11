@@ -78,6 +78,9 @@ class EmailTool(Tool[Dict[str, Any]]):
             template_dir: Directory for email templates
             rate_limit: Maximum number of emails per day
         """
+        # Sending is an action, not a lookup: never answer a repeated send
+        # from the result cache.
+        kwargs.setdefault("use_cache", False)
         super().__init__(**kwargs)
         
         # Get credentials from environment or config
