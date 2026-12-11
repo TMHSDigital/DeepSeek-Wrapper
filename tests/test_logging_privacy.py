@@ -12,12 +12,12 @@ def test_chat_content_is_not_printed_or_logged(web_app, web_client, monkeypatch,
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
 
     with caplog.at_level(logging.DEBUG, logger="deepseek_wrapper"):
-        resp = web_client.get("/chat/stream", params={"user_message": SECRET_QUESTION})
+        resp = web_client.post("/chat/stream", json={"user_message": SECRET_QUESTION})
     assert SECRET_ANSWER in resp.text
 
     out = capsys.readouterr()
-    # Only the app's own loggers; the URL itself (logged by HTTP clients and
-    # access logs) still carries the message, see the GET-to-POST follow-up.
+    # The message travels in the POST body, so it cannot leak via the URL
+    # (and therefore via access logs) the way the old GET stream did.
     logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("deepseek_wrapper"))
     for text in (out.out, out.err, logged):
         assert SECRET_QUESTION not in text

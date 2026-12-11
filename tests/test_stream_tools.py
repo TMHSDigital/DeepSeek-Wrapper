@@ -133,7 +133,7 @@ def test_web_stream_uses_tools(web_app, web_client, monkeypatch):
     monkeypatch.setattr(web_app.client, "list_tools", lambda: ["calculator"])
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_with_tools", fake_with_tools)
 
-    resp = web_client.get("/chat/stream", params={"user_message": "2+2?"})
+    resp = web_client.post("/chat/stream", json={"user_message": "2+2?"})
     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
 
     assert {"type": "tool_call", "name": "calculator"} in events

@@ -19,7 +19,7 @@ def stream_replies(web_app, monkeypatch):
 
 
 def _stream(client, message):
-    resp = client.get("/chat/stream", params={"user_message": message})
+    resp = client.post("/chat/stream", json={"user_message": message})
     assert resp.status_code == 200
     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "complete"
@@ -101,8 +101,8 @@ def test_custom_system_prompt_is_sent_first(web_app, web_client, monkeypatch):
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    web_client.get("/chat/stream", params={"user_message": "hi", "system_prompt": "Answer like a pirate."})
-    web_client.get("/chat/stream", params={"user_message": "hi"})
+    web_client.post("/chat/stream", json={"user_message": "hi", "system_prompt": "Answer like a pirate."})
+    web_client.post("/chat/stream", json={"user_message": "hi"})
 
     assert seen[0][0]["role"] == "system"
     assert seen[0][0]["content"].startswith("Answer like a pirate.")
@@ -113,4 +113,4 @@ def test_chat_page_sends_the_saved_system_prompt(web_client):
     page = web_client.get("/").text
 
     assert "localStorage.getItem('ds_system_prompt')" in page
-    assert "${promptParam}" in page
+    assert "streamBody.system_prompt" in page

@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request, Form, UploadFile, File, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
@@ -555,10 +556,53 @@ async def stream_reply_events(messages):
             yield event
 
 
+class ChatStreamRequest(BaseModel):
+    """JSON body for POST /chat/stream."""
+
+    user_message: Optional[str] = None
+    system_prompt: Optional[str] = None
+    regenerate: bool = False
+    edit: bool = False
+
+
+@app.post("/chat/stream")
+async def chat_stream_post(request: Request, body: ChatStreamRequest):
+    """Stream chat responses using Server-Sent Events.
+
+    The message and system prompt arrive in the JSON body, never in the
+    URL, so they do not land in access logs or hit URL length limits.
+    ``regenerate=true`` drops the last exchange and answers its user message
+    again; ``edit=true`` replaces the last user message with
+    ``user_message`` (dropping the reply to it) and answers that.
+    """
+    return await _stream_chat(request, body.user_message, body.system_prompt,
+                              body.regenerate, body.edit)
+
+
 @app.get("/chat/stream")
-async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
-                      user_name: str = Query(None), user_avatar: str = Query(None),
+async def chat_stream(request: Request, user_message: str = Query(None),
+                      system_prompt: str = Query(None),
                       regenerate: bool = Query(False), edit: bool = Query(False)):
+    """Replay the last message only.
+
+    The GET route exists for ``regenerate=true``, which needs no message
+    text. A message or system prompt in the query string is refused: send
+    it in the body of ``POST /chat/stream`` instead, so conversation text
+    never appears in the request URL (and therefore never in access logs).
+    """
+    if user_message is not None or system_prompt is not None:
+        return JSONResponse(
+            {"error": "Send user_message and system_prompt in the body of POST /chat/stream, not in the URL"},
+            status_code=400)
+    if edit:
+        return JSONResponse(
+            {"error": "Editing a message needs its replacement text; use POST /chat/stream"},
+            status_code=400)
+    return await _stream_chat(request, None, None, regenerate, False)
+
+
+async def _stream_chat(request: Request, user_message: str = None, system_prompt: str = None,
+                       regenerate: bool = False, edit: bool = False):
     """Stream chat responses using Server-Sent Events.
 
     ``regenerate=true`` drops the last exchange and answers its user message
@@ -575,13 +619,13 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             if regenerate:
                 user_message = history[last_user]["content"]
             elif not user_message:
-                return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
+                return JSONResponse({"error": "No message provided"}, status_code=400)
             history = history[:last_user]
         elif not user_message:
             if history and history[-1]["role"] == "user":
                 user_message = history[-1]["content"]
             else:
-                return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
+                return JSONResponse({"error": "No message provided"}, status_code=400)
         
         # Make sure history has proper message format for DeepSeek API
         formatted_history = []

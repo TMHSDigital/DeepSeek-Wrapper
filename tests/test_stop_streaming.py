@@ -28,7 +28,7 @@ def test_disconnect_stops_upstream_and_keeps_partial_reply(web_app, web_client, 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
     monkeypatch.setattr(Request, "is_disconnected", disconnected_after_two)
 
-    events = _events(web_client.get("/chat/stream", params={"user_message": "count"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "count"}))
 
     assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == ["one ", "two "]
     assert not any(e["type"] == "complete" for e in events)
