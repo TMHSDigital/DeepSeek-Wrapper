@@ -60,9 +60,7 @@ def process_model_response(response: str, model_name: str, extract_answer_only: 
     """
     if not extract_answer_only:
         return response
-    
-    # Only extract answers for the reasoner model
-    if "reasoner" in model_name.lower():
-        return extract_final_answer(response)
-    
-    return response 
+
+    # Applies to any model: callers skip it when the model already returned
+    # its reasoning separately (reasoning_content), so the answer is clean.
+    return extract_final_answer(response) 

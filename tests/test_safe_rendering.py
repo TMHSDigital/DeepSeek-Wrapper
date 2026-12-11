@@ -45,10 +45,10 @@ def test_is_safe_url_rejects(url):
 
 def test_chat_history_is_rendered_as_text(web_app, web_client, monkeypatch):
     async def reply(*args, **kwargs):
-        return "Hi <i onclick=x>there</i>\n\n[go](javascript:x)"
+        yield {"type": "content", "text": "Hi <i onclick=x>there</i>\n\n[go](javascript:x)"}
 
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    monkeypatch.setattr(web_app.client, "async_chat_completion", reply)
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply)
     monkeypatch.setattr(web_app, "process_model_response", lambda text, *a, **k: text)
 
     web_client.post("/chat", data={"user_message": "a < b & <u>c</u>"})

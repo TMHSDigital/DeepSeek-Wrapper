@@ -425,6 +425,35 @@ def render_history(history):
         rendered.append(msg)
     return rendered
 
+def build_api_messages(history, system_prompt=None):
+    """Messages for the API: a system prompt, then the chat history without upload markers."""
+    if system_prompt:
+        system = f"{system_prompt}\n\n{get_date_context()}"
+    else:
+        system = (
+            "You are a helpful AI assistant with real-time awareness. "
+            "You can access current date and time information when needed.\n\n"
+            f"{get_date_context()}"
+        )
+    messages = [{"role": "system", "content": system}]
+    for msg in history:
+        # File markers are for display; the extracted text is a separate user message.
+        if "role" in msg and "content" in msg and "file" not in msg:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+    return messages
+
+
+async def collect_reply(messages):
+    """Run a reply to completion (tools included) and return (content, reasoning)."""
+    content, reasoning = [], []
+    async for event in stream_reply_events(messages):
+        if event["type"] == "content":
+            content.append(event["text"])
+        elif event["type"] == "reasoning":
+            reasoning.append(event["text"])
+    return "".join(content), "".join(reasoning)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     history = load_history(request)
@@ -436,61 +465,22 @@ async def chat(request: Request, user_message: str = Form(...)):
     history = load_history(request)
     history.append({"role": "user", "content": user_message, "timestamp": now_str()})
     error = None
-    loading = True
+    loading = False
+    reasoning = ""
     try:
-        # Add real-time data to the conversation
-        formatted_history = []
-        
-        # Add system message with real-time data
-        default_system_prompt = (
-            "You are a helpful AI assistant with real-time awareness. "
-            "You can access current date and time information when needed.\n\n"
-            f"{get_date_context()}"
-        )
-        formatted_history.append({"role": "system", "content": default_system_prompt})
-        
-        # Add user messages
-        for msg in history:
-            if "role" in msg and "content" in msg and "file" not in msg:
-                formatted_history.append({"role": msg["role"], "content": msg["content"]})
-        
-        # Get the extract_answer_only setting
-        extract_answer_only = get_config_value("extract_answer_only")
-        current_model = client.get_default_model()
-        
-        # Use tools if available
-        if client.list_tools():
-            # Use function calling with tools
-            logger.info(f"Using chat completion with tools: {client.list_tools()}")
-            response, tool_usage = await client.async_chat_completion_with_tools(
-                formatted_history,
-                max_tools_to_use=3,
-                tool_choice="auto",
-                temperature=0.7,
-                max_tokens=1024
-            )
-            
-            # Process the response based on settings
-            response = process_model_response(response, current_model, extract_answer_only)
-            
-            # Log tool usage if any
-            if tool_usage:
-                logger.info("Tools used in conversation: %s", [u.get("tool_name") for u in tool_usage])
-        else:
-            # Fall back to regular chat completion
-            logger.info("Using regular chat completion (no tools registered)")
-            response = await client.async_chat_completion(formatted_history)
-            
-            # Process the response based on settings
-            response = process_model_response(response, current_model, extract_answer_only)
-            
-        loading = False
+        # Same messages and model call as /chat/stream, without streaming.
+        response, reasoning = await collect_reply(build_api_messages(history[:-1]) + [
+            {"role": "user", "content": user_message}])
+        if get_config_value("extract_answer_only") and not reasoning:
+            response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
         response = f"Error: {e}"
         error = str(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
-        loading = False
-    history.append({"role": "assistant", "content": response, "timestamp": now_str()})
+    reply = {"role": "assistant", "content": response, "timestamp": now_str()}
+    if reasoning:
+        reply["reasoning"] = reasoning
+    history.append(reply)
     save_history(request, history)
     rendered = render_history(history)
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
@@ -650,28 +640,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
-        # Make sure history has proper message format for DeepSeek API
-        formatted_history = []
-        
-        # Create a system prompt with real-time information if none provided
-        if system_prompt:
-            # Append real-time information to user-provided system prompt
-            enhanced_system_prompt = f"{system_prompt}\n\n{get_date_context()}"
-            formatted_history.append({"role": "system", "content": enhanced_system_prompt})
-        else:
-            # Create a default system prompt with real-time information
-            default_system_prompt = (
-                "You are a helpful AI assistant with real-time awareness. "
-                "You can access current date and time information when needed.\n\n"
-                f"{get_date_context()}"
-            )
-            formatted_history.append({"role": "system", "content": default_system_prompt})
-            
-        for msg in history:
-            if "role" in msg and "content" in msg:
-                # Skip file messages for the API call, as DeepSeek doesn't support them natively
-                if "file" not in msg:
-                    formatted_history.append({"role": msg["role"], "content": msg["content"]})
+        formatted_history = build_api_messages(history, system_prompt)
         logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
         user_msg = {"role": "user", "content": user_message, "timestamp": now_str()}
