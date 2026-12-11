@@ -57,7 +57,10 @@ def web_app(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "UPLOAD_DIR", str(uploads))
     if hasattr(web, "ENV_FILE"):
         monkeypatch.setattr(web, "ENV_FILE", str(tmp_path / ".env"))
-    return web
+    # Saving settings can register tools on the shared client; undo that.
+    tools = dict(web.client._tool_registry.tools)
+    yield web
+    web.client._tool_registry.tools = tools
 
 
 @pytest.fixture

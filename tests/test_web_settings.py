@@ -153,3 +153,38 @@ def test_settings_routes_reject_non_object_json(web_client, path, body):
     resp = web_client.post(path, content=body, headers={"Content-Type": "application/json"})
     assert resp.status_code == 400
     assert resp.json()["error"] == "Expected a JSON object"
+
+
+def _set_env(monkeypatch, **values):
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_saving_only_the_email_password_updates_the_email_tool(web_app, web_client, monkeypatch):
+    _set_env(monkeypatch, EMAIL_SMTP_SERVER="smtp.example.com", EMAIL_USERNAME="me@example.com",
+             EMAIL_PASSWORD="old")
+    web_app.register_configured_tools(web_app.client)
+    assert web_app.client._tool_registry.get_tool("email").password == "old"
+
+    assert web_client.post("/save_api_keys", json={"EMAIL_PASSWORD": "new"}).status_code == 200
+
+    assert web_app.client._tool_registry.get_tool("email").password == "new"
+
+
+def test_saving_the_search_engine_id_updates_web_search(web_app, web_client, monkeypatch):
+    _set_env(monkeypatch, SEARCH_API_KEY="key", SEARCH_ENGINE_ID="old")
+    web_app.register_configured_tools(web_app.client)
+
+    assert web_client.post("/save_api_keys", json={"SEARCH_ENGINE_ID": "new"}).status_code == 200
+
+    assert web_app.client._tool_registry.get_tool("web_search").search_engine_id == "new"
+
+
+def test_saving_unrelated_settings_leaves_other_tools_alone(web_app, web_client, monkeypatch):
+    _set_env(monkeypatch, SEARCH_API_KEY="key", SEARCH_ENGINE_ID="id", WOLFRAM_ALPHA_APP_ID="app")
+    web_app.register_configured_tools(web_app.client)
+    search = web_app.client._tool_registry.get_tool("web_search")
+
+    assert web_client.post("/save_api_keys", json={"WOLFRAM_ALPHA_APP_ID": "app2"}).status_code == 200
+
+    assert web_app.client._tool_registry.get_tool("web_search") is search

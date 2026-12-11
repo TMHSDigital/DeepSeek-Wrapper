@@ -176,6 +176,40 @@ def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+# Tools that need settings: the settings each one reads, and when it is usable.
+TOOL_SETTINGS = {
+    "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY",)),
+    "weather": ({"OPENWEATHERMAP_API_KEY"}, ("OPENWEATHERMAP_API_KEY",)),
+    "wolfram_alpha": ({"WOLFRAM_ALPHA_APP_ID"}, ("WOLFRAM_ALPHA_APP_ID",)),
+    "email": ({"EMAIL_SMTP_SERVER", "EMAIL_SMTP_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD"},
+              ("EMAIL_USERNAME", "EMAIL_PASSWORD")),
+}
+
+
+def build_tool(kind):
+    from deepseek_wrapper.tools import WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool
+    if kind == "email":
+        return EmailTool(template_dir=os.path.abspath("./email_templates"))
+    return {"web_search": WebSearchTool, "weather": WeatherTool, "wolfram_alpha": WolframAlphaTool}[kind]()
+
+
+def register_configured_tools(client, changed=None):
+    """(Re)create each settings-based tool that is configured in the environment.
+
+    With ``changed`` (a set of setting names), only tools that read one of
+    them are recreated, so they pick up the new values. Used at startup and
+    after Settings saves keys, so both follow the same rules.
+    """
+    registered = []
+    for kind, (reads, required) in TOOL_SETTINGS.items():
+        if changed is not None and not (reads & set(changed)):
+            continue
+        if all(os.getenv(name) for name in required):
+            client.register_tool(build_tool(kind))
+            registered.append(kind)
+    return registered
+
+
 # Initialize client with config validation
 client = None
 try:
@@ -187,28 +221,20 @@ try:
     client = DeepSeekClient(client_config)
     
     # Register built-in tools
-    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool, WebSearchTool, WeatherTool, EmailTool, WolframAlphaTool
+    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool
     
     # Register core tools
     client.register_tool(DateTimeTool())
     client.register_tool(CalculatorTool())
     
-    # Register tools that require API keys (if configured)
-    if os.getenv("SEARCH_API_KEY"):
-        client.register_tool(WebSearchTool())
-    if os.getenv("OPENWEATHERMAP_API_KEY"):
-        client.register_tool(WeatherTool())
-    if os.getenv("WOLFRAM_ALPHA_APP_ID"):
-        client.register_tool(WolframAlphaTool())
-    
-    # Register email tool (in dry run mode by default for safety)
+    # Email runs in dry run mode by default for safety.
     # Set EMAIL_DRY_RUN=false to enable actual email sending
     os.environ.setdefault("EMAIL_DRY_RUN", "true")
-    if os.getenv("EMAIL_USERNAME") and os.getenv("EMAIL_PASSWORD"):
-        email_tool = EmailTool(
-            template_dir=os.path.abspath("./email_templates")
-        )
-        client.register_tool(email_tool)
+
+    # Register tools that require API keys (if configured)
+    register_configured_tools(client)
+    email_tool = client._tool_registry.get_tool("email")
+    if email_tool:
         logger.info(f"Email tool registered with template directory: {email_tool.template_dir}")
         from deepseek_wrapper.tools.email_tool import is_dry_run
         logger.info(f"Email tool in dry run mode: {is_dry_run()}")
@@ -380,24 +406,8 @@ async def save_api_keys(request: Request):
             for key, value in api_keys.items():
                 os.environ[key] = value
                 
-            # Register tools based on new API keys
-            if "SEARCH_API_KEY" in api_keys and api_keys["SEARCH_API_KEY"]:
-                from deepseek_wrapper.tools import WebSearchTool
-                client.register_tool(WebSearchTool())
-                
-            if "OPENWEATHERMAP_API_KEY" in api_keys and api_keys["OPENWEATHERMAP_API_KEY"]:
-                from deepseek_wrapper.tools import WeatherTool
-                client.register_tool(WeatherTool())
-                
-            if api_keys.get("WOLFRAM_ALPHA_APP_ID"):
-                from deepseek_wrapper.tools import WolframAlphaTool
-                client.register_tool(WolframAlphaTool())
-
-            if ("EMAIL_SMTP_SERVER" in api_keys and "EMAIL_USERNAME" in api_keys and 
-                "EMAIL_PASSWORD" in api_keys):
-                from deepseek_wrapper.tools import EmailTool
-                email_tool = EmailTool(template_dir=os.path.abspath("./email_templates"))
-                client.register_tool(email_tool)
+            # Recreate the tools whose settings changed, so they use the new values
+            register_configured_tools(client, changed=set(api_keys))
             
             logger.info(f"Updated API keys and registered tools: {client.list_tools()}")
             return JSONResponse({"success": True, "message": "API keys saved successfully"})
