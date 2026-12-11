@@ -106,3 +106,32 @@ def test_session_secret_is_random_when_unset(web_app, monkeypatch):
 
     assert first != second
     assert len(first) >= 32
+
+
+def test_saving_a_wolfram_app_id_registers_the_tool(web_app, web_client, monkeypatch):
+    # setenv records the original state, so the value the route writes to os.environ is undone.
+    monkeypatch.setenv("WOLFRAM_ALPHA_APP_ID", "")
+    registry = web_app.client._tool_registry
+    original = registry.get_tool("wolfram_alpha")
+    if original:
+        registry.unregister("wolfram_alpha")
+    try:
+        resp = web_client.post("/save_api_keys", json={"WOLFRAM_ALPHA_APP_ID": "test-app"})
+        assert resp.status_code == 200
+        assert "wolfram_alpha" in web_app.client.list_tools()
+    finally:
+        if "wolfram_alpha" in web_app.client.list_tools():
+            registry.unregister("wolfram_alpha")
+        if original:
+            registry.register(original)
+
+
+def test_wolfram_tool_is_registered_at_startup_when_configured(tmp_path):
+    import subprocess
+    import sys
+
+    env = dict(os.environ, DEEPSEEK_API_KEY="test-key", WOLFRAM_ALPHA_APP_ID="test-app",
+               DEEPSEEK_CONFIG_FILE=str(tmp_path / "config.json"), UPLOAD_DIR=str(tmp_path / "uploads"))
+    code = "import deepseek_wrapper.web as w; print('wolfram_alpha' in w.client.list_tools())"
+    out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().splitlines()[-1] == "True", out.stderr[-500:]

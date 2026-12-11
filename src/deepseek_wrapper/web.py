@@ -162,7 +162,7 @@ try:
     client = DeepSeekClient(client_config)
     
     # Register built-in tools
-    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool, WebSearchTool, WeatherTool, EmailTool
+    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool, WebSearchTool, WeatherTool, EmailTool, WolframAlphaTool
     
     # Register core tools
     client.register_tool(DateTimeTool())
@@ -173,6 +173,8 @@ try:
         client.register_tool(WebSearchTool())
     if os.getenv("OPENWEATHERMAP_API_KEY"):
         client.register_tool(WeatherTool())
+    if os.getenv("WOLFRAM_ALPHA_APP_ID"):
+        client.register_tool(WolframAlphaTool())
     
     # Register email tool (in dry run mode by default for safety)
     # Set EMAIL_DRY_RUN=false to enable actual email sending
@@ -361,6 +363,10 @@ async def save_api_keys(request: Request):
                 from deepseek_wrapper.tools import WeatherTool
                 client.register_tool(WeatherTool())
                 
+            if api_keys.get("WOLFRAM_ALPHA_APP_ID"):
+                from deepseek_wrapper.tools import WolframAlphaTool
+                client.register_tool(WolframAlphaTool())
+
             if ("EMAIL_SMTP_SERVER" in api_keys and "EMAIL_USERNAME" in api_keys and 
                 "EMAIL_PASSWORD" in api_keys):
                 from deepseek_wrapper.tools import EmailTool
