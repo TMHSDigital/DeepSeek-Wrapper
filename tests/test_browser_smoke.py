@@ -1,0 +1,106 @@
+"""Headless browser smoke tests for the chat page and the Settings modal.
+
+These run the real page scripts (chat.html and settings-modal.js) in a
+browser, against the app served on localhost with the DeepSeek client
+stubbed out. They catch script errors that string checks on the page
+source miss.
+
+They need Playwright and a browser: ``pip install playwright`` and
+``python -m playwright install chromium``. Without them the tests are
+skipped. CI runs them in the "Browser smoke test" job.
+"""
+import socket
+import threading
+import time
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+REPLY = "Smoke test reply"
+
+
+def _launch(p):
+    try:
+        return p.chromium.launch()
+    except Exception:
+        pass
+    # Fall back to an installed Chrome or Edge on developer machines.
+    for channel in ("chrome", "msedge"):
+        try:
+            return p.chromium.launch(channel=channel)
+        except Exception:
+            continue
+    pytest.skip("no browser available for Playwright")
+
+
+@pytest.fixture
+def live_server(web_app, monkeypatch):
+    import uvicorn
+
+    async def fake_events(messages, **kwargs):
+        yield {"type": "content", "text": REPLY}
+
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started:
+        if time.time() > deadline:
+            pytest.fail("test server did not start")
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture
+def page(live_server):
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.errors = []
+        pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        yield pg
+        browser.close()
+
+
+def test_chat_page_loads_and_shows_a_streamed_reply(page):
+    page.fill("#user_message", "hello")
+    page.click("#send-btn")
+
+    page.wait_for_function(
+        "text => document.getElementById('chat-history').innerText.includes(text)",
+        arg=REPLY,
+        timeout=15000,
+    )
+    assert "hello" in page.inner_text("#chat-history")
+    assert page.errors == []
+
+
+def test_theme_toggle_runs_without_errors(page):
+    page.click("#theme-toggle")
+    page.wait_for_timeout(200)
+
+    assert page.errors == []
+
+
+@pytest.mark.xfail(strict=True, reason="#31: loadSettings reads an undefined variable")
+def test_settings_modal_opens_and_lists_models(page):
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-modal.show", timeout=5000)
+    page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
+
+    names = page.locator("#model-selection-container .model-option").evaluate_all(
+        "els => els.map(e => e.dataset.model)"
+    )
+    assert "deepseek-flash" in names
+    assert page.errors == []

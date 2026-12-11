@@ -45,3 +45,24 @@ jobs:
         uses: codecov/codecov-action@v7
         with:
           fail_ci_if_error: false
+
+  # Runs the page scripts in a real browser. The test matrix above skips
+  # these tests because it does not install Playwright.
+  browser:
+    name: Browser smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: setup.py
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[web,files,dev]" playwright==1.60.0
+          python -m playwright install --with-deps chromium
+      - name: Run browser tests
+        run: pytest tests/test_browser_smoke.py -rxXs
