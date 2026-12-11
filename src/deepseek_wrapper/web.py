@@ -32,6 +32,7 @@ except ImportError:
 from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
+from dotenv import find_dotenv
 
 # Logging: the package logs at LOG_LEVEL (default INFO). Message content is never
 # logged; DEBUG adds metadata such as message counts and lengths.
@@ -43,8 +44,7 @@ if not logging.getLogger().handlers and not _package_logger.handlers:
     _package_logger.addHandler(_handler)
 logger = logging.getLogger(__name__)
 
-# Determine base directory for resources
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Package resources
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
@@ -194,7 +194,17 @@ except Exception as e:
     logger.error(f"Failed to initialize DeepSeek client: {e}")
     raise
 
-UPLOAD_DIR = os.path.join(BASE_DIR, '../uploads')
+def upload_dir():
+    """Where uploads are stored: UPLOAD_DIR, or ./uploads in the working directory."""
+    return os.path.abspath(os.getenv("UPLOAD_DIR") or os.path.join(os.getcwd(), "uploads"))
+
+
+def env_file_path():
+    """The .env file Settings writes to: the one config.py loads, else ./.env."""
+    return find_dotenv(usecwd=True) or os.path.join(os.getcwd(), ".env")
+
+
+UPLOAD_DIR = upload_dir()
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
@@ -259,7 +269,7 @@ def new_upload_path(filename):
         return None
     return stored_name, path
 
-ENV_FILE = os.path.join(BASE_DIR, '../.env')
+ENV_FILE = env_file_path()
 
 # Settings the web UI may write to .env. Anything else is refused.
 SETTABLE_ENV_KEYS = {

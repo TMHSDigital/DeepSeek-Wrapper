@@ -17,6 +17,6 @@ build/
 *.log 
 project_prompt.md
 api_key_links.md
-./uploads
+uploads/
 # Local settings written by the app (see config.example.json)
 config.json

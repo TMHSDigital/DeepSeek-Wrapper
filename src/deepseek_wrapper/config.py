@@ -1,10 +1,12 @@
 import logging
 import os
 from typing import Optional, List
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 from .config_manager import DEFAULT_CONFIG, load_config, update_config
 
-load_dotenv()
+# Read .env from the working directory (or the nearest parent), not from
+# wherever the package is installed.
+load_dotenv(find_dotenv(usecwd=True))
 
 logger = logging.getLogger(__name__)
 
