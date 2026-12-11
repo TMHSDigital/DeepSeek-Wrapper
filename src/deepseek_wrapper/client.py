@@ -588,34 +588,17 @@ class DeepSeekClient:
 
     async def async_chat_completion_stream(self, messages: List[Dict[str, str]], **kwargs) -> AsyncGenerator[str, None]:
         """Stream chat completion from DeepSeek.
-        
+
+        A failed request is retried only while no text has been yielded yet;
+        after that the error is raised, so callers never see repeated text.
+
         Returns:
             AsyncGenerator that yields content chunks as they arrive.
         """
-        # Manual retry implementation for the generator
-        attempts = 0
-        max_attempts = kwargs.pop("max_retries", self.config.max_retries)
-        delay = 1.0
-        backoff_factor = 2.0
-        
-        while attempts < max_attempts:
-            try:
-                async for chunk in self._async_chat_completion_stream_impl(messages, **kwargs):
-                    yield chunk
-                return
-            except Exception as e:
-                attempts += 1
-                if not getattr(e, "retryable", True) or attempts >= max_attempts:
-                    logger.error(f"Failed after {attempts} attempt(s): {str(e)}")
-                    raise
-                
-                logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
-                await asyncio.sleep(delay)
-                delay *= backoff_factor
-        
-        # This should never be reached but adding as a safeguard
-        raise RuntimeError(f"Failed after {max_attempts} attempts")
-        
+        async for event in self.async_chat_completion_stream_events(messages, **kwargs):
+            if event["type"] == "content":
+                yield event["text"]
+
     async def _async_chat_completion_stream_impl(self, messages: List[Dict[str, str]], **kwargs) -> AsyncGenerator[str, None]:
         """Internal implementation of streaming chat completion (answer text only)."""
         async for event in self._stream_events(messages, **kwargs):
