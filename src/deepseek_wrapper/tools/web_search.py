@@ -1,7 +1,6 @@
 import time
 import json
 import logging
-import random
 import requests
 from typing import Dict, Any, List, Optional
 import os
@@ -34,14 +33,6 @@ class WebSearchTool(Tool[Dict[str, Any]]):
         }
     }
     required_params = ["query"]
-    
-    # Default search providers in case no API keys are provided
-    FALLBACK_PROVIDERS = [
-        {
-            "name": "Fallback Search",
-            "description": "This is a simulated search result since no search API keys are configured."
-        }
-    ]
     
     def __init__(self, **kwargs):
         """Initialize the web search tool with optional configuration.
@@ -179,43 +170,33 @@ class WebSearchTool(Tool[Dict[str, Any]]):
         # Log the search attempt
         self.logger.info(f"Searching the web (max results: {num_results})")
         
-        try:
-            # Validate credentials on first use or if validation has expired
-            if (not self.last_api_validation or 
+        # Validate credentials on first use or if validation has expired
+        if (not self.last_api_validation or
                 time.time() - self.last_api_validation > self.api_validation_ttl):
-                self._test_api_key()
-            
-            # If we have valid API keys, perform real search
-            if self.has_valid_credentials:
-                results = self._perform_real_search(query, num_results, safe_search)
-            else:
-                # Otherwise use fallback search simulation
-                self.logger.warning("No valid search API credentials, using fallback search simulation")
-                results = self._simulate_search(query, num_results)
-                
-            # Reset network error count on success
-            self.network_error_count = 0
-            self.last_network_error = None
-                
-            return {
-                "query": query,
-                "results": results,
-                "num_results": len(results),
-                "timestamp": time.time()
-            }
-            
-        except Exception as e:
-            self.logger.error(f"Search error: {str(e)}", exc_info=True)
-            # Return fallback results in case of error
-            fallback_results = self._simulate_search(query, num_results, is_error=True)
-            return {
-                "query": query,
-                "results": fallback_results,
-                "num_results": len(fallback_results),
-                "timestamp": time.time(),
-                "error": str(e)
-            }
-    
+            self._test_api_key()
+
+        # Without working credentials there is nothing real to return. Raise so
+        # Tool.run reports a failed result instead of invented search results.
+        if not self.has_valid_credentials:
+            raise RuntimeError(
+                "Web search is not available: SEARCH_API_KEY and SEARCH_ENGINE_ID "
+                "must be set to valid Google Custom Search credentials"
+            )
+
+        # Errors from the search request propagate to Tool.run as a failure.
+        results = self._perform_real_search(query, num_results, safe_search)
+
+        # Reset network error count on success
+        self.network_error_count = 0
+        self.last_network_error = None
+
+        return {
+            "query": query,
+            "results": results,
+            "num_results": len(results),
+            "timestamp": time.time()
+        }
+
     def _apply_rate_limit(self) -> None:
         """Apply rate limiting to prevent overuse."""
         current_time = time.time()
@@ -360,36 +341,6 @@ class WebSearchTool(Tool[Dict[str, Any]]):
                 })
         return results
     
-    def _simulate_search(self, query: str, num_results: int, is_error: bool = False) -> List[Dict[str, str]]:
-        """Simulate search results when no API is available or an error occurs."""
-        if is_error:
-            return [
-                {
-                    "title": "Search Error",
-                    "snippet": "There was an error processing your search. Please try again later or refine your query.",
-                    "link": "",
-                    "source": "Error Fallback"
-                }
-            ]
-        
-        # Generate a deterministic but varied response based on the query
-        random.seed(query)  # Make results deterministic for the same query
-        
-        results = []
-        for i in range(min(num_results, 3)):  # Limit to 3 fallback results
-            results.append({
-                "title": f"Search result for: {query} (#{i+1})",
-                "snippet": (
-                    f"This is a simulated search result for '{query}'. "
-                    f"In a real implementation, this would contain actual search results from the web. "
-                    f"Configure SEARCH_API_KEY and SEARCH_ENGINE_ID environment variables to enable real search."
-                ),
-                "link": f"https://example.com/search?q={query.replace(' ', '+')}",
-                "source": "Simulated Search"
-            })
-        
-        return results
-        
     def get_status(self) -> Dict[str, Any]:
         """Get additional status information specific to the web search tool."""
         status = super().get_status()
