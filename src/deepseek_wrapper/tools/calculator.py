@@ -58,6 +58,8 @@ class CalculatorTool(Tool[Dict[str, Any]]):
         "factorial": math.factorial
     }
     
+    MAX_FACTORIAL = 1000
+
     # Constants
     CONSTANTS = {
         "pi": math.pi,
@@ -77,30 +79,20 @@ class CalculatorTool(Tool[Dict[str, Any]]):
             Dictionary containing the result and metadata
         """
         self.logger.info(f"Evaluating expression: {expression}")
-        
+
+        # Errors propagate so Tool.run reports a failed (and uncached) result.
+        processed_expr = self._preprocess_expression(expression)
         try:
-            # Preprocess the expression to handle functions
-            processed_expr = self._preprocess_expression(expression)
-            
-            # Parse the expression into an AST
             node = ast.parse(processed_expr, mode='eval').body
-            
-            # Evaluate the AST safely
-            result = self._safe_eval(node)
-            
-            return {
-                "expression": expression,
-                "result": result,
-                "formatted_result": self._format_number(result)
-            }
-        
-        except Exception as e:
-            self.logger.error(f"Error evaluating expression '{expression}': {str(e)}", exc_info=True)
-            return {
-                "expression": expression,
-                "error": str(e),
-                "result": None
-            }
+        except SyntaxError as e:
+            raise ValueError(f"Invalid expression: {e.msg}") from e
+        result = self._safe_eval(node)
+
+        return {
+            "expression": expression,
+            "result": result,
+            "formatted_result": self._format_number(result)
+        }
     
     def _preprocess_expression(self, expression: str) -> str:
         """Preprocess the expression to handle common mathematical notations."""
@@ -121,8 +113,10 @@ class CalculatorTool(Tool[Dict[str, Any]]):
     def _safe_eval(self, node: ast.AST) -> Union[int, float]:
         """Safely evaluate the AST node for a mathematical expression."""
         # Handle numbers directly
-        if isinstance(node, ast.Num):
-            return node.n
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+                return node.value
+            raise TypeError(f"Unsupported constant: {node.value!r}")
         
         # Handle names (variables)
         elif isinstance(node, ast.Name):
@@ -134,6 +128,8 @@ class CalculatorTool(Tool[Dict[str, Any]]):
         elif isinstance(node, ast.UnaryOp):
             if isinstance(node.op, ast.USub):
                 return -self._safe_eval(node.operand)
+            if isinstance(node.op, ast.UAdd):
+                return +self._safe_eval(node.operand)
             raise TypeError(f"Unsupported unary operator: {type(node.op).__name__}")
         
         # Handle binary operations (like x + y)
@@ -178,6 +174,10 @@ class CalculatorTool(Tool[Dict[str, Any]]):
                         raise ValueError(f"Cannot calculate logarithm of a non-positive number")
                     if func_name == "factorial" and (args[0] < 0 or not float(args[0]).is_integer()):
                         raise ValueError("Factorial is only defined for non-negative integers")
+                    if func_name == "factorial" and args[0] > self.MAX_FACTORIAL:
+                        raise ValueError(f"Factorial argument too large (max {self.MAX_FACTORIAL})")
+                    if func_name == "factorial":
+                        args[0] = int(args[0])
                     if func_name in ["asin", "acos"] and abs(args[0]) > 1:
                         raise ValueError(f"{func_name} domain error: input must be between -1 and 1")
                     
