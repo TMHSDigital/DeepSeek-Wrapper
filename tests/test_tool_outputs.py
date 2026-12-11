@@ -70,3 +70,21 @@ def test_answer_extraction_is_off_by_default():
 
 def test_extract_final_answer_finds_the_answer_line():
     assert extract_final_answer("Let me think.\n\nAnswer: 42") == "42"
+
+
+@pytest.mark.parametrize("text", [
+    "is 1a " * 40_000,
+    "= 2 apples " * 30_000,
+    "this is " * 40_000,
+], ids=["many-values", "many-results", "many-words"])
+def test_answer_extraction_time_stays_linear(text):
+    import time
+    start = time.perf_counter()
+    extract_final_answer(text)
+
+    assert time.perf_counter() - start < 1.0
+
+
+def test_answer_extraction_picks_the_last_result_on_a_line():
+    text = "First we drive. The speed is 60 km. So the time is 2 hours."
+    assert extract_final_answer(text) == "So the time is 2 hours."

@@ -1,5 +1,30 @@
 import re
+from bisect import bisect_left
 from typing import Optional
+
+_CALCULATION = re.compile(
+    r'(?:=|equals|is)\s*([\d.]+\s*(?:hours|minutes|seconds|days|km|miles|meters|\w+))', re.IGNORECASE)
+_ANY_CALCULATION = re.compile(r'(?:=|equals|is)\s*[\d.]+', re.IGNORECASE)
+
+
+def _last_calculation_on_its_line(response: str):
+    """The first calculation with no other calculation after it on the same line.
+
+    Positions of all calculations and line ends are collected once, so each
+    candidate is checked with binary searches instead of rescanning the line.
+    """
+    later = [m.start() for m in _ANY_CALCULATION.finditer(response)]
+    line_ends = [m.start() for m in re.finditer("\n", response)] + [len(response)]
+    pos = 0
+    while True:
+        match = _CALCULATION.search(response, pos)
+        if not match:
+            return None
+        line_end = line_ends[bisect_left(line_ends, match.end())]
+        i = bisect_left(later, match.end())
+        if i == len(later) or later[i] >= line_end:
+            return match
+        pos = match.start() + 1
 
 def extract_final_answer(response: str) -> str:
     """
@@ -30,7 +55,7 @@ def extract_final_answer(response: str) -> str:
         return step_matches[-1].strip()
     
     # Look for a final calculated value
-    calculation_match = re.search(r'(?:=|equals|is)\s*([\d.]+\s*(?:hours|minutes|seconds|days|km|miles|meters|\w+))(?!.*(?:=|equals|is)\s*[\d.]+)', response, re.IGNORECASE)
+    calculation_match = _last_calculation_on_its_line(response)
     if calculation_match:
         # Find the sentence containing this calculation
         sentences = re.split(r'(?<=[.!?])\s+', response)

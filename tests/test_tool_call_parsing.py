@@ -71,6 +71,9 @@ LONG_INPUTS = {
     "unclosed-json-fences": lambda: "```json{" * 3000,
     "unclosed-fence": lambda: "```" + " " * 100_000,
     "over-length-cap": lambda: "x" * 1_000_000,
+    "long-word-in-call": lambda: "weather(" + "a" * 90_000 + ")",
+    "long-names-in-call": lambda: "weather(" + "ab cd " * 15_000 + ")",
+    "long-number-in-call": lambda: "weather(a=" + "1" * 90_000 + "x)",
 }
 
 

@@ -32,9 +32,10 @@ MAX_TOOL_PARSE_CHARS = 100_000
 _JSON_BLOCK_PATTERN = re.compile(r"```json([^`]*)```")
 _CODE_BLOCK_PATTERN = re.compile(r"```\w*([^`]*)```")
 _FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\(([^()]*)\)")
-# name="text" | name='text' | name=12 / -1.5 | name=true / false
+# name="text" | name='text' | name=12 / -1.5 | name=true / false. The name
+# must start a word, so a failed attempt is not retried inside the same word.
 _FUNC_ARG_PATTERN = re.compile(
-    r"(\w+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(-?\d+(?:\.\d+)?)|(true|false|True|False)\b)"
+    r"(?<!\w)(\w+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(-?\d+(?:\.\d+)?)|(true|false|True|False)\b)"
 )
 
 
