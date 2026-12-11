@@ -234,7 +234,6 @@ function updateUIWithSettings() {
     document.documentElement.toggleAttribute('data-show-timestamps', showTimestamps);
 
     const reducedMotion = localStorage.getItem('ds_reduced_motion') === 'true';
-    const historyWindow = parseInt(localStorage.getItem('ds_history_window') || '50', 10);
     document.documentElement.toggleAttribute('data-reduced-motion', reducedMotion);
 
     // Behavior defaults
@@ -274,6 +273,7 @@ function loadSettings() {
     const compact = localStorage.getItem('ds_compact_density') === 'true';
     const timestamps = localStorage.getItem('ds_show_timestamps') === 'true';
     const reducedMotion = localStorage.getItem('ds_reduced_motion') === 'true';
+    const historyWindow = parseInt(localStorage.getItem('ds_history_window') || '50', 10);
     const autoScroll = localStorage.getItem('ds_auto_scroll') === 'true';
     const detailsDefault = localStorage.getItem('ds_details_default') === 'true';
 
