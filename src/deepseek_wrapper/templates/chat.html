@@ -221,9 +221,10 @@
                                             <div class="progress"></div>
                                         </div>
                                         <div class="thinking-details" id="${thinkingId}" hidden>
-                                            <span class="content streaming-content" style="display: block;"></span>
+                                            <span class="reasoning-text" style="display: block; white-space: pre-wrap;"></span>
                                         </div>
                                     </div>
+                                    <span class="content streaming-content" style="display: block;"></span>
                                     <span class="timestamp"></span>
                                     <div class="message-actions">
                                         <button class="action-btn copy-btn" onclick="copyMessage(this)" aria-label="Copy message">
@@ -238,7 +239,7 @@
                         applyMessageGrouping();
                         const newAssistantRow = chatHistory.lastElementChild;
                         currentAssistantBubble = newAssistantRow.querySelector('.bubble.assistant-msg');
-                        assistantMsgElement = currentAssistantBubble.querySelector('.thinking-details .content.streaming-content');
+                        assistantMsgElement = currentAssistantBubble.querySelector('.content.streaming-content');
                         scrollChat();
                         break;
 
@@ -249,38 +250,27 @@
                         }
                         break;
 
+                    case 'reasoning_chunk':
+                        if (currentAssistantBubble) {
+                            const reasoningEl = currentAssistantBubble.querySelector('.reasoning-text');
+                            const title = currentAssistantBubble.querySelector('.thinking-title span');
+                            if (title && title.textContent === 'Thinking…') title.textContent = 'Reasoning…';
+                            if (reasoningEl) reasoningEl.textContent += data.chunk;
+                            if (localStorage.getItem('ds_details_default') === 'true' || sessionStorage.getItem('ds_thinking_expanded') === 'true') {
+                                setThinkingExpanded(currentAssistantBubble, true);
+                            }
+                        }
+                        break;
+
                     case 'content_chunk':
                         if (assistantMsgElement) {
-                            const chunk = data.chunk;
                             // Accumulate the full content for proper markdown rendering
-                            if (!assistantMsgElement.dataset.fullContent) {
-                                assistantMsgElement.dataset.fullContent = '';
-                            }
-                            assistantMsgElement.dataset.fullContent += chunk;
-
-                            // If details are expanded, live-render; otherwise keep progress bar only
-                            const thinkingWrapper = currentAssistantBubble.querySelector('.thinking-wrapper');
-                            const details = currentAssistantBubble.querySelector('.thinking-details');
-                            // Remember expansion per session
-                            const expandedPref = sessionStorage.getItem('ds_thinking_expanded') === 'true';
-                            if (!expandedPref && localStorage.getItem('ds_details_default') === 'true') {
-                                sessionStorage.setItem('ds_thinking_expanded','true');
-                            }
-                            if (thinkingWrapper && expandedPref) {
-                                thinkingWrapper.setAttribute('data-expanded', 'true');
-                                details.hidden = false;
-                                const toggleBtn = currentAssistantBubble.querySelector('.thinking-toggle');
-                                if (toggleBtn){ toggleBtn.textContent = 'Hide details'; toggleBtn.setAttribute('aria-expanded','true'); }
-                            }
-                            const isExpanded = thinkingWrapper && thinkingWrapper.getAttribute('data-expanded') === 'true';
-                            if (isExpanded) {
-                                try {
-                                    const renderedContent = renderMarkdown(assistantMsgElement.dataset.fullContent);
-                                    assistantMsgElement.innerHTML = renderedContent;
-                                } catch (error) {
-                                    console.warn('Markdown rendering error during streaming:', error);
-                                    assistantMsgElement.innerHTML = escapeHtml(assistantMsgElement.dataset.fullContent).replace(/\n/g, '<br>');
-                                }
+                            assistantMsgElement.dataset.fullContent = (assistantMsgElement.dataset.fullContent || '') + data.chunk;
+                            try {
+                                assistantMsgElement.innerHTML = renderMarkdown(assistantMsgElement.dataset.fullContent);
+                            } catch (error) {
+                                console.warn('Markdown rendering error during streaming:', error);
+                                assistantMsgElement.innerHTML = escapeHtml(assistantMsgElement.dataset.fullContent).replace(/\n/g, '<br>');
                             }
                             // Auto-scroll behavior if enabled
                             try {
@@ -298,34 +288,28 @@
                         eventSource.close();
                         if (assistantMsgElement) {
                             // Use the accumulated content for final rendering (more reliable)
-                            const finalContent = assistantMsgElement.dataset.fullContent || data.message.content;
-
-                            // Ensure details section is visible when answer is complete
-                            const wrapper = currentAssistantBubble.querySelector('.thinking-wrapper');
-                            const details = currentAssistantBubble.querySelector('.thinking-details');
-                            if (wrapper && details){
-                                wrapper.setAttribute('data-expanded','true');
-                                details.hidden = false;
-                                const toggleBtn = currentAssistantBubble.querySelector('.thinking-toggle');
-                                if (toggleBtn){ toggleBtn.textContent = 'Hide details'; toggleBtn.setAttribute('aria-expanded','true'); }
-                                // Stop progress bar animation
-                                const bar = currentAssistantBubble.querySelector('.thinking-bar .progress');
-                                if (bar){ bar.style.animation = 'none'; bar.style.width = '100%'; }
-                                // Ensure no flashing in details while rendering
-                                const content = currentAssistantBubble.querySelector('.thinking-details .content.streaming-content');
-                                if (content){ content.classList.remove('streaming-content'); }
-                            }
-
+                            const finalContent = data.message.content || assistantMsgElement.dataset.fullContent || '';
                             try {
-                                const renderedContent = renderMarkdown(finalContent);
-                                assistantMsgElement.innerHTML = renderedContent;
+                                assistantMsgElement.innerHTML = renderMarkdown(finalContent);
                             } catch (error) {
                                 console.warn('Final markdown rendering error:', error);
                                 assistantMsgElement.innerHTML = escapeHtml(finalContent).replace(/\n/g, '<br>');
                             }
                             assistantMsgElement.classList.remove('streaming-content');
-                            // Clean up the dataset
                             delete assistantMsgElement.dataset.fullContent;
+                        }
+                        if (currentAssistantBubble) {
+                            const wrapper = currentAssistantBubble.querySelector('.thinking-wrapper');
+                            const reasoningEl = currentAssistantBubble.querySelector('.reasoning-text');
+                            if (wrapper && !(reasoningEl && reasoningEl.textContent.trim())) {
+                                // Nothing to show in the Thinking panel for models without reasoning.
+                                wrapper.remove();
+                            } else if (wrapper) {
+                                const title = wrapper.querySelector('.thinking-title span');
+                                if (title) title.textContent = 'Reasoning';
+                                const bar = wrapper.querySelector('.thinking-bar');
+                                if (bar) bar.remove();
+                            }
                         }
                         if(currentAssistantBubble){
                             currentAssistantBubble.querySelector('.timestamp').textContent = data.message.timestamp;
@@ -374,6 +358,16 @@
         });
     }
     
+    function setThinkingExpanded(bubble, expanded){
+        const wrapper = bubble.querySelector('.thinking-wrapper');
+        if (!wrapper) return;
+        const details = wrapper.querySelector('.thinking-details');
+        const btn = wrapper.querySelector('.thinking-toggle');
+        wrapper.setAttribute('data-expanded', expanded ? 'true' : 'false');
+        if (details) details.hidden = !expanded;
+        if (btn){ btn.textContent = expanded ? 'Hide details' : 'Show details'; btn.setAttribute('aria-expanded', String(expanded)); }
+    }
+
     // Toggle thinking details expansion
     function toggleThinking(btn){
         const wrapper = btn.closest('.thinking-wrapper');
@@ -696,6 +690,12 @@
                             {% endif %}
                     <div class="bubble {{ msg.role }}-msg">
                                 <!-- <span class="role">{{ msg.role.title() }}</span> -->
+                                {% if msg.reasoning_html %}
+                                <details class="reasoning-details">
+                                    <summary>Reasoning</summary>
+                                    <div style="white-space: pre-wrap;">{{ msg.reasoning_html|safe }}</div>
+                                </details>
+                                {% endif %}
                                 <span class="content">{{ msg.content_html|safe }}</span>
                                 <span class="timestamp">{{ msg.timestamp }}</span>
                                 <div class="message-actions">

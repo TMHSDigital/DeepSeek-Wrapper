@@ -11,9 +11,9 @@ def stream_replies(web_app, monkeypatch):
     async def fake_stream(messages, **kwargs):
         reply = replies.pop(0) if replies else "ok"
         for part in (reply[: len(reply) // 2], reply[len(reply) // 2:]):
-            yield part
+            yield {"type": "content", "text": part}
 
-    monkeypatch.setattr(web_app.client, "async_chat_completion_stream", fake_stream)
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     return replies
 
@@ -41,9 +41,9 @@ def test_earlier_turns_are_sent_to_the_model(web_app, web_client, monkeypatch):
 
     async def fake_stream(messages, **kwargs):
         seen.append([m["content"] for m in messages if m["role"] != "system"])
-        yield "reply"
+        yield {"type": "content", "text": "reply"}
 
-    monkeypatch.setattr(web_app.client, "async_chat_completion_stream", fake_stream)
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     _stream(web_client, "one")
     _stream(web_client, "two")

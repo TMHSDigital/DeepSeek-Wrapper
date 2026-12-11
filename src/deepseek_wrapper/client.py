@@ -700,6 +700,35 @@ class DeepSeekClient:
                 call["id"] = call["id"] or f"call_{n}"
             yield {"type": "tool_calls", "calls": ordered}
 
+    async def async_chat_completion_stream_events(self, messages: List[Dict[str, Any]],
+                                                  **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
+        """Stream a chat completion as ``content`` and ``reasoning`` events.
+
+        ``reasoning`` events carry deepseek-reasoner's ``reasoning_content``;
+        never send that text back to the API in later messages. A failed
+        request is retried only while nothing has been yielded yet, so
+        callers never receive the same text twice.
+        """
+        attempts = 0
+        max_attempts = max(1, int(kwargs.pop("max_retries", self.config.max_retries) or 1))
+        delay = 1.0
+        while True:
+            produced = False
+            try:
+                async for event in self._stream_events(messages, **kwargs):
+                    if event["type"] == "tool_calls":
+                        continue
+                    produced = True
+                    yield event
+                return
+            except Exception as e:
+                attempts += 1
+                if produced or not getattr(e, "retryable", True) or attempts >= max_attempts:
+                    raise
+                logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
+                await asyncio.sleep(delay)
+                delay *= 2.0
+
     async def async_chat_completion_stream_with_tools(self, messages: List[Dict[str, Any]],
                                                       max_tool_rounds: int = 3,
                                                       **kwargs) -> AsyncGenerator[Dict[str, Any], None]:

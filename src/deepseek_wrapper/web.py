@@ -384,6 +384,8 @@ def render_history(history):
                 msg["content_html"] = f'<a href="{url}" download>{fname}</a> <span style="font-size:0.9em;color:#888">({ctype})</span>'
         elif msg["role"] == "assistant":
             msg["content_html"] = render_markdown(msg["content"])
+            if msg.get("reasoning"):
+                msg["reasoning_html"] = html.escape(msg["reasoning"])
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
@@ -566,8 +568,8 @@ async def stream_reply_events(messages):
         async for event in client.async_chat_completion_stream_with_tools(messages, **options):
             yield event
     else:
-        async for text in client.async_chat_completion_stream(messages, **options):
-            yield {"type": "content", "text": text}
+        async for event in client.async_chat_completion_stream_events(messages, **options):
+            yield event
 
 
 @app.get("/chat/stream")
@@ -624,10 +626,15 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
             try:
                 collected_content = []
+                collected_reasoning = []
                 
                 async for event in stream_reply_events(formatted_history):
                     if event["type"] == "tool_call":
                         yield f"data: {json.dumps({'type': 'tool_call', 'name': event['name']})}\n\n"
+                        continue
+                    if event["type"] == "reasoning":
+                        collected_reasoning.append(event["text"])
+                        yield f"data: {json.dumps({'type': 'reasoning_chunk', 'chunk': event['text']})}\n\n"
                         continue
                     if event["type"] != "content":
                         continue
@@ -645,13 +652,19 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 
                 # Process the response based on settings
                 processed_content = complete_content
-                if extract_answer_only:
+                reasoning = ''.join(collected_reasoning)
+                # Answer extraction is a heuristic for models that mix reasoning into
+                # the answer; skip it when the model returned its reasoning separately.
+                if extract_answer_only and not reasoning:
                     processed_content = process_model_response(complete_content, current_model, extract_answer_only)
                     # If the content was processed/changed, send a special message to replace everything
                     if processed_content != complete_content:
                         yield f"data: {json.dumps({'type': 'replace_content', 'content': processed_content})}\n\n"
                 
                 complete_msg = {"role": "assistant", "content": processed_content, "timestamp": now_str()}
+                if reasoning:
+                    # Kept for display only; chat_stream never sends it back to the API.
+                    complete_msg["reasoning"] = reasoning
                 print(f"DEBUG: chat_stream - Streaming complete. Full AI content: '{complete_msg['content']}'")
                 last_user_msg_idx = -1
                 for i in range(len(history) - 1, -1, -1):
