@@ -135,3 +135,13 @@ def test_wolfram_tool_is_registered_at_startup_when_configured(tmp_path):
     code = "import deepseek_wrapper.web as w; print('wolfram_alpha' in w.client.list_tools())"
     out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
     assert out.stdout.strip().splitlines()[-1] == "True", out.stderr[-500:]
+
+
+def test_non_ascii_values_survive_saving(web_app, web_client, monkeypatch):
+    monkeypatch.setenv("EMAIL_PASSWORD", "")  # restored after the test; the route sets it
+    resp = web_client.post("/save_api_keys", json={"EMAIL_PASSWORD": "pässwörd-日本"})
+    assert resp.status_code == 200
+    assert _env_file(web_app)["EMAIL_PASSWORD"] == "pässwörd-日本"
+    # Saving again re-reads the file, which must not fail on the non-ASCII value.
+    assert web_client.post("/save_api_keys", json={"SEARCH_ENGINE_ID": "abc"}).status_code == 200
+    assert _env_file(web_app)["EMAIL_PASSWORD"] == "pässwörd-日本"

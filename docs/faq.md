@@ -17,7 +17,7 @@ Yes, you need an API key from DeepSeek to use this wrapper. You can obtain one b
 You can install it by cloning the repository and installing the dependencies with pip. See the [Getting Started](getting-started.md) guide for detailed instructions.
 
 ### What are the system requirements?
-- Python 3.8 or higher
+- Python 3.10 or higher
 - Modern web browser (for UI)
 - Internet connection
 - DeepSeek API key
@@ -48,7 +48,7 @@ Currently, there's no built-in export feature. X Planned for a future release.
 ## Troubleshooting
 
 ### The application won't start
-- Ensure you have Python 3.8+ installed
+- Ensure you have Python 3.10+ installed
 - Verify that all dependencies are installed
 - Check that your `.env` file exists and contains your API key
 - Look at the console output for specific error messages

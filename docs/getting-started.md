@@ -8,7 +8,7 @@
 
 <div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0;">
   <div style="flex: 1; min-width: 200px; padding: 15px; background: #E8F4FD; border-radius: 8px;">
-    <strong>Python 3.8+</strong><br>
+    <strong>Python 3.10+</strong><br>
     <small>Required to run the application</small>
   </div>
   <div style="flex: 1; min-width: 200px; padding: 15px; background: #E8F4FD; border-radius: 8px;">
@@ -138,7 +138,7 @@
   <ul>
     <li>Ensure your API key is correctly set in the <code>.env</code> file</li>
     <li>Check your internet connection</li>
-    <li>Verify that you have the correct Python version (3.8+)</li>
+    <li>Verify that you have the correct Python version (3.10+)</li>
     <li>Make sure all dependencies are installed properly</li>
   </ul>
   <p>For more help, see the <a href="faq.md">FAQ</a> or open an issue on GitHub.</p>

@@ -114,7 +114,7 @@ docker-compose up -d
    ```
 2. Create an App Service and deploy:
    ```bash
-   az webapp up --name deepseek-wrapper --resource-group your-resource-group --runtime "PYTHON:3.9"
+   az webapp up --name deepseek-wrapper --resource-group your-resource-group --runtime "PYTHON:3.12"
    ```
 3. Set environment variables:
    ```bash

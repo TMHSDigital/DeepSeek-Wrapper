@@ -109,7 +109,7 @@ class EmailTool(Tool[Dict[str, Any]]):
                 for filename in os.listdir(self.template_dir):
                     if filename.endswith('.html') or filename.endswith('.txt'):
                         name = os.path.splitext(filename)[0]
-                        with open(os.path.join(self.template_dir, filename), 'r') as f:
+                        with open(os.path.join(self.template_dir, filename), 'r', encoding='utf-8') as f:
                             self.templates[name] = f.read()
                 logger.info(f"Loaded {len(self.templates)} email templates from {self.template_dir}")
             except Exception as e:

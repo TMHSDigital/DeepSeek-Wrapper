@@ -307,7 +307,7 @@ def update_env_file(api_keys):
     # Read existing .env content
     env_content = {}
     if os.path.exists(env_path):
-        with open(env_path, 'r') as f:
+        with open(env_path, 'r', encoding='utf-8') as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith('#') and '=' in line:
@@ -318,7 +318,7 @@ def update_env_file(api_keys):
     env_content.update({key: quote_env_value(value) for key, value in api_keys.items()})
     
     # Write back to .env file
-    with open(env_path, 'w') as f:
+    with open(env_path, 'w', encoding='utf-8') as f:
         for key, value in env_content.items():
             f.write(f"{key}={value}\n")
     
