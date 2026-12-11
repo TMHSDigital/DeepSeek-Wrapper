@@ -1,7 +1,7 @@
 """Tool result cache, tool status, and the tool-status / clear-caches routes (#60)."""
 import pytest
 
-from deepseek_wrapper.tools import CalculatorTool, Tool
+from deepseek_wrapper.tools import CalculatorTool, DateTimeTool, Tool
 from deepseek_wrapper.tools import base
 
 
@@ -118,12 +118,11 @@ def tools_client(web_app, web_client):
     return use
 
 
-@pytest.mark.xfail(strict=True, reason="#64: built-in tools are reported as not configured")
 def test_tool_status_reports_builtin_tools_ready(tools_client):
-    data = tools_client(CalculatorTool()).get("/api/tool-status").json()
+    data = tools_client(CalculatorTool(), DateTimeTool()).get("/api/tool-status").json()
 
-    assert data["tools"][0]["status"] == "ready"
-    assert data["summary"]["ready"] == 1
+    assert [t["status"] for t in data["tools"]] == ["ready", "ready"]
+    assert data["summary"]["ready"] == 2
 
 
 def test_tool_status_reports_a_rejected_key_as_error(tools_client):

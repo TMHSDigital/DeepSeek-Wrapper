@@ -176,6 +176,9 @@ def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+# Tools that need no settings (by tool name); always registered and ready.
+BUILTIN_TOOLS = {"date_time", "calculator"}
+
 # Tools that need settings: the settings each one reads, and when it is usable.
 TOOL_SETTINGS = {
     "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY",)),
@@ -824,7 +827,7 @@ async def get_tool_status():
                 tool_status["status"] = "ready"
             elif "has_api_key" in tool_status and tool_status["has_api_key"]:
                 tool_status["status"] = "error"
-            elif tool_status["name"] in ["DateTimeTool", "CalculatorTool"]:
+            elif tool_status["name"] in BUILTIN_TOOLS:
                 # Tools that don't need API keys
                 tool_status["status"] = "ready"
             else:
