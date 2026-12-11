@@ -114,3 +114,53 @@ def test_chat_page_sends_the_saved_system_prompt(web_client):
 
     assert "localStorage.getItem('ds_system_prompt')" in page
     assert "${promptParam}" in page
+
+
+def _current_conversation(web_app):
+    return next(reversed(web_app.conversations._items))
+
+
+def _stream_with_change_midway(web_app, web_client, monkeypatch, change):
+    """Stream a reply and apply ``change(cid)`` to the stored history while it arrives."""
+    async def fake_stream(messages, **kwargs):
+        yield {"type": "content", "text": "partial "}
+        change(_current_conversation(web_app))
+        yield {"type": "content", "text": "rest"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    web_client.get("/chat/stream", params={"user_message": "old question"})
+
+
+def test_new_chat_during_a_reply_stays_empty(web_app, web_client, monkeypatch):
+    _stream_with_change_midway(web_app, web_client, monkeypatch,
+                               lambda cid: web_app.conversations.save(cid, []))
+
+    page = web_client.get("/").text
+    assert "old question" not in page
+    assert "partial rest" not in page
+
+
+def test_upload_during_a_reply_is_kept(web_app, web_client, monkeypatch):
+    def upload(cid):
+        history = web_app.conversations.get(cid)
+        history.append({"role": "user", "content": "[File: notes.txt]\n\nhello"})
+        web_app.conversations.save(cid, history)
+
+    _stream_with_change_midway(web_app, web_client, monkeypatch, upload)
+
+    history = web_app.conversations.get(_current_conversation(web_app))
+    contents = [m["content"] for m in history]
+    assert contents == ["old question", "partial rest", "[File: notes.txt]\n\nhello"]
+
+
+def test_new_chat_during_a_non_streaming_reply_stays_empty(web_app, web_client, monkeypatch):
+    async def fake_stream(messages, **kwargs):
+        web_app.conversations.save(_current_conversation(web_app), [])
+        yield {"type": "content", "text": "late answer"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    web_client.post("/chat", data={"user_message": "old question"})
+
+    assert "old question" not in web_client.get("/").text

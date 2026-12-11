@@ -148,6 +148,31 @@ def save_history(request: Request, history: list) -> None:
     conversations.save(conversation_id(request), history)
 
 
+def new_user_message(content: str) -> dict:
+    """A user message with an id, so its reply can be attached to it later."""
+    return {"role": "user", "content": content, "timestamp": now_str(), "id": uuid.uuid4().hex}
+
+
+def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
+    """Store a reply right after its user message, in the history as it is now.
+
+    The history is read again here rather than reusing the copy taken when
+    the request started, so changes made while the model was answering (a
+    New Chat, an upload) are kept. If the user message is gone, the
+    conversation was reset or edited meanwhile and the reply is dropped.
+    """
+    history = load_history(request)
+    index = next((i for i, m in enumerate(history) if m.get("id") == user_message_id), None)
+    if index is None:
+        return False
+    if index + 1 < len(history) and history[index + 1].get("role") == "assistant":
+        history[index + 1] = reply
+    else:
+        history.insert(index + 1, reply)
+    save_history(request, history)
+    return True
+
+
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -463,7 +488,9 @@ async def home(request: Request):
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
     history = load_history(request)
-    history.append({"role": "user", "content": user_message, "timestamp": now_str()})
+    user_msg = new_user_message(user_message)
+    history.append(user_msg)
+    save_history(request, history)
     error = None
     loading = False
     reasoning = ""
@@ -480,9 +507,8 @@ async def chat(request: Request, user_message: str = Form(...)):
     reply = {"role": "assistant", "content": response, "timestamp": now_str()}
     if reasoning:
         reply["reasoning"] = reasoning
-    history.append(reply)
-    save_history(request, history)
-    rendered = render_history(history)
+    save_reply(request, user_msg["id"], reply)
+    rendered = render_history(load_history(request))
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
 
 def delete_uploads(history):
@@ -643,23 +669,14 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         formatted_history = build_api_messages(history, system_prompt)
         logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
-        user_msg = {"role": "user", "content": user_message, "timestamp": now_str()}
+        user_msg = new_user_message(user_message)
         formatted_history.append({"role": "user", "content": user_message})
         # Add to session history with timestamp
         history.append(user_msg)
         save_history(request, history)
         def store_reply(msg):
-            """Save the assistant reply after the last user message (replacing an older one)."""
-            last_user_msg_idx = -1
-            for i in range(len(history) - 1, -1, -1):
-                if history[i]["role"] == "user":
-                    last_user_msg_idx = i
-                    break
-            if last_user_msg_idx != -1 and last_user_msg_idx < len(history) - 1 and history[last_user_msg_idx + 1]["role"] == "assistant":
-                history[last_user_msg_idx + 1] = msg
-            else:
-                history.append(msg)
-            save_history(request, history)
+            """Save the assistant reply after this request's user message."""
+            save_reply(request, user_msg["id"], msg)
 
         async def event_generator():
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
