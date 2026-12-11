@@ -26,9 +26,9 @@ try:
 except ImportError:
     docx = None
 try:
-    import PyPDF2
+    from pypdf import PdfReader
 except ImportError:
-    PyPDF2 = None
+    PdfReader = None
 from deepseek_wrapper.utils.response_processor import extract_final_answer, process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
@@ -501,7 +501,7 @@ async def reset(request: Request):
 def extraction_warning(filename):
     """Explain why no text was read from an uploaded document, if it is a known cause."""
     ext = os.path.splitext(filename)[1].lower()
-    if (ext == ".pdf" and PyPDF2 is None) or (ext == ".docx" and docx is None):
+    if (ext == ".pdf" and PdfReader is None) or (ext == ".docx" and docx is None):
         return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
     if ext == ".doc":
         return "Text cannot be read from .doc files; save the file as .docx or PDF."
@@ -514,9 +514,9 @@ def extract_text_from_file(file_path, content_type):
         if ext == '.txt':
             with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                 return f.read()
-        elif ext == '.pdf' and PyPDF2:
+        elif ext == '.pdf' and PdfReader:
             with open(file_path, 'rb') as f:
-                reader = PyPDF2.PdfReader(f)
+                reader = PdfReader(f)
                 return '\n'.join(page.extract_text() or '' for page in reader.pages)
         elif ext == '.docx' and docx:
             doc = docx.Document(file_path)

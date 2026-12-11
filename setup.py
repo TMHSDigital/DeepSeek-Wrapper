@@ -28,7 +28,7 @@ setup(
         ],
         # Text extraction from uploaded PDF and Word files
         "files": [
-            "PyPDF2>=3.0.0",
+            "pypdf>=4.0.0",
             "python-docx>=1.1.0",
         ],
         "dev": [

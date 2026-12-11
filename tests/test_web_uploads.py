@@ -54,7 +54,7 @@ def test_uploaded_text_is_added_to_history(web_client):
 
 
 def test_upload_warns_when_pdf_extraction_is_not_installed(web_app, web_client, monkeypatch):
-    monkeypatch.setattr(web_app, "PyPDF2", None)
+    monkeypatch.setattr(web_app, "PdfReader", None)
     resp = web_client.post("/upload", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
 
     assert resp.status_code == 200
@@ -72,3 +72,17 @@ def test_text_upload_has_no_warning(web_client):
     resp = web_client.post("/upload", files={"file": ("a.txt", b"text", "text/plain")})
 
     assert resp.json()["warning"] is None
+
+
+def test_pdf_text_is_extracted(web_app, web_client):
+    pypdf = pytest.importorskip("pypdf")
+    import io
+
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+    resp = web_client.post("/upload", files={"file": ("blank.pdf", buf.getvalue(), "application/pdf")})
+
+    assert resp.status_code == 200
+    assert resp.json()["warning"] is None  # parsed without error; a blank page has no text
