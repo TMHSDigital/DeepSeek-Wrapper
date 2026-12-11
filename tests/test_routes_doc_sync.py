@@ -4,11 +4,9 @@ from pathlib import Path
 
 from fastapi.routing import APIRoute
 
-from src.deepseek_wrapper.web import app
-
 
 def _read_api_reference_status_table() -> set[str]:
-    readme = Path("docs/api-reference.md").read_text(encoding="utf-8")
+    readme = (Path(__file__).resolve().parent.parent / "docs" / "api-reference.md").read_text(encoding="utf-8")
     # Capture inline endpoint summary rows like: | ✓ | GET | `/path` |
     paths = set()
     for line in readme.splitlines():
@@ -21,7 +19,7 @@ def _read_api_reference_status_table() -> set[str]:
     return paths
 
 
-def _collect_fastapi_paths() -> set[str]:
+def _collect_fastapi_paths(app) -> set[str]:
     paths: set[str] = set()
     for route in app.routes:
         if isinstance(route, APIRoute):
@@ -29,9 +27,9 @@ def _collect_fastapi_paths() -> set[str]:
     return paths
 
 
-def test_documented_routes_exist_in_app():
+def test_documented_routes_exist_in_app(web_app):
     documented_paths = _read_api_reference_status_table()
-    app_paths = _collect_fastapi_paths()
+    app_paths = _collect_fastapi_paths(web_app.app)
     # Only check the ✓ entries; ignore X roadmap entries by construction
     missing = sorted(p for p in documented_paths if p not in app_paths)
     assert not missing, f"Documented routes not found in app: {missing}"

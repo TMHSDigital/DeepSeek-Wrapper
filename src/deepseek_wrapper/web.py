@@ -401,7 +401,7 @@ def render_history(history):
 async def home(request: Request):
     history = load_history(request)
     rendered = render_history(history)
-    return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": None, "loading": False})
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False})
 
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
@@ -466,7 +466,7 @@ async def chat(request: Request, user_message: str = Form(...)):
     history.append({"role": "assistant", "content": response, "timestamp": now_str()})
     save_history(request, history)
     rendered = render_history(history)
-    return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": error, "loading": loading})
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
 
 @app.post("/completions", response_class=HTMLResponse)
 async def completions(request: Request, prompt: str = Form(...)):
@@ -491,7 +491,7 @@ async def completions(request: Request, prompt: str = Form(...)):
     history.append({"role": "assistant", "content": response, "timestamp": now_str()})
     save_history(request, history)
     rendered = render_history(history)
-    return templates.TemplateResponse("chat.html", {"request": request, "messages": rendered, "error": error, "loading": loading})
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
 
 @app.post("/reset", response_class=HTMLResponse)
 async def reset(request: Request):
