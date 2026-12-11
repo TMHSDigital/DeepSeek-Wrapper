@@ -1,0 +1,77 @@
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from deepseek_wrapper.tools import EmailTool, WeatherTool
+
+
+@pytest.fixture
+def email(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "true")
+    return EmailTool(username="bot@example.com", password="pw", template_dir=str(tmp_path))
+
+
+def test_email_dry_run_sends_nothing(email):
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = email.run(action="send_email", to="a@example.com, b@example.com", subject="Hi", body="Hello")
+
+    smtp.assert_not_called()
+    assert result.success
+    assert result.content["status"] == "success"
+    assert "[DRY RUN]" in result.content["message"]
+    assert result.content["recipients"] == ["a@example.com", "b@example.com"]
+
+
+@pytest.mark.parametrize("to", ["not-an-address", "a@example.com, b@", "a@example"])
+def test_email_rejects_invalid_recipients(email, to):
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = email.run(action="send_email", to=to, subject="Hi", body="Hello")
+
+    smtp.assert_not_called()
+    assert result.content["status"] == "error"
+    assert "Invalid email address" in result.content["message"]
+
+
+def test_email_without_credentials_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv("EMAIL_USERNAME", raising=False)
+    monkeypatch.delenv("EMAIL_PASSWORD", raising=False)
+    tool = EmailTool(template_dir=str(tmp_path))
+
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = tool.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+
+    smtp.assert_not_called()
+    assert "credentials not configured" in result.content["message"]
+
+
+def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    server = MagicMock()
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        smtp.return_value.__enter__.return_value = server
+        result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+
+    assert result.content["status"] == "success"
+    server.starttls.assert_called_once()
+    server.login.assert_called_once_with("bot@example.com", "pw")
+    server.send_message.assert_called_once()
+
+
+def test_weather_without_key_makes_no_request(monkeypatch):
+    monkeypatch.delenv("OPENWEATHERMAP_API_KEY", raising=False)
+    with patch("deepseek_wrapper.tools.weather.requests.get") as get:
+        result = WeatherTool().run(location="Paris")
+
+    get.assert_not_called()
+    assert "No OpenWeatherMap API key configured" in str(result.content or result.error)
+
+
+@pytest.mark.parametrize("status, message", [(401, "Invalid API key"), (404, "not found"), (429, "Rate limit")])
+def test_weather_maps_http_errors(status, message):
+    response = MagicMock(status_code=status)
+    response.json.return_value = {"message": "x"}
+    with patch.object(WeatherTool, "_validate_api_key", lambda self: None):
+        tool = WeatherTool(api_key="test", retry_delay=0, retry_attempts=0)
+    with patch("deepseek_wrapper.tools.weather.requests.get", return_value=response):
+        with pytest.raises(Exception, match=message):
+            tool._get_forecast("Paris", 1, "metric")

@@ -7,8 +7,8 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import asyncio
 
 @pytest.fixture
-def client():
-    os.environ["DEEPSEEK_API_KEY"] = "test-key"
+def client(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     return DeepSeekClient()
 
 def test_generate_text_success(client):

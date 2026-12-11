@@ -3,6 +3,21 @@ import os
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolated_settings(tmp_path_factory, monkeypatch):
+    """Every test gets a throwaway config file and a dummy API key.
+
+    Nothing reads or writes the developer's config.json, and no test can
+    pick up a real key from the environment.
+    """
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.delenv("DEEPSEEK_CONFIG_FILE", raising=False)
+    from deepseek_wrapper import config_manager
+
+    path = tmp_path_factory.mktemp("settings") / "config.json"
+    monkeypatch.setattr(config_manager, "DEFAULT_CONFIG_FILE", str(path))
+
+
 @pytest.fixture
 def web_app(tmp_path, monkeypatch):
     """Load the web app with its files redirected into a temp directory.
