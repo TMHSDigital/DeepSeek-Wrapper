@@ -16,7 +16,7 @@ def chat(web_app, web_client, monkeypatch):
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
 
     def stream(**params):
-        resp = web_client.get("/chat/stream", params=params)
+        resp = web_client.post("/chat/stream", json=params)
         return resp, [json.loads(l[6:]) for l in resp.text.splitlines() if l.startswith("data: ")]
 
     return stream, sent
@@ -57,4 +57,4 @@ def test_chat_page_offers_regenerate_and_edit(web_client):
     page = web_client.get("/").text
 
     assert "regenerateLast" in page and "editLast" in page
-    assert "'&regenerate=true'" in page and "'&edit=true'" in page
+    assert "streamBody.regenerate = true" in page and "streamBody.edit = true" in page
