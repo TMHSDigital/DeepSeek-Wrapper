@@ -60,7 +60,11 @@ def test_requests_from_other_sites_are_refused(web_app, web_client, headers):
     assert resp.status_code == 403
     assert _env_file(web_app) == {}
 
-    resp = web_client.get("/chat/stream", params={"user_message": "hi"}, headers=headers)
+    resp = web_client.post("/chat/stream", json={"user_message": "hi"}, headers=headers)
+    assert resp.status_code == 403
+
+    # The stateful GET route keeps the same check for regenerate.
+    resp = web_client.get("/chat/stream", params={"regenerate": "true"}, headers=headers)
     assert resp.status_code == 403
 
 
