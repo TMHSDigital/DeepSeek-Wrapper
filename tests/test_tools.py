@@ -8,7 +8,8 @@ from deepseek_wrapper.tools import EmailTool, WeatherTool
 @pytest.fixture
 def email(tmp_path, monkeypatch):
     monkeypatch.setenv("EMAIL_DRY_RUN", "true")
-    return EmailTool(username="bot@example.com", password="pw", template_dir=str(tmp_path))
+    return EmailTool(username="bot@example.com", password="pw", template_dir=str(tmp_path),
+                     allowed_recipients="@example.com")
 
 
 def test_email_dry_run_sends_nothing(email):
@@ -139,3 +140,42 @@ def test_date_time_unknown_timezone_is_a_failure():
     result = DateTimeTool().run(timezone="Mars/Olympus")
     assert not result.success
     assert "Unknown timezone" in result.error
+
+
+def _send(tool, to):
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = tool.run(action="send_email", to=to, subject="Hi", body="Hello")
+    return result, smtp
+
+
+def test_email_goes_only_to_the_own_address_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "true")
+    monkeypatch.delenv("EMAIL_ALLOWED_RECIPIENTS", raising=False)
+    tool = EmailTool(username="me@example.com", password="pw", template_dir=str(tmp_path))
+
+    assert _send(tool, "me@example.com")[0].success
+    result, smtp = _send(tool, "someone@elsewhere.test")
+    assert not result.success
+    assert "Recipient not allowed" in result.error
+    smtp.assert_not_called()
+
+
+def test_any_disallowed_recipient_blocks_the_whole_message(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    tool = EmailTool(username="me@example.com", password="pw", template_dir=str(tmp_path))
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = tool.run(action="send_email", to="me@example.com", bcc="other@elsewhere.test",
+                          subject="Hi", body="Hello")
+    assert not result.success
+    smtp.assert_not_called()
+
+
+def test_allowed_recipients_from_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "true")
+    monkeypatch.setenv("EMAIL_ALLOWED_RECIPIENTS", "team@corp.test, @partner.test")
+    tool = EmailTool(username="me@example.com", password="pw", template_dir=str(tmp_path))
+
+    assert _send(tool, "Team@Corp.test")[0].success
+    assert _send(tool, "anyone@partner.test")[0].success
+    assert not _send(tool, "me@example.com")[0].success  # an explicit list replaces the default
+    assert not _send(tool, "x@corp.test")[0].success

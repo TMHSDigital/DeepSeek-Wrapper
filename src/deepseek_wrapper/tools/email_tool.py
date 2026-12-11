@@ -87,6 +87,16 @@ class EmailTool(Tool[Dict[str, Any]]):
         self.username = kwargs.get("username") or os.getenv("EMAIL_USERNAME")
         self.password = kwargs.get("password") or os.getenv("EMAIL_PASSWORD")
         self.default_sender = kwargs.get("default_sender") or self.username
+        # Who mail may go to: addresses or "@domain" entries. Defaults to the
+        # account's own address, so messages are not sent to anyone else
+        # unless the operator lists them.
+        allowed = kwargs.get("allowed_recipients")
+        if allowed is None:
+            allowed = os.getenv("EMAIL_ALLOWED_RECIPIENTS", "")
+        if isinstance(allowed, str):
+            allowed = [a for a in (x.strip() for x in allowed.split(",")) if a]
+        self.allowed_recipients = [a.lower() for a in allowed] or (
+            [self.default_sender.lower()] if self.default_sender else [])
         
         # Template directory
         self.template_dir = kwargs.get("template_dir") or os.getenv("EMAIL_TEMPLATE_DIR", "./email_templates")
@@ -118,6 +128,12 @@ class EmailTool(Tool[Dict[str, Any]]):
             if self.template_dir:
                 logger.warning(f"Email template directory not found: {self.template_dir}")
     
+    def is_allowed_recipient(self, email: str) -> bool:
+        """True if the address is listed in allowed_recipients, or its @domain is."""
+        email = email.strip().lower()
+        domain = "@" + email.rsplit("@", 1)[-1]
+        return email in self.allowed_recipients or domain in self.allowed_recipients
+
     def validate_email(self, email: str) -> bool:
         """Validate email address format."""
         pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
@@ -191,6 +207,10 @@ class EmailTool(Tool[Dict[str, Any]]):
         for email in all_recipients:
             if not self.validate_email(email):
                 return {"status": "error", "message": f"Invalid email address: {email}"}
+            if not self.is_allowed_recipient(email):
+                return {"status": "error",
+                        "message": f"Recipient not allowed: {email}. "
+                                   "Add it to EMAIL_ALLOWED_RECIPIENTS to send to it."}
         
         # Prepare message
         msg = MIMEMultipart()
