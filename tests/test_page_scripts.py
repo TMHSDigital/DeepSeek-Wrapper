@@ -24,7 +24,8 @@ def test_saving_a_model_refreshes_the_header_indicator(web_client):
     page = web_client.get("/").text
     assert "async function loadCurrentModel()" in page
 
-    script = web_client.get("/static/settings-modal.js").text
+    # Windows checkouts may have CRLF line endings.
+    script = web_client.get("/static/settings-modal.js").text.replace("\r\n", "\n")
     save = script[script.index("async function saveModelSelection()"):]
     save = save[:save.index("\n}\n")]
     success = save[save.index("if (data.success)"):save.index("} else {")]
