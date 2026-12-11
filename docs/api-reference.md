@@ -375,6 +375,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | POST | `/chat` |
 | ✓ | POST | `/reset` |
 | ✓ | POST | `/upload` |
+| ✓ | POST | `/chat/stream` |
 | ✓ | GET | `/chat/stream` |
 | ✓ | POST | `/save_api_keys` |
 | ✓ | POST | `/api/save-api-keys` |
@@ -392,9 +393,24 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | X | GET/POST/DELETE | `/api/conversations*` |
 | X | GET/POST/DELETE | `/api/webhooks*` |
 
-### Streaming chat (✓ GET `/chat/stream`)
+### Streaming chat (✓ POST `/chat/stream`)
 
-Server-Sent Events stream of assistant output. Message types:
+Server-Sent Events stream of assistant output. The message and system
+prompt travel in the JSON request body, never in the URL, so they do not
+land in access logs and long messages do not hit URL length limits. The
+chat page reads the stream with `fetch()` and a `ReadableStream` reader
+(`EventSource` can only make GET requests). Stop by aborting the fetch.
+
+```json
+{ "user_message": "hello", "system_prompt": "Answer like a pirate." }
+{ "regenerate": true }
+{ "user_message": "fixed version", "edit": true }
+```
+
+`GET /chat/stream` only replays the last message (`?regenerate=true`); a
+message or system prompt in its query string is refused with 400.
+
+Message types:
 
 ```json
 { "type": "user_msg_received", "message": {"role":"user","content":"..."} }
@@ -405,9 +421,10 @@ Server-Sent Events stream of assistant output. Message types:
 { "type": "error", "error": "message" }
 ```
 
-Query params:
-- `user_message`: required
+JSON body fields:
+- `user_message`: required unless `regenerate` is true
 - `system_prompt`: optional
+- `regenerate`, `edit`: optional, default false
 
 ### Chat (✓ POST `/chat`)
 Form field `user_message` with current session history; returns the rendered HTML page.
