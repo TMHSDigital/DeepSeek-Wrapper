@@ -11,6 +11,18 @@ import asyncio
 
 logger = logging.getLogger(__name__)
 
+
+def _api_error_from_response(response: httpx.Response) -> DeepSeekAPIError:
+    """Build the error for a non-2xx response, keeping its HTTP status."""
+    content_type = response.headers.get("content-type", "")
+    try:
+        detail = response.json() if content_type.startswith("application/json") else response.text
+    except ValueError:
+        detail = response.text
+    if response.status_code == 401:
+        return DeepSeekAuthError(f"Invalid or missing API key: {detail}")
+    return DeepSeekAPIError(f"API request failed ({response.status_code}): {detail}", status_code=response.status_code)
+
 # Text tool-call parsing. Each pattern is written so that a match attempt
 # cannot backtrack over the rest of the input.
 MAX_TOOL_PARSE_CHARS = 100_000
@@ -258,10 +270,11 @@ class DeepSeekClient:
             data = resp.json()
             return data["choices"][0]["text"] if "choices" in data else data
         except httpx.HTTPStatusError as e:
-            error_data = e.response.json() if e.response.headers.get("content-type") == "application/json" else {"error": str(e)}
-            raise DeepSeekAPIError(f"API request failed: {error_data}")
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
+            raise
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}")
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
 
     @retry()
     async def async_generate_text(self, prompt: str, **kwargs) -> str:
@@ -281,10 +294,11 @@ class DeepSeekClient:
             data = resp.json()
             return data["choices"][0]["text"] if "choices" in data else data
         except httpx.HTTPStatusError as e:
-            error_data = e.response.json() if e.response.headers.get("content-type") == "application/json" else {"error": str(e)}
-            raise DeepSeekAPIError(f"API request failed: {error_data}")
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
+            raise
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}")
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
 
     @retry()
     def chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
@@ -304,10 +318,11 @@ class DeepSeekClient:
             data = resp.json()
             return data["choices"][0]["message"]["content"] if "choices" in data else data
         except httpx.HTTPStatusError as e:
-            error_data = e.response.json() if e.response.headers.get("content-type") == "application/json" else {"error": str(e)}
-            raise DeepSeekAPIError(f"API request failed: {error_data}")
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
+            raise
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}")
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
 
     @retry()
     async def async_chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
@@ -327,10 +342,11 @@ class DeepSeekClient:
             data = resp.json()
             return data["choices"][0]["message"]["content"] if "choices" in data else data
         except httpx.HTTPStatusError as e:
-            error_data = e.response.json() if e.response.headers.get("content-type") == "application/json" else {"error": str(e)}
-            raise DeepSeekAPIError(f"API request failed: {error_data}")
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
+            raise
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}")
+            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
     
     def chat_completion_with_tools(self, messages: List[Dict[str, str]], 
                                tools: Optional[List[Tool]] = None, 
@@ -591,8 +607,8 @@ class DeepSeekClient:
                 return
             except Exception as e:
                 attempts += 1
-                if attempts >= max_attempts:
-                    logger.error(f"Failed after {max_attempts} attempts: {str(e)}")
+                if not getattr(e, "retryable", True) or attempts >= max_attempts:
+                    logger.error(f"Failed after {attempts} attempt(s): {str(e)}")
                     raise
                 
                 logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
@@ -643,8 +659,8 @@ class DeepSeekClient:
                             logger.error(f"Error processing chunk: {e}")
                             continue
         except httpx.HTTPStatusError as e:
-            raise DeepSeekAPIError(f"HTTP error: {e.response.status_code} {e.response.text}") from e
-        except DeepSeekAuthError:
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
             raise
         except Exception as e:
             raise DeepSeekAPIError(str(e)) from e
