@@ -491,7 +491,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
             weather = item.get("weather", [{}])[0] if item.get("weather") else {}
             wind = item.get("wind", {})
             clouds = item.get("clouds", {})
-            time = datetime.datetime.fromtimestamp(dt).strftime("%H:%M")
+            time_str = datetime.datetime.fromtimestamp(dt).strftime("%H:%M")
             
             # Initialize day data if not already present
             if date not in days_data:
@@ -517,7 +517,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
             
             # Add detail for this time
             day["details"].append({
-                "time": time,
+                "time": time_str,
                 "temp": f"{main.get('temp', 'N/A')} {temp_unit}",
                 "description": weather.get("description", "").capitalize(),
                 "humidity": f"{main.get('humidity', 'N/A')}%",

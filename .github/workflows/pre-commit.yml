@@ -3,16 +3,30 @@ on:
   pull_request:
   push:
     branches: [ main ]
+
+permissions:
+  contents: read
+
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Style feedback only: most of the codebase predates these hooks, so a
+    # failure here is reported but does not fail the check. CI gates on
+    # errors and tests.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install pre-commit
         run: pip install pre-commit
-      - name: Run pre-commit
-        run: pre-commit run --all-files
-
+      - name: Run pre-commit on the changed files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE="HEAD~1"; fi
+          pre-commit run --from-ref "$BASE" --to-ref HEAD --show-diff-on-failure

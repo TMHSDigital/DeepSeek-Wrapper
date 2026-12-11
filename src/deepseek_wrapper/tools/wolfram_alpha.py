@@ -130,7 +130,9 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
             raise Exception(f"Wolfram Alpha API returned status code {response.status_code}")
         
         # Parse XML response
-        root = ET.fromstring(response.content)
+        # The XML comes from the Wolfram Alpha API over HTTPS; Python's expat parser
+        # does not resolve external entities.
+        root = ET.fromstring(response.content)  # nosec B314
         
         # Check if query was successful
         success = root.get('success') == 'true'

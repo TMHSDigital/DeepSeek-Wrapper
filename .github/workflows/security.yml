@@ -1,29 +1,44 @@
 name: Security
 on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pip-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: |
+          python-version: '3.12'
+      - name: Audit installed dependencies
+        run: |
           python -m pip install --upgrade pip
-          pip install pip-audit
-          pip-audit -r requirements.txt || true
+          pip install ".[web,files]" pip-audit
+          pip-audit --skip-editable
   bandit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: |
+          python-version: '3.12'
+      - name: Static analysis (medium severity and confidence and up)
+        run: |
           python -m pip install --upgrade pip
           pip install bandit
-          bandit -q -r src || true
-
+          bandit -q -r src -ll -ii
