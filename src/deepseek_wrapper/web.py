@@ -392,6 +392,8 @@ def render_history(history):
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
+            if msg.get("stopped"):
+                msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
@@ -622,16 +624,35 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         # Add to session history with timestamp
         history.append(user_msg)
         save_history(request, history)
+        def store_reply(msg):
+            """Save the assistant reply after the last user message (replacing an older one)."""
+            last_user_msg_idx = -1
+            for i in range(len(history) - 1, -1, -1):
+                if history[i]["role"] == "user":
+                    last_user_msg_idx = i
+                    break
+            if last_user_msg_idx != -1 and last_user_msg_idx < len(history) - 1 and history[last_user_msg_idx + 1]["role"] == "assistant":
+                history[last_user_msg_idx + 1] = msg
+            else:
+                history.append(msg)
+            save_history(request, history)
+
         async def event_generator():
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
             await asyncio.sleep(0.1)
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
+            collected_content = []
+            collected_reasoning = []
+            saved = False
             try:
-                collected_content = []
-                collected_reasoning = []
-                
+                stopped = False
                 async for event in stream_reply_events(formatted_history):
+                    # The browser closed the stream (Stop button, reload): stop asking
+                    # the API for more and keep what has arrived so far.
+                    if await request.is_disconnected():
+                        stopped = True
+                        break
                     if event["type"] == "tool_call":
                         yield f"data: {json.dumps({'type': 'tool_call', 'name': event['name']})}\n\n"
                         continue
@@ -644,57 +665,47 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     content_chunk = event["text"]
                     collected_content.append(content_chunk)
                     yield f"data: {json.dumps({'type': 'content_chunk', 'chunk': content_chunk})}\n\n"
-                
-                # Process complete response if needed
+
                 complete_content = ''.join(collected_content)
-                
-                # Get the extract_answer_only setting
                 extract_answer_only = get_config_value("extract_answer_only")
                 current_model = client.get_default_model()
-                
-                # Process the response based on settings
+
                 processed_content = complete_content
                 reasoning = ''.join(collected_reasoning)
                 # Answer extraction is a heuristic for models that mix reasoning into
                 # the answer; skip it when the model returned its reasoning separately.
-                if extract_answer_only and not reasoning:
+                if extract_answer_only and not reasoning and not stopped:
                     processed_content = process_model_response(complete_content, current_model, extract_answer_only)
                     # If the content was processed/changed, send a special message to replace everything
                     if processed_content != complete_content:
                         yield f"data: {json.dumps({'type': 'replace_content', 'content': processed_content})}\n\n"
-                
+
                 complete_msg = {"role": "assistant", "content": processed_content, "timestamp": now_str()}
                 if reasoning:
                     # Kept for display only; chat_stream never sends it back to the API.
                     complete_msg["reasoning"] = reasoning
-                logger.debug("chat_stream: reply complete (%d chars, %d reasoning chars)",
-                             len(complete_msg["content"]), len(reasoning))
-                last_user_msg_idx = -1
-                for i in range(len(history) - 1, -1, -1):
-                    if history[i]["role"] == "user":
-                        last_user_msg_idx = i
-                        break
-                if last_user_msg_idx != -1 and last_user_msg_idx < len(history) - 1 and history[last_user_msg_idx + 1]["role"] == "assistant":
-                    history[last_user_msg_idx + 1] = complete_msg
-                else:
-                    history.append(complete_msg)
-                save_history(request, history)
-                yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
+                if stopped:
+                    complete_msg["stopped"] = True
+                logger.debug("chat_stream: reply %s (%d chars, %d reasoning chars)",
+                             "stopped" if stopped else "complete", len(complete_msg["content"]), len(reasoning))
+                store_reply(complete_msg)
+                saved = True
+                if not stopped:
+                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
             except Exception as e:
                 error_msg = str(e)
                 logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)
+                store_reply({"role": "assistant", "content": f"Error communicating with AI: {error_msg}", "timestamp": now_str()})
+                saved = True
                 yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
-                error_response_for_history = {"role": "assistant", "content": f"Error communicating with AI: {error_msg}", "timestamp": now_str()}
-                last_user_msg_idx = -1
-                for i in range(len(history) - 1, -1, -1):
-                    if history[i]["role"] == "user":
-                        last_user_msg_idx = i
-                        break
-                if last_user_msg_idx != -1 and last_user_msg_idx < len(history) - 1 and history[last_user_msg_idx + 1]["role"] == "assistant":
-                    history[last_user_msg_idx + 1] = error_response_for_history
-                else:
-                    history.append(error_response_for_history)
-                save_history(request, history)
+            finally:
+                # The response was cancelled mid-stream (client gone): keep the partial reply.
+                if not saved and (collected_content or collected_reasoning):
+                    partial = {"role": "assistant", "content": ''.join(collected_content),
+                               "timestamp": now_str(), "stopped": True}
+                    if collected_reasoning:
+                        partial["reasoning"] = ''.join(collected_reasoning)
+                    store_reply(partial)
         return StreamingResponse(event_generator(), media_type="text/event-stream")
     except Exception as e:
         logger.error("chat_stream: %s", e, exc_info=True)
