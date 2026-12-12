@@ -897,10 +897,13 @@ class DeepSeekClient:
         return self.config.default_model
     
     MODEL_LIST_TTL = 600  # seconds to reuse the API's model list
+    MODEL_LIST_RETRY_AFTER = 60  # after a failure, use the built-in list this long before asking again
+    MODEL_LIST_TIMEOUT = 5.0  # the list is a convenience; do not wait the full request timeout
 
     def _fetch_models(self) -> List[str]:
         """Ask the API which models it serves (GET /models)."""
-        resp = self._client.get(f"{self.config.base_url.rstrip('/')}/models", headers=self._headers)
+        resp = self._client.get(f"{self.config.base_url.rstrip('/')}/models", headers=self._headers,
+                                timeout=min(self.MODEL_LIST_TIMEOUT, self.config.timeout))
         data = self._read_response(resp, "models")
         models = [m["id"] for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
         if not models:
@@ -910,7 +913,8 @@ class DeepSeekClient:
     def get_available_models(self) -> List[str]:
         """Get the models the API serves, falling back to the built-in list.
 
-        The API's list is cached for MODEL_LIST_TTL seconds.
+        The API's list is cached for MODEL_LIST_TTL seconds; after a failure
+        the built-in list is used for MODEL_LIST_RETRY_AFTER seconds.
 
         Returns:
             List of available model names
@@ -922,7 +926,10 @@ class DeepSeekClient:
             models = self._fetch_models()
         except Exception as e:
             logger.warning("Could not get the model list from the API (%s); using the built-in list",
-                           type(e).__name__)
-            return self.config.get_available_models()
+                           describe_error(e))
+            fallback = self.config.get_available_models()
+            # Cache the fallback briefly so a down API does not slow every request.
+            self._models_cache = (now - self.MODEL_LIST_TTL + self.MODEL_LIST_RETRY_AFTER, fallback)
+            return list(fallback)
         self._models_cache = (now, models)
         return list(models)

@@ -78,3 +78,19 @@ def test_model_picker_inserts_names_as_text(web_client):
     script = web_client.get("/static/settings-modal.js").text
     assert '<div class="model-option-name">${model}</div>' not in script
     assert "querySelector('.model-option-name').textContent = model" in script
+
+
+def test_a_failed_model_list_is_not_asked_for_again_right_away(real_model_fetch, caplog):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(404, json={"error": {"message": "no such route"}})
+
+    client = _client_with(handler)
+    first = client.get_available_models()
+    second = client.get_available_models()
+
+    assert first == second == client.config.get_available_models()
+    assert len(calls) == 1
+    assert "404" in caplog.text or "no such route" in caplog.text
