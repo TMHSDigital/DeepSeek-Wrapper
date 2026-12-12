@@ -40,6 +40,9 @@ setup(
             "pre-commit>=3.0.0",
         ],
     },
+    entry_points={
+        "console_scripts": ["deepseek-wrapper=deepseek_wrapper.__main__:main"],
+    },
     python_requires=">=3.10",
     classifiers=[
         "Programming Language :: Python :: 3",

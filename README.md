@@ -106,8 +106,10 @@ A modern, session-based chat interface for DeepSeek, built with FastAPI and Jinj
 
 **To run locally:**
 ```bash
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
+(or `python -m deepseek_wrapper web`; during development, `uvicorn deepseek_wrapper.web:app --reload`, which
+drops in-memory chats whenever code changes)
 Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 **Web UI Features:**
@@ -155,7 +157,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 "DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
 
 bash:
@@ -165,7 +167,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 echo "DEEPSEEK_API_KEY=sk-your-key" > .env
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
 
 For detailed installation instructions, see the [Getting Started Guide](docs/getting-started.md).
