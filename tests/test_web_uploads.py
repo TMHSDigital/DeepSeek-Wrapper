@@ -198,3 +198,26 @@ def test_retention_zero_keeps_uploads(web_app, monkeypatch):
 
     web_app.purge_old_uploads()
     assert os.path.exists(old)
+
+
+@pytest.mark.parametrize("data", [
+    "café ünïcode".encode("utf-16"),
+    "café ünïcode".encode("utf-8-sig"),
+    "café ünïcode".encode("utf-8"),
+])
+def test_text_uploads_are_decoded_by_their_encoding(web_app, web_client, data):
+    resp = web_client.post("/upload", files={"file": ("notes.txt", data, "text/plain")})
+    assert resp.status_code == 200 and resp.json()["warning"] is None
+    _assert_uploaded_text(web_app, "café ünïcode")
+
+
+def test_windows_1252_uploads_are_read_with_a_warning(web_app, web_client):
+    resp = web_client.post("/upload", files={"file": ("notes.txt", "café".encode("cp1252"), "text/plain")})
+    assert "Windows-1252" in resp.json()["warning"]
+    _assert_uploaded_text(web_app, "café")
+
+
+def _assert_uploaded_text(web_app, expected):
+    history = web_app.conversations.get(next(reversed(web_app.conversations._items)))
+    texts = [m["content"] for m in history if m.get("upload_text")]
+    assert texts and texts[-1].endswith(expected), texts

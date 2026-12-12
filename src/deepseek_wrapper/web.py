@@ -8,6 +8,7 @@ from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
+import codecs
 import html
 import json
 import asyncio
@@ -668,24 +669,48 @@ def extraction_warning(filename):
     return None
 
 
+_TEXT_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def decode_text(data):
+    """Decode an uploaded text file: by its BOM, else UTF-8, else Windows-1252.
+
+    Returns (text, note); note says when the fallback was used, since some
+    characters may then be wrong.
+    """
+    for bom, encoding in _TEXT_BOMS:
+        if data.startswith(bom):
+            return data.decode(encoding, errors="replace").replace("\x00", ""), None
+    try:
+        return data.decode("utf-8").replace("\x00", ""), None
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace").replace("\x00", "")
+        return text, "The file is not UTF-8; it was read as Windows-1252, so some characters may be wrong."
+
+
 def extract_text_from_file(file_path, content_type):
+    """Text of an uploaded document and a note for the user (or None), or (None, None)."""
     ext = os.path.splitext(file_path)[1].lower()
     try:
         if ext == '.txt':
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                return f.read()
+            with open(file_path, 'rb') as f:
+                return decode_text(f.read())
         elif ext == '.pdf' and PdfReader:
             with open(file_path, 'rb') as f:
                 reader = PdfReader(f)
-                return '\n'.join(page.extract_text() or '' for page in reader.pages)
+                return '\n'.join(page.extract_text() or '' for page in reader.pages), None
         elif ext == '.docx' and docx:
             doc = docx.Document(file_path)
-            return '\n'.join(p.text for p in doc.paragraphs)
+            return '\n'.join(p.text for p in doc.paragraphs), None
         else:
-            return None
+            return None, None
     except Exception as e:
         logger.error(f"Failed to extract text from {file_path}: {e}")
-        return None
+        return None, None
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), request: Request = None):
@@ -700,8 +725,8 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         return JSONResponse({"error": "File too large"}, status_code=413)
     with open(file_location, "wb") as f:
         f.write(data)
-    extracted_text = extract_text_from_file(file_location, file.content_type)
-    warning = extraction_warning(stored_name) if not extracted_text else None
+    extracted_text, note = extract_text_from_file(file_location, file.content_type)
+    warning = note or (extraction_warning(stored_name) if not extracted_text else None)
     truncated = bool(extracted_text) and len(extracted_text) > MAX_FILE_CHARS
     # Add file message to chat history if session is available
     if request is not None:
