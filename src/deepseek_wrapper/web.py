@@ -595,7 +595,7 @@ async def collect_reply(messages):
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     history = load_history(request)
-    rendered = render_history(history)
+    rendered = await asyncio.to_thread(render_history, history)
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False})
 
 @app.post("/chat", response_class=HTMLResponse)
@@ -623,7 +623,7 @@ async def chat(request: Request, user_message: str = Form(...)):
     if reasoning:
         reply["reasoning"] = reasoning
     save_reply(request, user_msg["id"], reply)
-    rendered = render_history(load_history(request))
+    rendered = await asyncio.to_thread(render_history, load_history(request))
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
 
 def delete_uploads(history):

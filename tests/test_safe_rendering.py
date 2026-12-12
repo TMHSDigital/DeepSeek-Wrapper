@@ -119,3 +119,23 @@ def test_pages_limit_image_sources(web_client):
     policy = web_client.get("/").headers["content-security-policy"]
 
     assert "img-src 'self'" in policy
+
+
+def test_rendered_markdown_is_cached():
+    render_markdown.cache_clear()
+    render_markdown("**same** reply")
+    render_markdown("**same** reply")
+    assert render_markdown.cache_info().hits == 1
+
+
+def test_page_history_is_rendered_in_a_worker_thread(web_app, web_client, monkeypatch):
+    calls = []
+    real = web_app.asyncio.to_thread
+
+    async def recording_to_thread(func, *args, **kwargs):
+        calls.append(func.__name__)
+        return await real(func, *args, **kwargs)
+
+    monkeypatch.setattr(web_app.asyncio, "to_thread", recording_to_thread)
+    assert web_client.get("/").status_code == 200
+    assert "render_history" in calls

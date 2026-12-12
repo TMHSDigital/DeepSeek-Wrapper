@@ -5,6 +5,7 @@ or mailto URLs (or relative ones), images are shown only from this site
 (others become links), and only a fixed set of attributes survives on the
 generated elements.
 """
+import functools
 import html
 import re
 
@@ -70,5 +71,7 @@ class _SafeHtmlExtension(Extension):
         md.treeprocessors.register(_AttributeFilter(md), "safe_attributes", 0)
 
 
+@functools.lru_cache(maxsize=2048)
 def render_markdown(text: str) -> str:
+    """Safe HTML for Markdown text. Cached: stored replies are rendered once, not on every page load."""
     return markdown.markdown(text or "", extensions=["extra", "sane_lists", _SafeHtmlExtension()])
