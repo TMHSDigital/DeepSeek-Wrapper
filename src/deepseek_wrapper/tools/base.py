@@ -263,8 +263,19 @@ class Tool(ABC, Generic[T]):
             status["api_key_valid"] = self.has_valid_api_key
         elif hasattr(self, "has_valid_credentials"):
             status["has_valid_credentials"] = self.has_valid_credentials
+        configured = self.is_configured()
+        if configured is not None:
+            status["configured"] = configured
             
         return status
+
+    def is_configured(self) -> Optional[bool]:
+        """Whether the tool has the settings it needs; None when it cannot tell.
+
+        Tools whose credentials are not an ``api_key`` override this so that
+        the status shown in Settings is right.
+        """
+        return None
     
     def __repr__(self) -> str:
         return f"{self.name}(description='{self.description}')"

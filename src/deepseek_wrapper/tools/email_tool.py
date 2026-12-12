@@ -72,6 +72,9 @@ class EmailTool(Tool[Dict[str, Any]]):
     }
     required_params = ["action"]
     
+    def is_configured(self):
+        return bool(self.username and self.password)
+
     def __init__(self, **kwargs):
         """Initialize the email tool with optional configuration.
         

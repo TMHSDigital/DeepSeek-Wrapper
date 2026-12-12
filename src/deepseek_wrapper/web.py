@@ -893,6 +893,8 @@ async def get_tool_status():
                 tool_status["status"] = "ready"
             elif "has_api_key" in tool_status and tool_status["has_api_key"]:
                 tool_status["status"] = "error"
+            elif "configured" in tool_status:
+                tool_status["status"] = "ready" if tool_status["configured"] else "not_configured"
             elif tool_status["name"] in BUILTIN_TOOLS:
                 # Tools that don't need API keys
                 tool_status["status"] = "ready"

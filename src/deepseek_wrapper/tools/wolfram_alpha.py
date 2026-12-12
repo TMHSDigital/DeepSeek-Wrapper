@@ -35,6 +35,9 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
     }
     required_params = ["query"]
     
+    def is_configured(self):
+        return bool(self.app_id)
+
     def __init__(self, **kwargs):
         """Initialize the Wolfram Alpha tool with optional configuration.
         

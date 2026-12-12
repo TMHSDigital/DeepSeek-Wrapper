@@ -136,6 +136,19 @@ def test_tool_status_reports_a_rejected_key_as_error(tools_client):
     assert data["summary"] == {"ready": 0, "error": 1, "not_configured": 0}
 
 
+def test_tool_status_reports_wolfram_and_email_by_their_own_settings(tools_client, monkeypatch):
+    from deepseek_wrapper.tools import WolframAlphaTool
+    from deepseek_wrapper.tools.email_tool import EmailTool
+    for name in ("EMAIL_USERNAME", "EMAIL_PASSWORD", "WOLFRAM_ALPHA_APP_ID"):
+        monkeypatch.delenv(name, raising=False)
+    configured = [WolframAlphaTool(app_id="x"), EmailTool(username="me@example.com", password="pw")]
+    data = tools_client(*configured).get("/api/tool-status").json()
+    assert [t["status"] for t in data["tools"]] == ["ready", "ready"]
+
+    data = tools_client(WolframAlphaTool(), EmailTool()).get("/api/tool-status").json()
+    assert [t["status"] for t in data["tools"]] == ["not_configured", "not_configured"]
+
+
 def test_clear_caches_clears_every_tool(tools_client):
     tool = _Counter()
     tool.run(x=1)
