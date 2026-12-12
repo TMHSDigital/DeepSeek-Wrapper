@@ -60,3 +60,32 @@ def test_api_errors_are_failed_results_and_not_cached():
         second = tool.run(location="X")
     assert first.success is False and second.success is False
     assert get.call_count == 2  # the failure was not served from the cache (#76)
+
+
+def _validated_tool():
+    tool = WeatherTool(api_key="a" * 32, use_cache=False, retry_attempts=0)
+    tool.has_valid_api_key = True
+    tool.last_api_validation = 10**12
+    return tool
+
+
+def test_sunrise_and_sunset_use_the_city_time_zone():
+    # Tokyo (UTC+9): sunrise 2025-12-11T21:40Z is 06:40 local, sunset 2025-12-12T07:30Z is 16:30.
+    payload = dict(CURRENT, name="Tokyo", timezone=32400,
+                   sys={"country": "JP", "sunrise": 1_765_489_200, "sunset": 1_765_524_600})
+    with patch(GET, return_value=_response(200, payload)):
+        result = _validated_tool().run(location="Tokyo")
+    assert result.content["sunrise"] == "06:40"
+    assert result.content["sunset"] == "16:30"
+
+
+def test_forecast_days_follow_the_city_time_zone():
+    # 2026-03-10T20:00Z and 2026-03-11T02:00Z are the same day (Mar 11) in Tokyo.
+    slot = {"main": {"temp": 10, "temp_min": 10, "temp_max": 10, "humidity": 50},
+            "weather": [{"description": "clear", "icon": "01d"}], "wind": {"speed": 1}, "clouds": {"all": 0}}
+    payload = {"city": {"name": "Tokyo", "country": "JP", "timezone": 32400},
+               "list": [dict(slot, dt=1_773_172_800), dict(slot, dt=1_773_194_400)]}
+    with patch(GET, return_value=_response(200, payload)):
+        result = _validated_tool().run(location="Tokyo", forecast_days=2)
+    days = [d["date"] for d in result.content["forecast"]]
+    assert days == ["2026-03-11"]

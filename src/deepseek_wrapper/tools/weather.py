@@ -9,6 +9,13 @@ from .base import Tool, ToolResult
 
 logger = logging.getLogger(__name__)
 
+def location_timezone(offset_seconds):
+    """Time zone for OpenWeatherMap's "seconds east of UTC" offset (None: server local time)."""
+    if offset_seconds is None:
+        return None
+    return datetime.timezone(datetime.timedelta(seconds=int(offset_seconds)))
+
+
 class WeatherTool(Tool[Dict[str, Any]]):
     """Tool for fetching current weather and forecasts."""
     
@@ -311,18 +318,19 @@ class WeatherTool(Tool[Dict[str, Any]]):
         temp_unit = "°C" if units == "metric" else "°F"
         speed_unit = "m/s" if units == "metric" else "mph"
         
-        # Convert Unix timestamps
+        # Convert Unix timestamps in the location's own time zone
+        tz = location_timezone(data.get("timezone"))
         sunrise = sys.get("sunrise")
         sunset = sys.get("sunset")
         
         if sunrise:
-            sunrise_dt = datetime.datetime.fromtimestamp(sunrise)
+            sunrise_dt = datetime.datetime.fromtimestamp(sunrise, tz)
             sunrise_str = sunrise_dt.strftime("%H:%M")
         else:
             sunrise_str = "N/A"
             
         if sunset:
-            sunset_dt = datetime.datetime.fromtimestamp(sunset)
+            sunset_dt = datetime.datetime.fromtimestamp(sunset, tz)
             sunset_str = sunset_dt.strftime("%H:%M")
         else:
             sunset_str = "N/A"
@@ -346,7 +354,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
             "success": True,
             "units": units,
             "timestamp": data.get("dt"),
-            "formatted_time": datetime.datetime.fromtimestamp(data.get("dt", time.time())).strftime("%Y-%m-%d %H:%M:%S")
+            "formatted_time": datetime.datetime.fromtimestamp(data.get("dt", time.time()), tz).strftime("%Y-%m-%d %H:%M:%S")
         }
         
         return result
@@ -467,6 +475,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
         city = data.get("city", {})
         city_name = city.get("name", location)
         country = city.get("country", "")
+        tz = location_timezone(city.get("timezone"))
         
         # Process forecast data and organize by day
         forecast_data = data.get("list", [])
@@ -475,14 +484,14 @@ class WeatherTool(Tool[Dict[str, Any]]):
         for item in forecast_data:
             # Convert timestamp to date
             dt = item.get("dt")
-            date = datetime.datetime.fromtimestamp(dt).strftime("%Y-%m-%d")
+            date = datetime.datetime.fromtimestamp(dt, tz).strftime("%Y-%m-%d")
             
             # Extract data
             main = item.get("main", {})
             weather = item.get("weather", [{}])[0] if item.get("weather") else {}
             wind = item.get("wind", {})
             clouds = item.get("clouds", {})
-            time_str = datetime.datetime.fromtimestamp(dt).strftime("%H:%M")
+            time_str = datetime.datetime.fromtimestamp(dt, tz).strftime("%H:%M")
             
             # Initialize day data if not already present
             if date not in days_data:
