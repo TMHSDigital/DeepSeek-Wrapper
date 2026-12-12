@@ -132,3 +132,17 @@ def test_token_usage_is_summed_and_shown(web_app, web_client, model):
 
     assert events[-1]["message"]["usage"] == {"prompt_tokens": 1300, "completion_tokens": 45}
     assert "1,345 tokens (1,300 in, 45 out)" in web_client.get("/").text
+
+
+def test_no_fixed_delay_before_the_reply(web_app, web_client, model, monkeypatch):
+    delays = []
+    real_sleep = web_app.asyncio.sleep
+
+    async def recording_sleep(seconds, *args, **kwargs):
+        delays.append(seconds)
+        return await real_sleep(0)
+
+    monkeypatch.setattr(web_app.asyncio, "sleep", recording_sleep)
+    model["events"] = [{"type": "content", "text": "hi"}]
+    _events(web_client.get("/chat/stream", params={"user_message": "hello"}))
+    assert all(d == 0 for d in delays)

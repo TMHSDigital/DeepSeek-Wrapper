@@ -919,7 +919,6 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
 
         async def event_generator():
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
-            await asyncio.sleep(0.1)
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
             collected_content = []
