@@ -194,7 +194,7 @@ def test_identical_emails_are_each_sent(email, monkeypatch):
     assert email.sent_count == 2
 
 
-@pytest.mark.parametrize("value", ["True", "TRUE", "1", "yes", " on "])
+@pytest.mark.parametrize("value", ["True", "TRUE", "1", "yes", " on ", "", "ture", "true  # comment"])
 def test_email_dry_run_values(email, monkeypatch, value):
     monkeypatch.setenv("EMAIL_DRY_RUN", value)
     with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
@@ -230,3 +230,16 @@ def test_email_bcc_recipients_are_in_the_envelope_not_the_headers(email, monkeyp
     assert set(envelope) == {"a@example.com", "c@example.com", "b@example.com"}
     assert msg["Bcc"] is None
     assert msg["To"] == "a@example.com" and msg["Cc"] == "c@example.com"
+
+
+@pytest.mark.parametrize("value", ["false", "FALSE", "0", "no", " off "])
+def test_email_sends_only_when_dry_run_is_explicitly_off(email, monkeypatch, value):
+    monkeypatch.setenv("EMAIL_DRY_RUN", value)
+    from deepseek_wrapper.tools.email_tool import is_dry_run
+    assert is_dry_run() is False
+
+
+def test_email_dry_run_is_the_default(monkeypatch):
+    monkeypatch.delenv("EMAIL_DRY_RUN", raising=False)
+    from deepseek_wrapper.tools.email_tool import is_dry_run
+    assert is_dry_run() is True

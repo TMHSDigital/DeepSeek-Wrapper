@@ -13,9 +13,23 @@ from .base import Tool, ToolResult
 logger = logging.getLogger(__name__)
 
 
+_SEND_VALUES = ("0", "false", "no", "off")
+_DRY_RUN_VALUES = ("1", "true", "yes", "on")
+
+
 def is_dry_run() -> bool:
-    """True when EMAIL_DRY_RUN asks for a dry run (true, 1, yes or on, in any case)."""
-    return os.getenv("EMAIL_DRY_RUN", "").strip().lower() in ("1", "true", "yes", "on")
+    """False only when EMAIL_DRY_RUN is explicitly off (false, 0, no or off, in any case).
+
+    Unset, empty or unrecognized values keep the dry run, so a typo or a
+    stray comment never turns on real sending.
+    """
+    value = os.getenv("EMAIL_DRY_RUN", "").strip().lower()
+    if value in _SEND_VALUES:
+        return False
+    if value and value not in _DRY_RUN_VALUES:
+        logger.warning("EMAIL_DRY_RUN=%r is not true or false; staying in dry run mode "
+                       "(set EMAIL_DRY_RUN=false to send email)", value)
+    return True
 
 class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""

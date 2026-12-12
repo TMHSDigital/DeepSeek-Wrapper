@@ -146,7 +146,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `EMAIL_USERNAME` | SMTP username |  |
 | `EMAIL_PASSWORD` | SMTP password |  |
 | `EMAIL_ALLOWED_RECIPIENTS` | Comma-separated addresses or `@domain` entries the email tool may send to | The account's own address |
-| `EMAIL_DRY_RUN` | Log emails instead of sending them | true |
+| `EMAIL_DRY_RUN` | Log emails instead of sending them; only `false`, `0`, `no` or `off` sends real email | true |
 | `EMAIL_TEMPLATE_DIR` | Email templates directory | ./email_templates |
 | `WOLFRAM_ALPHA_APP_ID` | App ID for Wolfram Alpha tool |  |
 
