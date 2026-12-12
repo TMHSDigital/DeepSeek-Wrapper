@@ -338,7 +338,8 @@ class DeepSeekClient:
         except DeepSeekAPIError:
             raise
         except Exception as e:
-            raise DeepSeekAPIError(self._transport_error_message(e)) from e
+            # A response that cannot be read (not JSON, unexpected shape).
+            raise DeepSeekAPIError(f"Unreadable API response: {describe_error(e)}") from e
 
     def _transport_error_message(self, e: BaseException) -> str:
         """Say what went wrong talking to the API; httpx timeouts have no text of their own."""

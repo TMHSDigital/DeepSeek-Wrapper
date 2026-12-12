@@ -134,3 +134,12 @@ def test_describe_error_names_the_type_when_the_text_is_empty():
     from deepseek_wrapper.utils import describe_error
     assert describe_error(httpx.ReadTimeout("")) == "ReadTimeout"
     assert describe_error(ValueError("bad")) == "ValueError: bad"
+
+
+def test_an_unreadable_response_raises_an_api_error(client):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    client.config.max_retries = 1
+    bad = httpx.Response(200, text="<html>not json</html>", request=httpx.Request("POST", "https://api.example.invalid"))
+    with patch.object(client._client, "post", return_value=bad):
+        with pytest.raises(DeepSeekAPIError, match="Unreadable API response"):
+            client.chat_completion([{"role": "user", "content": "hi"}])
