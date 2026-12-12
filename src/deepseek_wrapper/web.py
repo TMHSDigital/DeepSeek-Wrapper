@@ -225,14 +225,18 @@ def register_configured_tools(client, changed=None):
     return registered
 
 
+def masked_api_key(key):
+    """Show at most the last four characters of a key, for logs."""
+    return "****" + key[-4:] if key and len(key) >= 16 else "****"
+
+
 # Initialize client with config validation
 client = None
 try:
     client_config = DeepSeekConfig()
     # Log the API configuration (masked for security)
-    api_key = client_config.api_key
-    masked_key = api_key[:4] + "****" + api_key[-4:] if api_key and len(api_key) > 8 else "****"
-    logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, API Key={masked_key}")
+    logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, "
+                f"API Key={masked_api_key(client_config.api_key)}")
     client = DeepSeekClient(client_config)
     
     # Register built-in tools
