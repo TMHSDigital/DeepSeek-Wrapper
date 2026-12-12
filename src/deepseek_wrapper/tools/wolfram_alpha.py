@@ -95,7 +95,11 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
             "formattimeout": "4"  # Formatting timeout
         }
         
-        response = requests.get(base_url, params=params, timeout=timeout)
+        try:
+            response = requests.get(base_url, params=params, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            # The error text holds the request URL, App ID included; do not pass it on.
+            raise Exception(f"Could not reach Wolfram Alpha ({type(e).__name__})") from None
         
         if response.status_code != 200:
             raise Exception(f"Wolfram Alpha API returned status code {response.status_code}")

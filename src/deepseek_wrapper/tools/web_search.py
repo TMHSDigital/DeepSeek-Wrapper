@@ -160,7 +160,8 @@ class WebSearchTool(Tool[Dict[str, Any]]):
             
             return self.has_valid_credentials
         except Exception as e:
-            self.logger.error(f"WebSearchTool: Error validating API key: {str(e)}")
+            # Only the type: the error text can contain the request URL with the key.
+            self.logger.error("WebSearchTool: Error validating API key (%s)", type(e).__name__)
             # Network errors don't necessarily mean the key is invalid,
             # so we don't change the existing validation status
             self.last_api_validation = current_time
@@ -320,6 +321,10 @@ class WebSearchTool(Tool[Dict[str, Any]]):
                     last_error = "Connection error when accessing search service"
                     continue
                 last_error = "Connection error when accessing search service after multiple attempts"
+                break
+            except requests.exceptions.RequestException as e:
+                # Other request failures; their text holds the URL with the API key.
+                last_error = f"Search request failed ({type(e).__name__})"
                 break
         
         # Handle errors after all retries

@@ -155,7 +155,8 @@ class WeatherTool(Tool[Dict[str, Any]]):
             
             return self.has_valid_api_key
         except Exception as e:
-            self.logger.error(f"WeatherTool: Error validating API key: {str(e)}")
+            # Only the type: the error text can contain the request URL with the key.
+            self.logger.error("WeatherTool: Error validating API key (%s)", type(e).__name__)
             # Network errors don't necessarily mean the key is invalid,
             # so we don't change the existing validation status
             self.last_api_validation = current_time
@@ -260,7 +261,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
                     time.sleep(sleep_time)
                     last_error = "Weather API request timed out"
                     continue
-                raise Exception("Weather API request timed out after multiple attempts")
+                raise Exception("Weather API request timed out after multiple attempts") from None
             
             except requests.exceptions.ConnectionError:
                 self.network_error_count += 1
@@ -272,7 +273,10 @@ class WeatherTool(Tool[Dict[str, Any]]):
                     time.sleep(sleep_time)
                     last_error = "Connection error when accessing weather service"
                     continue
-                raise Exception("Connection error when accessing weather service after multiple attempts")
+                raise Exception("Connection error when accessing weather service after multiple attempts") from None
+            except requests.exceptions.RequestException as e:
+                # Other request failures; their text holds the URL with the API key.
+                raise Exception(f"Weather service request failed ({type(e).__name__})") from None
         
         if not response or response.status_code != 200:
             if last_error:

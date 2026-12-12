@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 import threading
 import time
@@ -7,6 +8,15 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, TypeVar, Generic
 
 logger = logging.getLogger(__name__)
+
+# Query-string parameters that carry API keys in the tools' requests.
+_SECRET_PARAMS = re.compile(r"(?i)\b(appid|app_id|key|api_key|apikey|cx|access_token|token)=[^&\s'\")]+")
+
+
+def redact_secrets(text: str) -> str:
+    """Mask API keys that appear as URL parameters (for example in a requests error message)."""
+    return _SECRET_PARAMS.sub(lambda m: m.group(1) + "=****", text or "")
+
 
 # Guards every tool's request_timestamps list.
 _RATE_LIMIT_LOCK = threading.Lock()
@@ -217,7 +227,7 @@ class Tool(ABC, Generic[T]):
             # The message (shown to the model) can hold user data such as an email
             # address or a place name; the log gets only the tool and error type.
             self.logger.error("Tool '%s' failed (%s)", self.name, type(e).__name__)
-            return ToolResult.error_result(str(e))
+            return ToolResult.error_result(redact_secrets(str(e)))
     
     def clear_cache(self):
         """Clear the tool's cache."""
