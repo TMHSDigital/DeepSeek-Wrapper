@@ -863,7 +863,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             history = history[:last_user] + [m for m in history[last_user + 1:] if is_upload_message(m)]
         elif not user_message:
             if history and history[-1]["role"] == "user":
+                # Answer the unanswered message; it is added back below, so drop it here.
                 user_message = history[-1]["content"]
+                history = history[:-1]
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
