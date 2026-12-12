@@ -62,7 +62,7 @@ def _request(session):
 
 
 async def _open_stream(web_app, session, **params):
-    args = dict(user_message=None, system_prompt=None, user_name=None, user_avatar=None,
+    args = dict(user_message=None, system_prompt=None,
                 regenerate=False, edit=False)
     args.update(params)
     response = await web_app.chat_stream(_request(session), **args)
@@ -156,5 +156,5 @@ async def test_without_a_message_after_a_reply_is_refused(web_app, upstream):
     gen = await _open_stream(web_app, session, user_message="question")
     [e async for e in gen]
     response = await web_app.chat_stream(_request(session), user_message=None, system_prompt=None,
-                                         user_name=None, user_avatar=None, regenerate=False, edit=False)
+                                         regenerate=False, edit=False)
     assert response.status_code == 400

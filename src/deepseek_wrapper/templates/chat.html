@@ -1063,9 +1063,6 @@
 
         <form id="chat-form" method="post" onsubmit="sendChat(); return false;">
             <textarea id="user_message" name="user_message" placeholder="Type your message... (Shift+Enter for newline)" required rows="1" oninput="autoResizeTextarea(this)" onkeydown="handleKey(event)" aria-label="Message input"></textarea>
-            <input type="hidden" id="user_name_hidden" name="user_name" />
-            <input type="hidden" id="user_avatar_hidden" name="user_avatar" />
-            <input type="hidden" id="system_prompt_hidden" name="system_prompt" />
             <button id="send-btn" type="submit" {% if loading %}disabled{% endif %} aria-label="Send message">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
             </button>
@@ -1602,13 +1599,6 @@
         return button;
     }
     
-    window.addEventListener('DOMContentLoaded', function() {
-        // Set hidden fields from localStorage
-        document.getElementById('user_name_hidden').value = localStorage.getItem('ds_username') || 'User';
-        document.getElementById('user_avatar_hidden').value = localStorage.getItem('ds_avatar') || 'U';
-        document.getElementById('system_prompt_hidden').value = localStorage.getItem('ds_system_prompt') || 'You are DeepSeek Chat, a helpful AI assistant.';
-    });
-
     // Handle settings modal tabs
     document.querySelectorAll('.modal-tab-btn').forEach(button => {
         button.addEventListener('click', () => {

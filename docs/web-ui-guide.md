@@ -128,7 +128,6 @@ The document content is automatically analyzed and included in the context for t
 
 1. Click the settings icon in the top right corner
 2. In the modal, you can:
-   - Set your display name
    - Choose an avatar (a letter or emoji)
    - Configure system prompts
    - Adjust UI preferences
@@ -142,7 +141,6 @@ The document content is automatically analyzed and included in the context for t
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Your Name | Shown in Settings | empty |
 | Avatar | A letter or emoji shown with your messages | first letter |
 | System Prompt | Instructions sent with every message | empty (built-in assistant prompt) |
 | Compact density | Smaller spacing | off |

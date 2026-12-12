@@ -27,7 +27,7 @@ def test_generate_text_payload(client):
     url = post.call_args.args[0]
     payload = post.call_args.kwargs["json"]
     assert url == "https://api.example.invalid/v1/completions"
-    assert payload == {"model": "deepseek-chat", "prompt": "Say hi", "max_tokens": 256, "temperature": 0.2}
+    assert payload == {"model": "deepseek-chat", "prompt": "Say hi", "max_tokens": 1024, "temperature": 0.2}
 
 
 @pytest.mark.asyncio
@@ -199,3 +199,15 @@ def test_a_response_without_choices_raises(client, body):
             client.chat_completion([{"role": "user", "content": "hi"}])
         with pytest.raises(DeepSeekAPIError, match="no choices"):
             client.generate_text("hi")
+
+
+def test_every_method_uses_the_same_default_max_tokens(client):
+    from deepseek_wrapper.client import DEFAULT_MAX_TOKENS
+    _, chat = client._request("chat/completions", "messages", [], DEFAULT_MAX_TOKENS, {})
+    _, stream = client._stream_request([], None, {})
+    assert chat["max_tokens"] == stream["max_tokens"] == DEFAULT_MAX_TOKENS == 1024
+
+
+def test_base_url_trailing_slash_is_removed():
+    from deepseek_wrapper import DeepSeekConfig
+    assert DeepSeekConfig(api_key="k", base_url="https://api.example/v1/").base_url == "https://api.example/v1"

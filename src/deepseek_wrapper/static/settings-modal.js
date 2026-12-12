@@ -127,7 +127,6 @@ window.saveSettingsModal = async function() {
     // Handle model selection
     const modelSaved = await saveModelSelection();
     
-    const username = document.getElementById('settings-username').value || 'User';
     const avatar = document.getElementById('settings-avatar').value || 'U';
     const systemPrompt = document.getElementById('settings-system-prompt').value || 'You are a helpful AI assistant.';
     
@@ -146,7 +145,7 @@ window.saveSettingsModal = async function() {
     const detailsDefault = document.getElementById('behavior-details-default')?.checked || false;
 
     // Store in localStorage
-    localStorage.setItem('ds_username', username);
+    localStorage.removeItem('ds_username');  // the name setting was never used
     localStorage.setItem('ds_avatar', avatar);
     localStorage.setItem('ds_system_prompt', systemPrompt);
     localStorage.setItem('ds_extract_answer_only', extractAnswerOnly);
@@ -226,26 +225,16 @@ function updateUIWithSettings() {
     const detailsDefault = localStorage.getItem('ds_details_default') === 'true';
     if (detailsDefault) sessionStorage.setItem('ds_thinking_expanded','true');
 
-    // Update hidden form fields if they exist
-    const usernameHidden = document.getElementById('user_name_hidden');
-    const avatarHidden = document.getElementById('user_avatar_hidden');
-    const promptHidden = document.getElementById('system_prompt_hidden');
-    
-    if (usernameHidden) usernameHidden.value = localStorage.getItem('ds_username') || 'User';
-    if (avatarHidden) avatarHidden.value = localStorage.getItem('ds_avatar') || 'U';
-    if (promptHidden) promptHidden.value = localStorage.getItem('ds_system_prompt') || 'You are a helpful AI assistant.';
 }
 
 // Load stored settings
 function loadSettings() {
     // Get stored values with defaults
-    const username = localStorage.getItem('ds_username') || '';
     const avatar = localStorage.getItem('ds_avatar') || '';
     const systemPrompt = localStorage.getItem('ds_system_prompt') || 'You are a helpful AI assistant.';
     const extractAnswerOnly = localStorage.getItem('ds_extract_answer_only') === 'true';
     
     // Update form fields
-    document.getElementById('settings-username').value = username;
     document.getElementById('settings-avatar').value = avatar;
     document.getElementById('settings-system-prompt').value = systemPrompt;
     

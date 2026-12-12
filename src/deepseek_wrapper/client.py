@@ -30,6 +30,9 @@ def _api_error_from_response(response: httpx.Response) -> DeepSeekAPIError:
 # Text tool-call parsing. Each pattern is written so that a match attempt
 # cannot backtrack over the rest of the input.
 MAX_TOOL_PARSE_CHARS = 100_000
+
+# Default reply length for every request method unless max_tokens is given.
+DEFAULT_MAX_TOKENS = 1024
 _JSON_BLOCK_PATTERN = re.compile(r"```json([^`]*)```")
 _CODE_BLOCK_PATTERN = re.compile(r"```\w*([^`]*)```")
 _FUNC_CALL_PATTERN = re.compile(r"\b(\w+)\(([^()]*)\)")
@@ -405,13 +408,13 @@ class DeepSeekClient:
     @retry()
     def chat_completion_full(self, messages: List[Dict[str, str]], **kwargs) -> "ChatResult":
         """Like chat_completion, but return the reasoning, usage and finish reason too."""
-        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        url, payload = self._request("chat/completions", "messages", messages, DEFAULT_MAX_TOKENS, kwargs)
         return self._post(url, payload, "full")
 
     @retry()
     async def async_chat_completion_full(self, messages: List[Dict[str, str]], **kwargs) -> "ChatResult":
         """Asynchronous chat_completion_full."""
-        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        url, payload = self._request("chat/completions", "messages", messages, DEFAULT_MAX_TOKENS, kwargs)
         return await self._apost(url, payload, "full")
 
     @staticmethod
@@ -474,25 +477,25 @@ class DeepSeekClient:
         DeepSeek serves this endpoint only on the beta base URL
         (https://api.deepseek.com/beta); use chat_completion for chat.
         """
-        url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
+        url, payload = self._request("completions", "prompt", prompt, DEFAULT_MAX_TOKENS, kwargs)
         return self._post(url, payload, "text")
 
     @retry()
     async def async_generate_text(self, prompt: str, **kwargs) -> str:
         """Asynchronous generate_text; needs the beta base URL too."""
-        url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
+        url, payload = self._request("completions", "prompt", prompt, DEFAULT_MAX_TOKENS, kwargs)
         return await self._apost(url, payload, "text")
 
     @retry()
     def chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
         """Synchronously generate chat completion from DeepSeek."""
-        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        url, payload = self._request("chat/completions", "messages", messages, DEFAULT_MAX_TOKENS, kwargs)
         return self._post(url, payload, "chat")
 
     @retry()
     async def async_chat_completion(self, messages: List[Dict[str, str]], **kwargs) -> str:
         """Asynchronously generate chat completion from DeepSeek."""
-        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        url, payload = self._request("chat/completions", "messages", messages, DEFAULT_MAX_TOKENS, kwargs)
         return await self._apost(url, payload, "chat")
 
     def _prepare_tool_messages(self, messages: List[Dict[str, str]],
@@ -532,7 +535,7 @@ class DeepSeekClient:
         return {
             "model": kwargs.get("model", self.config.default_model),
             "temperature": kwargs.get("temperature", 0.7),
-            "max_tokens": kwargs.get("max_tokens", 1024),
+            "max_tokens": kwargs.get("max_tokens", DEFAULT_MAX_TOKENS),
             **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
         }
 
@@ -621,12 +624,6 @@ class DeepSeekClient:
             if event["type"] == "content":
                 yield event["text"]
 
-    async def _async_chat_completion_stream_impl(self, messages: List[Dict[str, str]], **kwargs) -> AsyncGenerator[str, None]:
-        """Internal implementation of streaming chat completion (answer text only)."""
-        async for event in self._stream_events(messages, **kwargs):
-            if event["type"] == "content":
-                yield event["text"]
-
     async def _stream_events(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
                              **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
         """Stream one chat completion as typed events.
@@ -686,7 +683,7 @@ class DeepSeekClient:
         payload = {
             "model": kwargs.get("model", self.config.default_model),
             "messages": messages,
-            "max_tokens": kwargs.get("max_tokens", 256),
+            "max_tokens": kwargs.get("max_tokens", DEFAULT_MAX_TOKENS),
             "stream": True,  # Enable streaming
             # Ask for token counts in a final chunk (yielded as a "usage" event).
             "stream_options": {"include_usage": True},

@@ -243,3 +243,20 @@ def test_email_dry_run_is_the_default(monkeypatch):
     monkeypatch.delenv("EMAIL_DRY_RUN", raising=False)
     from deepseek_wrapper.tools.email_tool import is_dry_run
     assert is_dry_run() is True
+
+
+def test_port_465_uses_implicit_tls(monkeypatch, tmp_path):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    tool = EmailTool(username="bot@example.com", password="pw", smtp_port=465, template_dir=str(tmp_path),
+                     allowed_recipients="@example.com")
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP_SSL") as ssl_smtp, \
+            patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as plain:
+        server = ssl_smtp.return_value.__enter__.return_value
+        result = tool.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+    assert result.content["status"] == "success"
+    plain.assert_not_called()
+    server.starttls.assert_not_called()
+
+
+def test_save_draft_is_no_longer_offered():
+    assert "save_draft" not in EmailTool.parameters["action"]["enum"]

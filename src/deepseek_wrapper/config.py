@@ -47,7 +47,8 @@ class DeepSeekConfig:
         config = load_config()
 
         self.api_key = api_key or config.get("api_key")
-        self.base_url = base_url or config.get("base_url")
+        # Without a trailing slash, so "{base_url}/chat/completions" is always one path.
+        self.base_url = (base_url or config.get("base_url") or "").rstrip("/")
         self.timeout = float(timeout if timeout is not None else config.get("timeout", 30.0))
         self.max_retries = int(max_retries if max_retries is not None else config.get("max_retries", 3))
         self.default_model = default_model or config.get("default_model") or self.DEFAULT_MODEL

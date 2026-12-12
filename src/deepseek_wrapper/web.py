@@ -876,7 +876,6 @@ async def stream_reply_events(messages):
 
 @app.get("/chat/stream")
 async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
-                      user_name: str = Query(None), user_avatar: str = Query(None),
                       regenerate: bool = Query(False), edit: bool = Query(False)):
     """Stream chat responses using Server-Sent Events.
 
