@@ -180,10 +180,31 @@ from deepseek_wrapper import DeepSeekConfig
 
 config = DeepSeekConfig(
     api_key="your-api-key",  # Defaults to os.environ.get("DEEPSEEK_API_KEY")
-    base_url="https://api.deepseek.com/v1",  # API base URL
-    timeout=30.0  # Request timeout in seconds
+    base_url="https://api.deepseek.com/v1",  # API base URL (a trailing slash is removed)
+    timeout=30.0,  # Request timeout in seconds
+    max_retries=3,  # Total attempts for a request that fails with a retryable error
+    default_model="deepseek-flash",  # Model used when a call does not pass model=
 )
 ```
+
+A missing API key raises `ValueError` here, before any request is sent.
+
+### Client lifecycle and other methods
+
+The client holds two HTTP connection pools. Close them when you are done, or use it as a context manager:
+
+```python
+with DeepSeekClient() as client:            # or: client.close()
+    ...
+async with DeepSeekClient() as client:      # or: await client.aclose()
+    ...
+```
+
+- **get_available_models**() -> List[str]: models the API serves (`GET /models`, cached for 10 minutes), or the built-in list when the API cannot be reached.
+- **get_default_model**() / **set_default_model**(model): the model used when a call does not pass `model=`; `set_default_model` also saves it to the config file.
+- **clear_tool_caches**() / **clear_tool_cache**(tool_name): drop cached tool results.
+- **async_chat_completion_stream_events**(messages, **kwargs): async version of `chat_completion_stream`, yielding the same event dicts.
+- **async_chat_completion_stream_with_tools**(messages, max_tool_rounds=3, **kwargs): streams like the above, using DeepSeek's native tool calling with the registered tools; also yields `{"type": "tool_call", "name": ..., "arguments": {...}}` before a tool runs and `{"type": "tool_result", "name": ..., "success": bool}` after.
 
 ## Realtime Information
 
@@ -282,6 +303,10 @@ The DeepSeek Wrapper comes with several built-in tools:
   ```
 
 - **WolframAlphaTool** - Query Wolfram Alpha for computational knowledge
+- **EmailTool** (`from deepseek_wrapper.tools import EmailTool`) - Send email over SMTP (`EMAIL_SMTP_SERVER`,
+  `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`). It only sends to `EMAIL_ALLOWED_RECIPIENTS` (by default
+  your own address), and it does not send at all unless `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; in a dry run
+  it reports what it would have sent.
   ```python
   from deepseek_wrapper import WolframAlphaTool
   tool = WolframAlphaTool()
@@ -379,7 +404,8 @@ except DeepSeekAPIError as e:
 
 ### DeepSeekAuthError
 
-Authentication-related errors (invalid or missing API key).
+The API rejected the key (HTTP 401). A key that is not set at all raises `ValueError` when the
+`DeepSeekConfig` (or `DeepSeekClient()`) is created.
 
 ```python
 from deepseek_wrapper import DeepSeekAuthError
@@ -429,17 +455,42 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 Server-Sent Events stream of assistant output. Message types:
 
 ```json
-{ "type": "user_msg_received", "message": {"role":"user","content":"..."} }
-{ "type": "assistant_msg_start", "message": {"role":"assistant","content":""} }
+{ "type": "user_msg_received", "message": {"role":"user","content":"...","id":"...","timestamp":"2026-12-12T10:00:00Z"} }
+{ "type": "assistant_msg_start", "message": {"role":"assistant","content":"","timestamp":"..."} }
+{ "type": "reasoning_chunk", "chunk": "thinking text (reasoning models)" }
+{ "type": "tool_call", "name": "weather" }
 { "type": "content_chunk", "chunk": "partial text" }
 { "type": "replace_content", "content": "final processed text" }
-{ "type": "complete", "message": {"role":"assistant","content":"..."} }
+{ "type": "complete", "message": {"role":"assistant","content":"...","timestamp":"..."}, "content_html": "<p>...</p>" }
 { "type": "error", "error": "message" }
 ```
 
+The `complete` message can also carry `reasoning`, `tools` (`[{name, arguments, success}]`), `usage`
+(`{prompt_tokens, completion_tokens}`) and `truncated` (`"length"` or `"content_filter"`). Timestamps are ISO 8601 in
+UTC. When the client closes the stream (Stop), no `complete` is sent and the partial reply is saved with
+`stopped: true`; after an `error` event the partial reply is saved with `stopped: true` and `error`.
+
 Query params:
-- `user_message`: required
+- `user_message`: the message to answer. Optional when the last stored message is an unanswered user message
+  (it is answered), or with `regenerate=true`.
 - `system_prompt`: optional
+- `regenerate=true`: drop the last exchange and answer its user message again
+- `edit=true`: replace the last user message with `user_message` and answer it
+
+Errors before the stream starts (nothing to regenerate, no message) are JSON responses with status 400 or 500.
+
+### Settings and status routes
+
+State-changing routes accept only `Content-Type: application/json` (415 otherwise) and refuse requests sent from
+other sites (403). Errors are `{"success": false, "error": "..."}`.
+
+- `POST /save_api_keys` (alias `/api/save-api-keys`): `{"SEARCH_API_KEY": "...", ...}`. Only the tool settings
+  listed in Settings are accepted; values must be text.
+- `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.
+- `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2) or
+  `max_tokens` (1 to 32768).
+- `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
+- `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.
 
 ### Chat (✓ POST `/chat`)
 Form field `user_message` with current session history; returns the rendered HTML page.
