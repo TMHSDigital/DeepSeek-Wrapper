@@ -422,8 +422,11 @@ class DeepSeekClient:
                 raise DeepSeekAuthError("Invalid or missing API key.")
             resp.raise_for_status()
             data = resp.json()
-            if "choices" not in data:
+            if kind == "models":
                 return data
+            if not isinstance(data, dict) or not data.get("choices"):
+                # A 200 without choices (an error body from a proxy, a changed API).
+                raise DeepSeekAPIError("The API response had no choices", status_code=resp.status_code)
             choice = data["choices"][0]
             if kind == "full":
                 message = choice.get("message") or {}

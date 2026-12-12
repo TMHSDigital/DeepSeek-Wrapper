@@ -188,3 +188,14 @@ def test_sync_streaming_retries_before_the_first_event(client, monkeypatch):
     client.config.max_retries = 2
     events = list(client.chat_completion_stream([{"role": "user", "content": "hi"}]))
     assert [e["text"] for e in events if e["type"] == "content"] == ["ok"]
+
+
+@pytest.mark.parametrize("body", [{"error": {"message": "x"}}, {"choices": []}])
+def test_a_response_without_choices_raises(client, body):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    client.config.max_retries = 1
+    with patch.object(client._client, "post", return_value=ok(body)):
+        with pytest.raises(DeepSeekAPIError, match="no choices"):
+            client.chat_completion([{"role": "user", "content": "hi"}])
+        with pytest.raises(DeepSeekAPIError, match="no choices"):
+            client.generate_text("hi")
