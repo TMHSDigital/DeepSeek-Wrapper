@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-11
+
+### Fixes
+
+- Chat replies show images only from the app itself; images from other sites appear as links. (5ae80c0)
+- Long tool-call arguments and long replies are parsed in linear time. (cd823c9)
+- Sending the same email twice sends it twice instead of returning a cached result. (#55, c9eb6f9)
+- Starting a new chat or uploading a file while a reply streams is no longer undone when the reply finishes. (#54, a917413)
+- The email limit resets each day, and `EMAIL_DRY_RUN` accepts `1`, `true`, `yes` and `on` in any case. (#59, f55bc79)
+- Function-style tool calls pass numbers and true/false as values, not strings. (#56, bf443b4)
+- Changing any email or search setting in Settings updates the running tool. (#57, a7c1f96)
+- Saving keys in Settings keeps the comments and layout of `.env`. (#58, 7bc5d76)
+- Settings shows the calculator and date/time tools as ready. (#64, a666021)
+
+### Performance
+
+- All HTTP clients share one TLS context, so the certificate bundle is loaded once. (#65, 9a9b575)
+
+### Internal
+
+- Browser smoke test in CI, and new tests for the tool cache, chat edge paths, web search and weather. (#45, #60, #61, #62, e95c964, e38da3d, cf3cbbe, 0a3d0a3)
+- Client retry tests skip real backoff delays. (#63, 12dd31e)
+
 ## [0.2.0] - 2026-12-11
 
 ### Breaking changes
@@ -72,5 +95,6 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.2.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.1
 [0.2.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.0
 [0.1.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.1.1
