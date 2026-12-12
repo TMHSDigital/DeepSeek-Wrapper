@@ -32,3 +32,10 @@ def test_every_setting_read_in_code_is_in_the_example():
 
 def test_the_example_sets_no_session_secret():
     assert not dotenv_values(EXAMPLE).get("SESSION_SECRET_KEY")
+
+
+def test_an_unedited_copy_registers_only_the_built_in_tools():
+    from deepseek_wrapper.web import TOOL_SETTINGS
+    values = dotenv_values(EXAMPLE)
+    for tool, (_, required) in TOOL_SETTINGS.items():
+        assert not all(values.get(name) for name in required), tool
