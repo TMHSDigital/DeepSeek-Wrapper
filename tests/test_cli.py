@@ -23,3 +23,9 @@ def test_console_script_is_declared():
     from pathlib import Path
     setup = (Path(__file__).resolve().parents[1] / "setup.py").read_text(encoding="utf-8")
     assert "deepseek-wrapper=deepseek_wrapper.__main__:main" in setup
+
+
+@pytest.mark.parametrize("host, shown", [("127.0.0.1", "localhost"), ("::", "localhost"),
+                                         ("192.168.1.5", "192.168.1.5"), ("example.lan", "example.lan")])
+def test_browser_host(host, shown):
+    assert cli.browser_host(host) == shown

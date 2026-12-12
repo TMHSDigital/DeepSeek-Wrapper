@@ -1,5 +1,6 @@
 """Command line: ``deepseek-wrapper web`` (or ``python -m deepseek_wrapper web``) starts the web UI."""
 import argparse
+import ipaddress
 import sys
 import threading
 import webbrowser
@@ -15,13 +16,22 @@ def build_parser():
     return parser
 
 
+def browser_host(host):
+    """The host to open in the browser: localhost for a loopback or any-address bind."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    return "localhost" if address.is_loopback or address.is_unspecified else host
+
+
 def run_web(host, port, open_browser):
     try:
         import uvicorn
     except ImportError:
         sys.exit('The web UI needs its extra: pip install "deepseek-wrapper[web]" (or -e ".[web]" from a clone)')
     if open_browser:
-        url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}/"
+        url = f"http://{browser_host(host)}:{port}/"
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     # One worker: chat histories and settings live in the server process.
     uvicorn.run("deepseek_wrapper.web:app", host=host, port=port, workers=1)
