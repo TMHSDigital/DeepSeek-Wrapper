@@ -19,10 +19,14 @@ def test_date_context_is_stable_within_a_day():
 
 
 def test_system_prompt_is_identical_across_requests(web_app, web_client, monkeypatch):
+    import datetime
     import json
-    import time
 
     prompts = []
+    # Two requests a few seconds apart on the same day; no real waiting.
+    moments = iter([datetime.datetime(2026, 12, 11, 10, 0, 1), datetime.datetime(2026, 12, 11, 10, 0, 7)])
+    real_context = web_app.get_date_context
+    monkeypatch.setattr(web_app, "get_date_context", lambda now=None: real_context(next(moments)))
 
     async def fake_stream(messages, **kwargs):
         prompts.append(messages[0]["content"])
@@ -33,5 +37,4 @@ def test_system_prompt_is_identical_across_requests(web_app, web_client, monkeyp
     for text in ("one", "two"):
         body = web_client.get("/chat/stream", params={"user_message": text}).text
         assert json.loads(body.strip().splitlines()[-1][6:])["type"] == "complete"
-        time.sleep(1.1)
     assert prompts[0] == prompts[1]
