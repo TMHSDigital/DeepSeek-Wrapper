@@ -214,3 +214,19 @@ def test_email_daily_limit_resets_on_a_new_day(email, monkeypatch):
         email.sent_date = datetime.date.today() - datetime.timedelta(days=1)
         assert email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello").success
     assert email.sent_count == 1
+
+
+def test_email_bcc_recipients_are_in_the_envelope_not_the_headers(email, monkeypatch):
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    server = MagicMock()
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        smtp.return_value.__enter__.return_value = server
+        result = email.run(action="send_email", to="a@example.com", cc="c@example.com",
+                           bcc="b@example.com", subject="Hi", body="Hello")
+
+    assert result.content["status"] == "success"
+    msg = server.send_message.call_args.args[0]
+    envelope = server.send_message.call_args.kwargs["to_addrs"]
+    assert set(envelope) == {"a@example.com", "c@example.com", "b@example.com"}
+    assert msg["Bcc"] is None
+    assert msg["To"] == "a@example.com" and msg["Cc"] == "c@example.com"

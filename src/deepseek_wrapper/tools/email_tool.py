@@ -264,7 +264,8 @@ class EmailTool(Tool[Dict[str, Any]]):
             with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout) as server:
                 server.starttls()
                 server.login(self.username, self.password)
-                server.send_message(msg)
+                # Pass the envelope explicitly: Bcc recipients have no header.
+                server.send_message(msg, from_addr=self.default_sender, to_addrs=recipients)
                 self.sent_count += 1
                 
                 self.logger.info(f"Email sent successfully to {len(recipients)} recipients")
