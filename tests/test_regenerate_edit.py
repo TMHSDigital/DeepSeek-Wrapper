@@ -58,3 +58,27 @@ def test_chat_page_offers_regenerate_and_edit(web_client):
 
     assert "regenerateLast" in page and "editLast" in page
     assert "'&regenerate=true'" in page and "'&edit=true'" in page
+
+
+def _upload(web_client, text=b"FILE BODY"):
+    resp = web_client.post("/upload", files={"file": ("doc.txt", text, "text/plain")})
+    assert resp.status_code == 200
+
+
+def test_regenerate_after_an_upload_redoes_the_typed_message(chat, web_client):
+    stream, sent = chat
+    stream(user_message="Hi")
+    _upload(web_client)
+    stream(regenerate="true")
+
+    file_text = ("user", "[File: doc.txt]\n\nFILE BODY")
+    assert sent[-1] == [file_text, ("user", "Hi")]
+
+
+def test_edit_after_an_upload_keeps_the_file_text(chat, web_client):
+    stream, sent = chat
+    stream(user_message="Hi")
+    _upload(web_client)
+    stream(user_message="Summarize the file", edit="true")
+
+    assert sent[-1] == [("user", "[File: doc.txt]\n\nFILE BODY"), ("user", "Summarize the file")]

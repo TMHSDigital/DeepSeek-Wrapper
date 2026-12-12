@@ -532,6 +532,11 @@ def render_history(history):
         rendered.append(msg)
     return rendered
 
+def is_upload_message(msg):
+    """True for the messages /upload adds: the file itself and its extracted text."""
+    return "file" in msg or bool(msg.get("upload_text"))
+
+
 def build_api_messages(history, system_prompt=None):
     """Messages for the API: a system prompt, then the chat history without upload markers."""
     if system_prompt:
@@ -697,6 +702,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
             history.append({
                 "role": "user",
                 "content": content,
+                "upload_text": True,  # the file's text, not something the user typed
                 "timestamp": now_str()
             })
         save_history(request, history)
@@ -734,14 +740,16 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         history = load_history(request)
         if regenerate or edit:
             last_user = next((i for i in range(len(history) - 1, -1, -1)
-                              if history[i].get("role") == "user" and "file" not in history[i]), None)
+                              if history[i].get("role") == "user" and not is_upload_message(history[i])), None)
             if last_user is None:
                 return JSONResponse({"error": "There is no message to regenerate or edit"}, status_code=400)
             if regenerate:
                 user_message = history[last_user]["content"]
             elif not user_message:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
-            history = history[:last_user]
+            # Drop the exchange being redone, but keep files uploaded after it:
+            # the page still shows them and the model should still see them.
+            history = history[:last_user] + [m for m in history[last_user + 1:] if is_upload_message(m)]
         elif not user_message:
             if history and history[-1]["role"] == "user":
                 user_message = history[-1]["content"]
