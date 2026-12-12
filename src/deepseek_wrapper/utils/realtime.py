@@ -44,16 +44,33 @@ def get_realtime_info():
     return json.dumps(realtime_info, indent=2)
 
 
-def get_date_context(now=None):
-    """Return today's date and the server's time zone for a system prompt.
+def get_date_context(now=None, user_tz=None):
+    """Return today's date and a time zone for a system prompt.
 
-    It changes once a day, unlike get_realtime_info(), so a system prompt that
+    With ``user_tz`` (an IANA name such as "Europe/Berlin", from the reader's
+    browser) the date is the reader's; otherwise it is the server's. It
+    changes once a day, unlike get_realtime_info(), so a system prompt that
     includes it keeps the same prefix across requests and DeepSeek's context
     caching can apply. The exact time is available from the date_time tool.
     """
-    now = (now or datetime.datetime.now().astimezone())
+    zone = None
+    if user_tz:
+        try:
+            zone = pytz.timezone(user_tz)
+        except pytz.UnknownTimeZoneError:
+            zone = None
+    if zone is not None:
+        now = now.astimezone(zone) if now else datetime.datetime.now(zone)
+    else:
+        now = (now or datetime.datetime.now().astimezone())
     offset = now.strftime("%z")
     offset = f"{offset[:3]}:{offset[3:]}" if offset else "+00:00"
+    if zone is not None:
+        return (
+            f"Today is {now.strftime('%A, %B %d, %Y')} "
+            f"(the user's time zone: {user_tz}, UTC{offset}). "
+            f"For the exact current time, use the date_time tool with timezone '{user_tz}'."
+        )
     return (
         f"Today is {now.strftime('%A, %B %d, %Y')} "
         f"(server time zone: {now.tzname() or 'unknown'}, UTC{offset}). "

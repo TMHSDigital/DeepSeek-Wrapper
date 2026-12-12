@@ -372,7 +372,10 @@
         const modeParam = regenerate ? '&regenerate=true' : (editing ? '&edit=true' : '');
 
         // Create and handle the EventSource for streaming
-        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}${modeParam}&_=${Date.now()}`, {
+        // The reader's time zone, so the model's "today" is the reader's date.
+        let tzParam = '';
+        try { tzParam = '&tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch (_) {}
+        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}${modeParam}${tzParam}&_=${Date.now()}`, {
             withCredentials: true
         });
         

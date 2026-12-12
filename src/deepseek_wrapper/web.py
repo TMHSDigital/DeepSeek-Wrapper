@@ -618,19 +618,26 @@ def estimate_tokens(text):
     return (len(text) - non_ascii) // 4 + non_ascii + 4
 
 
-def build_api_messages(history, system_prompt=None, budget=None):
+def valid_time_zone(name):
+    """An IANA time zone name from the browser, or None if it is not one."""
+    import pytz
+    return name if name and name in pytz.all_timezones_set else None
+
+
+def build_api_messages(history, system_prompt=None, budget=None, user_tz=None):
     """Messages for the API: a system prompt, then the chat history without upload markers.
 
     Only the newest messages that fit in the token budget (MAX_CONTEXT_TOKENS)
     are sent, so a long conversation does not outgrow the model's context.
     """
+    date_context = get_date_context(user_tz=user_tz) if user_tz else get_date_context()
     if system_prompt:
-        system = f"{system_prompt}\n\n{get_date_context()}"
+        system = f"{system_prompt}\n\n{date_context}"
     else:
         system = (
             "You are a helpful AI assistant with real-time awareness. "
             "You can access current date and time information when needed.\n\n"
-            f"{get_date_context()}"
+            f"{date_context}"
         )
     messages = []
     for msg in history:
@@ -885,7 +892,7 @@ async def stream_reply_events(messages):
 
 @app.get("/chat/stream")
 async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
-                      regenerate: bool = Query(False), edit: bool = Query(False)):
+                      regenerate: bool = Query(False), edit: bool = Query(False), tz: str = Query(None)):
     """Stream chat responses using Server-Sent Events.
 
     ``regenerate=true`` drops the last exchange and answers its user message
@@ -914,7 +921,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
-        formatted_history = build_api_messages(history, system_prompt)
+        formatted_history = build_api_messages(history, system_prompt, user_tz=valid_time_zone(tz))
         logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
         user_msg = new_user_message(user_message)
