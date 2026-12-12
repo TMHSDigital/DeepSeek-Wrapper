@@ -157,8 +157,9 @@ class WeatherTool(Tool[Dict[str, Any]]):
         self.logger.info(f"Getting weather (forecast days: {forecast_days})")
         
         try:
-            # Validate API key on first use or if validation has expired
-            if not self.last_api_validation or not self._test_api_key():
+            # Validate the key on first use or once the last check has expired
+            # (_test_api_key returns the cached result while it is fresh).
+            if not self.api_key or not self._test_api_key():
                 self.logger.warning("No valid OpenWeatherMap API key, using fallback response")
                 return self._generate_fallback_response(location, forecast_days, units)
             

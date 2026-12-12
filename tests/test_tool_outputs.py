@@ -28,7 +28,6 @@ def test_date_time_uses_the_requested_timezone():
 
 def _weather_tool():
     tool = WeatherTool(api_key="test-key-0123456789", use_cache=False, retry_attempts=0)
-    tool.last_api_validation = 10**12
     tool._test_api_key = lambda: True
     return tool
 

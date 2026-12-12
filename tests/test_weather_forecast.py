@@ -13,7 +13,6 @@ GET = "deepseek_wrapper.tools.weather.requests.get"
 def _tool(**kwargs):
     with patch.object(WeatherTool, "_validate_api_key", lambda self: None):
         tool = WeatherTool(api_key="test-key", use_cache=False, retry_delay=0, **kwargs)
-    tool.last_api_validation = 10**12
     tool._test_api_key = lambda: True
     return tool
 
