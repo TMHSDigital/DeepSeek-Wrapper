@@ -213,3 +213,33 @@ def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web
 
     assert "Partial answer" in text and "upstream down" in text
     assert bars == 0
+
+
+def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, monkeypatch):
+    text = "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n\n```python\nx = 1\n```\n"
+
+    async def reply(messages, **kwargs):
+        yield {"type": "content", "text": text}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply)
+    shown = "() => { const c = [...document.querySelectorAll('#chat-history .msg-row .content')].pop();" \
+            " return {html: c.innerHTML.replace(/\\s+/g, ' '), copy: c.querySelectorAll('.code-copy-btn').length}; }"
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "table please")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history table", timeout=15000)
+        pg.wait_for_function("() => !window.__activeStream", timeout=15000)
+        pg.wait_for_timeout(300)
+        live = pg.evaluate(shown)
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        pg.wait_for_timeout(300)
+        reloaded = pg.evaluate(shown)
+        browser.close()
+
+    assert live == reloaded
+    assert live["copy"] == 1

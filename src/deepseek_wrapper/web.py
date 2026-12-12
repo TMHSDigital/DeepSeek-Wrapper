@@ -935,7 +935,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 store_reply(complete_msg)
                 saved = True
                 if not stopped:
-                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
+                    # Send the server's rendering so the reply looks the same after a reload.
+                    content_html = await asyncio.to_thread(render_markdown, complete_msg["content"])
+                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg, 'content_html': content_html})}\n\n"
             except Exception as e:
                 error_msg = str(e)
                 logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)

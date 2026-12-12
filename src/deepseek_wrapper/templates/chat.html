@@ -184,6 +184,9 @@
     }
     window.onload = function() {
         localizeRenderedMessages(document.getElementById('chat-history'));
+        // Replies rendered by the server get the same code-block controls.
+        document.querySelectorAll('#chat-history .content').forEach(decorateCodeBlocks);
+        highlightCodeBlocks();
         scrollChat();
         focusInput();
         autoResizeTextarea(document.getElementById('user_message'));
@@ -535,7 +538,14 @@
                             // Use the accumulated content for final rendering (more reliable)
                             const finalContent = data.message.content || assistantMsgElement.dataset.fullContent || '';
                             try {
-                                assistantMsgElement.innerHTML = renderMarkdown(finalContent);
+                                if (typeof data.content_html === 'string') {
+                                    // The server's rendering: the same HTML the reply has after a reload.
+                                    assistantMsgElement.innerHTML = data.content_html;
+                                    decorateCodeBlocks(assistantMsgElement);
+                                    highlightCodeBlocks();
+                                } else {
+                                    assistantMsgElement.innerHTML = renderMarkdown(finalContent);
+                                }
                             } catch (error) {
                                 console.warn('Final markdown rendering error:', error);
                                 assistantMsgElement.innerHTML = escapeHtml(finalContent).replace(/\n/g, '<br>');
@@ -666,6 +676,64 @@
         });
     }
 
+    // Wrap each code block with a copy button and language label. Used for
+    // replies rendered here and for those rendered by the server.
+    function decorateCodeBlocks(container) {
+    // Add copy buttons to code blocks
+    container.querySelectorAll('pre').forEach(preBlock => {
+        if (preBlock.parentNode && preBlock.parentNode.classList &&
+            preBlock.parentNode.classList.contains('code-block-wrapper')) return;  // already done
+        // Create wrapper for the code block
+        const wrapper = document.createElement('div');
+        wrapper.className = 'code-block-wrapper';
+
+        // Create copy button
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'code-copy-btn';
+        copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+        copyBtn.setAttribute('aria-label', 'Copy code');
+
+        // Create tooltip
+        const tooltip = document.createElement('span');
+        tooltip.className = 'code-copy-tooltip';
+        tooltip.textContent = 'Copy';
+        copyBtn.appendChild(tooltip);
+
+        // Clicks are handled by one delegated listener (see
+        // copyCodeOnClick): this button is serialized to HTML, which
+        // would drop a listener attached here.
+        copyBtn.type = 'button';
+
+        // Create language label if language is specified
+        const codeBlock = preBlock.querySelector('code');
+        if (codeBlock && codeBlock.className.includes('language-')) {
+            const langClass = Array.from(codeBlock.classList).find(cl => cl.startsWith('language-'));
+            if (langClass) {
+                const lang = langClass.replace('language-', '');
+                if (lang && lang !== 'plaintext') {
+                    const langLabel = document.createElement('span');
+                    langLabel.className = 'code-lang-label';
+                    langLabel.textContent = lang;
+                    wrapper.appendChild(langLabel);
+                }
+            }
+        }
+
+        // Add elements to DOM
+        wrapper.appendChild(copyBtn);
+        preBlock.parentNode.insertBefore(wrapper, preBlock);
+        wrapper.appendChild(preBlock);
+    });
+    }
+
+    async function highlightCodeBlocks() {
+        if (!window.hljs) await ensureHljs();
+        if (!window.hljs) return;
+        document.querySelectorAll('pre code:not(.hljs)').forEach((block) => {
+            try { window.hljs.highlightElement(block); } catch (_) {}
+        });
+    }
+
     function renderMarkdown(text, options = {}) {
         const highlight = options.highlight !== false;
         if (!text || typeof text !== 'string') {
@@ -754,62 +822,11 @@
             const container = document.createElement('div');
             container.innerHTML = sanitizeHtml(html);
 
-            // Add copy buttons to code blocks
-            container.querySelectorAll('pre').forEach(preBlock => {
-                // Create wrapper for the code block
-                const wrapper = document.createElement('div');
-                wrapper.className = 'code-block-wrapper';
-
-                // Create copy button
-                const copyBtn = document.createElement('button');
-                copyBtn.className = 'code-copy-btn';
-                copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
-                copyBtn.setAttribute('aria-label', 'Copy code');
-
-                // Create tooltip
-                const tooltip = document.createElement('span');
-                tooltip.className = 'code-copy-tooltip';
-                tooltip.textContent = 'Copy';
-                copyBtn.appendChild(tooltip);
-
-                // Clicks are handled by one delegated listener (see
-                // copyCodeOnClick): this button is serialized to HTML, which
-                // would drop a listener attached here.
-                copyBtn.type = 'button';
-
-                // Create language label if language is specified
-                const codeBlock = preBlock.querySelector('code');
-                if (codeBlock && codeBlock.className.includes('language-')) {
-                    const langClass = Array.from(codeBlock.classList).find(cl => cl.startsWith('language-'));
-                    if (langClass) {
-                        const lang = langClass.replace('language-', '');
-                        if (lang && lang !== 'plaintext') {
-                            const langLabel = document.createElement('span');
-                            langLabel.className = 'code-lang-label';
-                            langLabel.textContent = lang;
-                            wrapper.appendChild(langLabel);
-                        }
-                    }
-                }
-
-                // Add elements to DOM
-                wrapper.appendChild(copyBtn);
-                preBlock.parentNode.insertBefore(wrapper, preBlock);
-                wrapper.appendChild(preBlock);
-            });
+            decorateCodeBlocks(container);
 
             // Highlight code blocks after rendering (lazy-load hljs if needed).
             // Skipped while a reply streams; only blocks not yet highlighted are touched.
-            if (highlight) setTimeout(async () => {
-                if (!window.hljs) {
-                    await ensureHljs();
-                }
-                if (window.hljs) {
-                    document.querySelectorAll('pre code:not(.hljs)').forEach((block) => {
-                        try { window.hljs.highlightElement(block); } catch (_) {}
-                    });
-                }
-            }, 0);
+            if (highlight) setTimeout(highlightCodeBlocks, 0);
 
             return container.innerHTML;
         } catch (error) {
