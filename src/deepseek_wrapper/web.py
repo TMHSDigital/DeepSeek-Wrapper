@@ -48,9 +48,16 @@ logger = logging.getLogger(__name__)
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
+# Example values from older copies of .env.example; never used as a secret.
+PLACEHOLDER_SECRETS = {"change_this_to_a_random_strong_secret"}
+
+
 def session_secret():
     """Return SESSION_SECRET_KEY, or a random per-process secret if it is unset."""
     secret = os.getenv("SESSION_SECRET_KEY")
+    if secret in PLACEHOLDER_SECRETS:
+        logger.warning("SESSION_SECRET_KEY is still the example value; ignoring it.")
+        secret = None
     if secret:
         return secret
     logger.warning(

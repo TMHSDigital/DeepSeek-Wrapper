@@ -254,3 +254,12 @@ def test_email_templates_default_to_the_working_directory(web_app, monkeypatch, 
     monkeypatch.chdir(tmp_path)
 
     assert web_app.build_tool("email").template_dir == str(tmp_path / "email_templates")
+
+
+def test_the_example_session_secret_is_not_used(web_app, monkeypatch):
+    monkeypatch.setenv("SESSION_SECRET_KEY", "change_this_to_a_random_strong_secret")
+
+    secret = web_app.session_secret()
+
+    assert secret != "change_this_to_a_random_strong_secret"
+    assert len(secret) >= 32
