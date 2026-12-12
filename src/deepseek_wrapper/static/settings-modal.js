@@ -27,39 +27,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Add event listeners for tool toggles
-    document.querySelectorAll('.tool-toggle').forEach(toggle => {
-        toggle.addEventListener('change', function() {
-            const toolItem = this.closest('.tool-item');
-            const toolBody = toolItem.querySelector('.tool-body');
-            
-            if (toolBody) {
-                toolBody.style.display = this.checked ? 'block' : 'none';
-            }
-        });
-
-        // Initialize tool bodies based on toggle state
-        const toolItem = toggle.closest('.tool-item');
-        const toolBody = toolItem.querySelector('.tool-body');
-        if (toolBody) {
-            toolBody.style.display = toggle.checked ? 'block' : 'none';
-        }
-    });
-
-    // Add click handlers for tool headers
-    document.querySelectorAll('.tool-header').forEach(header => {
-        header.addEventListener('click', function(e) {
-            // Only toggle if clicking on the header itself (not the switch)
-            if (!e.target.closest('.switch') && e.target.type !== 'checkbox') {
-                const toggle = this.querySelector('input[type="checkbox"]');
-                if (toggle) {
-                    toggle.checked = !toggle.checked;
-                    toggle.dispatchEvent(new Event('change'));
-                }
-            }
-        });
-    });
-
     // Handle wheel events for better scrolling
     document.querySelectorAll('.modal-tab-content').forEach(content => {
         content.addEventListener('wheel', function(e) {
@@ -300,13 +267,16 @@ function loadSettings() {
             // Update web search
             if (data.SEARCH_API_KEY) {
                 document.getElementById('websearch-api-key').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-websearch-toggle').checked = true;
             }
             
+            // Update Wolfram Alpha
+            if (data.WOLFRAM_ALPHA_APP_ID) {
+                document.getElementById('wolfram-app-id').placeholder = '••••••••••••••••••••••••••';
+            }
+
             // Update weather
             if (data.OPENWEATHERMAP_API_KEY) {
                 document.getElementById('weather-api-key').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-weather-toggle').checked = true;
             }
             
             // Update email
@@ -314,7 +284,6 @@ function loadSettings() {
                 document.getElementById('email-username').value = data.EMAIL_USERNAME;
                 document.getElementById('email-smtp-server').value = data.EMAIL_SMTP_SERVER;
                 document.getElementById('email-password').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-email-toggle').checked = data.EMAIL_PASSWORD;
             }
         })
         .catch(error => console.error('Error loading API key status:', error));
@@ -349,6 +318,16 @@ async function saveApiKeys() {
         apiKeys.SEARCH_API_KEY = websearchKey;
     }
     
+    const engineId = document.getElementById('websearch-engine-id').value.trim();
+    if (engineId) {
+        apiKeys.SEARCH_ENGINE_ID = engineId;
+    }
+
+    const wolframAppId = document.getElementById('wolfram-app-id').value.trim();
+    if (wolframAppId) {
+        apiKeys.WOLFRAM_ALPHA_APP_ID = wolframAppId;
+    }
+
     // Weather API key
     const weatherKey = document.getElementById('weather-api-key').value;
     if (weatherKey) {
@@ -362,6 +341,10 @@ async function saveApiKeys() {
     
     if (emailSmtp) {
         apiKeys.EMAIL_SMTP_SERVER = emailSmtp;
+    }
+    const emailPort = document.getElementById('email-smtp-port').value.trim();
+    if (emailPort) {
+        apiKeys.EMAIL_SMTP_PORT = emailPort;
     }
     if (emailUsername) {
         apiKeys.EMAIL_USERNAME = emailUsername;

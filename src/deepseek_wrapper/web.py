@@ -196,7 +196,7 @@ BUILTIN_TOOLS = {"date_time", "calculator"}
 
 # Tools that need settings: the settings each one reads, and when it is usable.
 TOOL_SETTINGS = {
-    "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY",)),
+    "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY", "SEARCH_ENGINE_ID")),
     "weather": ({"OPENWEATHERMAP_API_KEY"}, ("OPENWEATHERMAP_API_KEY",)),
     "wolfram_alpha": ({"WOLFRAM_ALPHA_APP_ID"}, ("WOLFRAM_ALPHA_APP_ID",)),
     "email": ({"EMAIL_SMTP_SERVER", "EMAIL_SMTP_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD"},

@@ -301,3 +301,26 @@ def test_an_existing_env_file_keeps_its_mode(web_app, tmp_path, monkeypatch):
     web_app.update_env_file({"OPENWEATHERMAP_API_KEY": "new"})
 
     assert env.stat().st_mode & 0o777 == 0o640
+
+
+def test_web_search_needs_both_the_key_and_the_engine_id(web_app, monkeypatch):
+    monkeypatch.delenv("SEARCH_ENGINE_ID", raising=False)
+    _set_env(monkeypatch, SEARCH_API_KEY="key")
+    if web_app.client._tool_registry.get_tool("web_search"):
+        web_app.client.unregister_tool("web_search")
+
+    assert "web_search" not in web_app.register_configured_tools(web_app.client)
+
+    _set_env(monkeypatch, SEARCH_ENGINE_ID="cx")
+    assert "web_search" in web_app.register_configured_tools(web_app.client)
+
+
+def test_settings_modal_can_save_every_tool_setting(web_client):
+    page = web_client.get("/").text
+    for field in ("websearch-engine-id", "wolfram-app-id", "email-smtp-port"):
+        assert f'id="{field}"' in page
+    script = web_client.get("/static/settings-modal.js").text
+    for key in ("SEARCH_ENGINE_ID", "WOLFRAM_ALPHA_APP_ID", "EMAIL_SMTP_PORT"):
+        assert f"apiKeys.{key} =" in script
+    # The old per-tool switches only hid the input panel; they are gone.
+    assert "tool-toggle" not in page and "tool-toggle" not in script

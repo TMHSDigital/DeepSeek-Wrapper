@@ -164,16 +164,17 @@
                             <div class="tool-name">Web Search</div>
                             <div class="tool-description">Search the web for real-time information</div>
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="tool-websearch-toggle" class="tool-toggle" checked>
-                            <span class="slider"></span>
-                        </label>
                     </div>
                     <div class="tool-body">
                         <div class="form-group">
                             <label for="websearch-api-key">API Key</label>
                             <input type="password" id="websearch-api-key" placeholder="Enter your web search API key" />
                             <small>This will be saved in your .env file</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="websearch-engine-id">Search Engine ID</label>
+                            <input type="text" id="websearch-engine-id" placeholder="Google Programmable Search engine ID (cx)" />
+                            <small>Web search needs both the API key and the engine ID</small>
                         </div>
                     </div>
                 </div>
@@ -188,15 +189,31 @@
                             <div class="tool-name">Weather</div>
                             <div class="tool-description">Get weather information</div>
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="tool-weather-toggle" class="tool-toggle" checked>
-                            <span class="slider"></span>
-                        </label>
                     </div>
                     <div class="tool-body">
                         <div class="form-group">
                             <label for="weather-api-key">API Key</label>
                             <input type="password" id="weather-api-key" placeholder="Enter your weather API key" />
+                            <small>This will be saved in your .env file</small>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Wolfram Alpha Tool -->
+                <div class="tool-item" id="tool-wolfram">
+                    <div class="tool-header">
+                        <div class="tool-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon></svg>
+                        </div>
+                        <div class="tool-info">
+                            <div class="tool-name">Wolfram Alpha</div>
+                            <div class="tool-description">Computations, math and factual data</div>
+                        </div>
+                    </div>
+                    <div class="tool-body">
+                        <div class="form-group">
+                            <label for="wolfram-app-id">App ID</label>
+                            <input type="password" id="wolfram-app-id" placeholder="Enter your Wolfram Alpha App ID" />
                             <small>This will be saved in your .env file</small>
                         </div>
                     </div>
@@ -212,15 +229,15 @@
                             <div class="tool-name">Email</div>
                             <div class="tool-description">Compose and send emails</div>
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="tool-email-toggle" class="tool-toggle" checked>
-                            <span class="slider"></span>
-                        </label>
                     </div>
                     <div class="tool-body">
                         <div class="form-group">
                             <label for="email-smtp-server">SMTP Server</label>
                             <input type="text" id="email-smtp-server" placeholder="smtp.example.com" />
+                        </div>
+                        <div class="form-group">
+                            <label for="email-smtp-port">SMTP Port</label>
+                            <input type="text" id="email-smtp-port" inputmode="numeric" placeholder="587" />
                         </div>
                         <div class="form-group">
                             <label for="email-username">SMTP Username</label>
@@ -244,10 +261,6 @@
                             <div class="tool-name">Calculator</div>
                             <div class="tool-description">Perform calculations</div>
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="tool-calculator-toggle" class="tool-toggle" checked>
-                            <span class="slider"></span>
-                        </label>
                     </div>
                 </div>
                 
@@ -261,10 +274,6 @@
                             <div class="tool-name">Date & Time</div>
                             <div class="tool-description">Get current date and time information</div>
                         </div>
-                        <label class="switch">
-                            <input type="checkbox" id="tool-date-toggle" class="tool-toggle" checked>
-                            <span class="slider"></span>
-                        </label>
                     </div>
                 </div>
             </div>
