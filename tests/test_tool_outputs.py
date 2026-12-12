@@ -87,3 +87,18 @@ def test_answer_extraction_time_stays_linear(text):
 def test_answer_extraction_picks_the_last_result_on_a_line():
     text = "First we drive. The speed is 60 km. So the time is 2 hours."
     assert extract_final_answer(text) == "So the time is 2 hours."
+
+
+@pytest.mark.parametrize("text", [
+    "Here are the results:\n\n- a\n- b",
+    "I share your enthusiasm for Python.\n\nHere is a full example you can run.",
+    "You answered well.\n\nNext question.",
+    "Henceforth we use tabs.\n\nDone.",
+])
+def test_marker_words_inside_other_words_are_not_labels(text):
+    assert extract_final_answer(text) == text
+
+
+def test_the_last_answer_label_wins():
+    text = "Answer: maybe 3\n\nRechecking.\n\nFinal answer: 4"
+    assert extract_final_answer(text) == "4"

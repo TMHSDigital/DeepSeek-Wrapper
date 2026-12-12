@@ -26,13 +26,19 @@ def _last_calculation_on_its_line(response: str):
             return match
         pos = match.start() + 1
 
+_ANSWER_LABEL = re.compile(
+    r'^[ \t]*(?:final answer|answer|conclusion|result)[ \t]*:[ \t]*((?s:.*?))(?=\n[ \t]*\n|\Z)',
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def extract_final_answer(response: str) -> str:
     """
     Extract the final answer from a Chain of Thought reasoning response.
     
     This function attempts to identify and extract just the conclusion or final answer
     from a detailed reasoning process, looking for patterns like "Answer:", 
-    the last step in a numbered sequence, or the last paragraph.
+    or the last step in a numbered sequence.
     
     Args:
         response: The full response from the model including reasoning steps
@@ -44,10 +50,12 @@ def extract_final_answer(response: str) -> str:
     if not response or response.strip() == "":
         return response
     
-    # Look for explicit "Answer:" or "Conclusion:" markers
-    answer_match = re.search(r'(?:Answer|Conclusion|Therefore|Thus|Hence|Result):?\s*(.*?)(?:\n\n|$)', response, re.IGNORECASE | re.DOTALL)
-    if answer_match:
-        return answer_match.group(1).strip()
+    # Look for an explicit label such as "Answer:" at the start of a line, and
+    # use the last one. Words that merely contain a label ("results",
+    # "enthusiasm") do not count.
+    answer_matches = _ANSWER_LABEL.findall(response)
+    if answer_matches and answer_matches[-1].strip():
+        return answer_matches[-1].strip()
     
     # Look for the last step in a step-by-step solution
     step_matches = re.findall(r'Step\s+\d+:?\s*(.*?)(?=Step\s+\d+:|$)', response, re.IGNORECASE | re.DOTALL)
@@ -63,12 +71,7 @@ def extract_final_answer(response: str) -> str:
             if calculation_match.group(1) in sentence:
                 return sentence.strip()
     
-    # Fall back to the last non-empty paragraph if no other patterns match
-    paragraphs = [p.strip() for p in response.split('\n\n') if p.strip()]
-    if paragraphs:
-        return paragraphs[-1]
-    
-    # If all else fails, return the original response
+    # No clear answer: keep the whole response rather than guess a fragment
     return response
 
 def process_model_response(response: str, model_name: str, extract_answer_only: bool = False) -> str:
