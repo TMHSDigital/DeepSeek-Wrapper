@@ -85,7 +85,8 @@ def test_pdf_text_is_extracted(web_app, web_client):
     resp = web_client.post("/upload", files={"file": ("blank.pdf", buf.getvalue(), "application/pdf")})
 
     assert resp.status_code == 200
-    assert resp.json()["warning"] is None  # parsed without error; a blank page has no text
+    # Parsed without error, but a page with no text layer gives nothing to the model (#93).
+    assert "No text could be read" in resp.json()["warning"]
 
 
 def test_uploaded_file_text_reaches_the_model(web_app, web_client, monkeypatch):
@@ -221,3 +222,20 @@ def _assert_uploaded_text(web_app, expected):
     history = web_app.conversations.get(next(reversed(web_app.conversations._items)))
     texts = [m["content"] for m in history if m.get("upload_text")]
     assert texts and texts[-1].endswith(expected), texts
+
+
+def test_a_document_with_no_readable_text_gets_a_warning(web_client):
+    resp = web_client.post("/upload", files={"file": ("empty.txt", b"", "text/plain")})
+    assert resp.status_code == 200
+    assert resp.json()["extracted"] is False
+    assert "No text could be read" in resp.json()["warning"]
+
+
+def test_images_get_no_text_warning(web_client):
+    resp = web_client.post("/upload", files={"file": ("pic.png", b"\x89PNG\r\n\x1a\n", "image/png")})
+    assert resp.json()["warning"] is None
+
+
+def test_page_shows_the_servers_upload_error(web_client):
+    page = web_client.get("/").text
+    assert "JSON.parse(xhr.responseText).error" in page

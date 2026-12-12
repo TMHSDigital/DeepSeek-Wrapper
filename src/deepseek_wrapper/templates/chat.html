@@ -1129,7 +1129,10 @@
                 // Add file message to chat history via SSE or similar mechanism if desired
                 // For now, just confirm upload
             } else {
-                uploadStatus.textContent = '✗ Upload failed';
+                // Show the server's reason ("File too large", "File type not allowed").
+                let reason = '';
+                try { reason = JSON.parse(xhr.responseText).error || ''; } catch (_) {}
+                uploadStatus.textContent = '✗ Upload failed' + (reason ? ': ' + reason : '');
             }
             // Reset file input for next upload
             fileInput.value = ''; 

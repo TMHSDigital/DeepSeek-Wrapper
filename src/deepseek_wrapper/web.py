@@ -673,6 +673,9 @@ def extraction_warning(filename):
         return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
     if ext == ".doc":
         return "Text cannot be read from .doc files; save the file as .docx or PDF."
+    if ext in (".pdf", ".docx", ".txt"):
+        return ("No text could be read from this file (for example a scanned or protected PDF), "
+                "so the model cannot see its contents.")
     return None
 
 
@@ -716,7 +719,7 @@ def extract_text_from_file(file_path, content_type):
         else:
             return None, None
     except Exception as e:
-        logger.error(f"Failed to extract text from {file_path}: {e}")
+        logger.error("Failed to extract text from %s: %s", os.path.basename(file_path), e, exc_info=True)
         return None, None
 
 @app.post("/upload")
