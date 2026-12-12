@@ -80,3 +80,27 @@ def test_config_file_location(tmp_path, monkeypatch):
 
     monkeypatch.setenv("DEEPSEEK_CONFIG_FILE", str(tmp_path / "elsewhere.json"))
     assert config_manager.config_file_path() == str(tmp_path / "elsewhere.json")
+
+
+def test_unparseable_config_file_is_not_overwritten(config_file):
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    broken = '{"default_model": "my-model", "timeout": 120,}'
+    config_file.write_text(broken)
+
+    assert config_manager.update_config("extract_answer_only", True) is False
+    assert config_file.read_text() == broken
+
+
+def test_config_writes_leave_no_temp_files(config_file):
+    write(config_file, {"custom": 1})
+    assert config_manager.update_config("default_model", "m") is True
+    assert json.loads(config_file.read_text()) == {"custom": 1, "default_model": "m"}
+    assert [p.name for p in config_file.parent.iterdir()] == ["config.json"]
+
+
+@pytest.mark.parametrize("bad", ["thirty", None, 0, -5, True])
+def test_invalid_timeout_falls_back_to_default(config_file, bad):
+    write(config_file, {"timeout": bad, "max_retries": "x"})
+    config = DeepSeekConfig()
+    assert config.timeout == 30.0
+    assert config.max_retries == 3
