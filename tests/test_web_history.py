@@ -164,3 +164,21 @@ def test_new_chat_during_a_non_streaming_reply_stays_empty(web_app, web_client, 
     web_client.post("/chat", data={"user_message": "old question"})
 
     assert "old question" not in web_client.get("/").text
+
+
+def test_message_times_are_stored_as_utc_iso_timestamps(web_app):
+    from datetime import datetime, timezone
+
+    stamp = web_app.new_user_message("hi")["timestamp"]
+    parsed = datetime.fromisoformat(stamp)
+
+    assert parsed.utcoffset() == timezone.utc.utcoffset(None)
+    assert abs((datetime.now(timezone.utc) - parsed).total_seconds()) < 5
+
+
+def test_rendered_messages_carry_their_timestamp(web_app, web_client, stream_replies):
+    _stream(web_client, "hi")
+
+    page = web_client.get("/").text
+
+    assert page.count('data-time="20') == 2  # the user message and the reply

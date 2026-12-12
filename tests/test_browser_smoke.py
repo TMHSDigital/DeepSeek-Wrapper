@@ -129,3 +129,34 @@ def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monk
 
     assert streamed_images == 0 and reloaded_images == 0
     assert requested == []
+
+
+def test_message_times_are_local_and_survive_a_reload(page):
+    page.fill("#user_message", "hello")
+    page.click("#send-btn")
+    page.wait_for_function(
+        "text => document.getElementById('chat-history').innerText.includes(text)", arg=REPLY, timeout=15000)
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#chat-history .timestamp')].every(t => t.getAttribute('data-time'))",
+        timeout=15000)
+
+    def shown():
+        return page.evaluate("""() => {
+            const expected = d => d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+            return {
+                times: [...document.querySelectorAll('#chat-history .timestamp')].map(t =>
+                    [t.textContent.trim(), expected(new Date(t.getAttribute('data-time')))]),
+                separators: [...document.querySelectorAll('#chat-history .date-separator')].map(s => s.textContent.trim()),
+            };
+        }""")
+
+    live = shown()
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    reloaded = shown()
+
+    for view in (live, reloaded):
+        assert len(view["times"]) == 2
+        assert all(text == expected for text, expected in view["times"])
+        assert view["separators"] == ["Today"]
+    assert page.errors == []

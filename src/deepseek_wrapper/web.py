@@ -7,7 +7,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 import html
 import json
 import asyncio
@@ -496,7 +496,8 @@ async def save_api_keys_compat(request: Request):
     return await save_api_keys(request)
 
 def now_str():
-    return datetime.now().strftime("%H:%M:%S")
+    """The current time as an ISO 8601 UTC timestamp; the page shows it in the reader's time zone."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def is_image(filename):
     return filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'))

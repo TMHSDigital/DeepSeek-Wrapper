@@ -109,8 +109,47 @@
         return d.toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric', year: d.getFullYear()!==today.getFullYear()? 'numeric': undefined });
     }
 
+    // Message times are stored as ISO 8601 UTC; show them in the reader's
+    // time zone and locale. Older values (plain "HH:MM:SS") are shown as is.
+    function parseTimestamp(value){
+        if (!value || value.indexOf('T') === -1) return null;
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    function formatTimestamp(value){
+        const d = parseTimestamp(value);
+        return d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : (value || '');
+    }
+    function setTimestamp(el, value){
+        if (!el) return;
+        el.setAttribute('data-time', value || '');
+        const d = parseTimestamp(value);
+        el.title = d ? d.toLocaleString() : '';
+        el.textContent = formatTimestamp(value);
+    }
+    // Server-rendered messages: localize their times and add the date separators
+    // that live messages get as they arrive.
+    function localizeRenderedMessages(container){
+        let lastLabel = null;
+        container.querySelectorAll('.msg-row[data-time]').forEach(function(row){
+            setTimestamp(row.querySelector('.timestamp'), row.getAttribute('data-time'));
+            const d = parseTimestamp(row.getAttribute('data-time'));
+            if (!d) return;
+            const label = formatDateSeparator(d.getTime());
+            if (label !== lastLabel){
+                const sep = document.createElement('div');
+                sep.className = 'date-separator';
+                sep.setAttribute('data-label', label);
+                sep.innerHTML = `<span>${label}</span>`;
+                row.parentNode.insertBefore(sep, row);
+                lastLabel = label;
+            }
+        });
+    }
+
     function maybeInsertDateSeparator(container, ts){
-        const lastSep = container.querySelector('.date-separator:last-of-type');
+        const separators = container.querySelectorAll('.date-separator');
+        const lastSep = separators.length ? separators[separators.length - 1] : null;
         const label = formatDateSeparator(ts);
         const needs = !lastSep || lastSep.getAttribute('data-label') !== label;
         if (needs){
@@ -126,6 +165,7 @@
         if (input) input.focus();
     }
     window.onload = function() {
+        localizeRenderedMessages(document.getElementById('chat-history'));
         scrollChat();
         focusInput();
         autoResizeTextarea(document.getElementById('user_message'));
@@ -356,7 +396,7 @@
                             <div class="msg-row user" data-timestamp="${Date.now()}">
                                 <div class="bubble user-msg">
                                     <span class="content">${escapeHtml(data.message.content).replace(/\n/g, '<br>')}</span>
-                                    <span class="timestamp">${escapeHtml(data.message.timestamp)}</span>
+                                    <span class="timestamp" data-time="${escapeHtml(data.message.timestamp)}" title="${escapeHtml(parseTimestamp(data.message.timestamp) ? parseTimestamp(data.message.timestamp).toLocaleString() : '')}">${escapeHtml(formatTimestamp(data.message.timestamp))}</span>
                                     <div class="message-actions">
                                         <button class="action-btn copy-btn" onclick="copyMessage(this)" aria-label="Copy message">
                                             <span class="action-tooltip">Copy</span>
@@ -499,7 +539,7 @@
                             }
                         }
                         if(currentAssistantBubble){
-                            currentAssistantBubble.querySelector('.timestamp').textContent = data.message.timestamp;
+                            setTimestamp(currentAssistantBubble.querySelector('.timestamp'), data.message.timestamp);
                             // Mark thinking bar complete and aria updates
                             const thinkingBar = currentAssistantBubble.querySelector('.thinking-bar');
                             if (thinkingBar) {
@@ -866,7 +906,7 @@
                 </button>
                 {% if messages %}
             {% for msg in messages %}
-                <div class="msg-row {{ msg.role }}"{% if msg.file %} data-file="true"{% endif %}>
+                <div class="msg-row {{ msg.role }}"{% if msg.file %} data-file="true"{% endif %} data-time="{{ msg.timestamp }}">
                             {% if msg.role == 'assistant' %}
                             <div class="avatar">
                                 <span class="avatar-icon">
