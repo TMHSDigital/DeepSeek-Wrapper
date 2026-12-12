@@ -1,7 +1,7 @@
 from typing import AsyncGenerator, Dict, List, Optional, Union, Any, Callable, Tuple
 from .config import DeepSeekConfig
 from .errors import DeepSeekAPIError, DeepSeekAuthError
-from .utils import retry
+from .utils import describe_error, retry
 from .tools import Tool, ToolRegistry
 import httpx
 import json
@@ -338,20 +338,29 @@ class DeepSeekClient:
         except DeepSeekAPIError:
             raise
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+            raise DeepSeekAPIError(self._transport_error_message(e)) from e
+
+    def _transport_error_message(self, e: BaseException) -> str:
+        """Say what went wrong talking to the API; httpx timeouts have no text of their own."""
+        if isinstance(e, httpx.TimeoutException):
+            return f"DeepSeek API request timed out after {self.config.timeout:g}s ({type(e).__name__})"
+        if isinstance(e, httpx.ConnectError):
+            host = httpx.URL(self.config.base_url).host or self.config.base_url
+            return f"Could not connect to the DeepSeek API at {host}: {describe_error(e)}"
+        return describe_error(e)
 
     def _post(self, url: str, payload: Dict[str, Any], kind: str) -> Any:
         try:
             resp = self._client.post(url, json=payload, headers=self._headers)
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+            raise DeepSeekAPIError(self._transport_error_message(e)) from e
         return self._read_response(resp, kind)
 
     async def _apost(self, url: str, payload: Dict[str, Any], kind: str) -> Any:
         try:
             resp = await self._async_client.post(url, json=payload, headers=self._headers)
         except Exception as e:
-            raise DeepSeekAPIError(f"Unknown error: {str(e)}") from e
+            raise DeepSeekAPIError(self._transport_error_message(e)) from e
         return self._read_response(resp, kind)
 
     @retry()
@@ -581,7 +590,7 @@ class DeepSeekClient:
         except DeepSeekAPIError:
             raise
         except Exception as e:
-            raise DeepSeekAPIError(str(e)) from e
+            raise DeepSeekAPIError(self._transport_error_message(e)) from e
 
         if calls:
             ordered = [calls[i] for i in sorted(calls)]
@@ -623,7 +632,7 @@ class DeepSeekClient:
                 attempts += 1
                 if produced or not getattr(e, "retryable", True) or attempts >= max_attempts:
                     raise
-                logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
+                logger.warning(f"Attempt {attempts} failed: {describe_error(e)}. Retrying in {delay:.1f}s...")
                 await asyncio.sleep(delay)
                 delay *= 2.0
 

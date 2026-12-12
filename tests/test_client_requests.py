@@ -109,3 +109,28 @@ def test_clients_share_one_verifying_tls_context(monkeypatch):
     assert len(seen) == 4 and all(ctx is seen[0] for ctx in seen)
     assert isinstance(seen[0], ssl.SSLContext)
     assert seen[0].verify_mode == ssl.CERT_REQUIRED and seen[0].check_hostname
+
+
+@pytest.mark.asyncio
+async def test_timeouts_get_a_readable_message(client):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    client.config.max_retries = 1
+    with patch.object(client._async_client, "post", AsyncMock(side_effect=httpx.ReadTimeout(""))):
+        with pytest.raises(DeepSeekAPIError) as info:
+            await client.async_chat_completion([{"role": "user", "content": "hi"}])
+    assert "timed out after" in str(info.value) and "ReadTimeout" in str(info.value)
+
+
+def test_connection_errors_name_the_host(client):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    client.config.max_retries = 1
+    with patch.object(client._client, "post", side_effect=httpx.ConnectError("")):
+        with pytest.raises(DeepSeekAPIError) as info:
+            client.chat_completion([{"role": "user", "content": "hi"}])
+    assert "api.example.invalid" in str(info.value) and "ConnectError" in str(info.value)
+
+
+def test_describe_error_names_the_type_when_the_text_is_empty():
+    from deepseek_wrapper.utils import describe_error
+    assert describe_error(httpx.ReadTimeout("")) == "ReadTimeout"
+    assert describe_error(ValueError("bad")) == "ValueError: bad"
