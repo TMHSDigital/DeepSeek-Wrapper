@@ -323,10 +323,13 @@ def upload_max_chars():
 
 MAX_FILE_CHARS = upload_max_chars()
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-ALLOWED_UPLOAD_EXTENSIONS = {
-    ".txt", ".pdf", ".doc", ".docx",
-    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+# Plain-text formats whose text is sent to the model like a .txt file.
+TEXT_UPLOAD_EXTENSIONS = {
+    ".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".log",
+    ".py", ".ini", ".toml", ".sql",
 }
+IMAGE_UPLOAD_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}
+ALLOWED_UPLOAD_EXTENSIONS = TEXT_UPLOAD_EXTENSIONS | IMAGE_UPLOAD_EXTENSIONS | {".pdf", ".doc", ".docx"}
 
 
 _STORED_UPLOAD_NAME = re.compile(r"[0-9a-f]{32}(\.[a-z]+)")
@@ -722,7 +725,9 @@ def extraction_warning(filename):
         return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
     if ext == ".doc":
         return "Text cannot be read from .doc files; save the file as .docx or PDF."
-    if ext in (".pdf", ".docx", ".txt"):
+    if ext in IMAGE_UPLOAD_EXTENSIONS:
+        return "The model cannot read images; only the file name is shared with it."
+    if ext in TEXT_UPLOAD_EXTENSIONS | {".pdf", ".docx"}:
         return ("No text could be read from this file (for example a scanned or protected PDF), "
                 "so the model cannot see its contents.")
     return None
@@ -772,7 +777,7 @@ def extract_upload(file_path):
     """(text, note, complete) for an uploaded file; complete is False when reading stopped early."""
     ext = os.path.splitext(file_path)[1].lower()
     try:
-        if ext == '.txt':
+        if ext in TEXT_UPLOAD_EXTENSIONS:
             with open(file_path, 'rb') as f:
                 return (*decode_text(f.read()), True)
         elif ext == '.pdf' and PdfReader:

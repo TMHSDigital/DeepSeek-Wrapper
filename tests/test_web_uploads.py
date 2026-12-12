@@ -231,9 +231,29 @@ def test_a_document_with_no_readable_text_gets_a_warning(web_client):
     assert "No text could be read" in resp.json()["warning"]
 
 
-def test_images_get_no_text_warning(web_client):
+def test_images_say_the_model_cannot_read_them(web_client):
     resp = web_client.post("/upload", files={"file": ("pic.png", b"\x89PNG\r\n\x1a\n", "image/png")})
-    assert resp.json()["warning"] is None
+    assert "cannot read images" in resp.json()["warning"]
+
+
+@pytest.mark.parametrize("name", ["notes.md", "data.csv", "config.json", "script.py", "app.log"])
+def test_text_formats_reach_the_model(web_app, web_client, name):
+    resp = web_client.post("/upload", files={"file": (name, b"col,value", "text/plain")})
+    assert resp.status_code == 200 and resp.json()["extracted"] is True
+    _assert_uploaded_text(web_app, "col,value")
+
+
+def test_html_uploads_are_still_refused(web_client):
+    resp = web_client.post("/upload", files={"file": ("page.html", b"<p>x</p>", "text/html")})
+    assert resp.status_code == 400
+
+
+def test_file_input_accepts_what_the_server_accepts(web_app, web_client):
+    import re
+    accept = re.search(r'id="file-input"[^>]*accept="([^"]+)"', web_client.get("/").text).group(1).split(",")
+    listed = {a for a in accept if a.startswith(".")}
+    assert listed == web_app.ALLOWED_UPLOAD_EXTENSIONS - web_app.IMAGE_UPLOAD_EXTENSIONS
+    assert "image/*" in accept
 
 
 def test_page_shows_the_servers_upload_error(web_client):

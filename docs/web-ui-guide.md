@@ -95,9 +95,9 @@ Every upload can be up to 20 MB.
 |-----------|------------|-------------------------|
 | PDF Documents | .pdf | The text of the pages (scanned PDFs without a text layer give no text, and you are told so) |
 | Microsoft Word | .docx | The text of the paragraphs |
-| Plain Text | .txt | The text (UTF-8, UTF-16 or Windows-1252) |
+| Text and data | .txt, .md, .csv, .tsv, .json, .yaml, .yml, .log, .py, .ini, .toml, .sql | The text (UTF-8, UTF-16 or Windows-1252) |
 | Older Word files | .doc | Stored, but no text is read; save as .docx or PDF |
-| Images | .png, .jpg, .jpeg, .gif, .bmp, .webp | Shown in the chat; the model cannot read images |
+| Images | .png, .jpg, .jpeg, .gif, .bmp, .webp | Shown in the chat; the model cannot read images, and the upload says so |
 
 Only the first `UPLOAD_MAX_CHARS` characters of a file's text (20,000 by default) are sent to the model, with a note
 when the file was longer.
