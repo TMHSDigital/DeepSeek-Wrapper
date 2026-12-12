@@ -14,8 +14,14 @@ logger = logging.getLogger(__name__)
 
 
 def is_dry_run() -> bool:
-    """True when EMAIL_DRY_RUN asks for a dry run (true, 1, yes or on, in any case)."""
-    return os.getenv("EMAIL_DRY_RUN", "").strip().lower() in ("1", "true", "yes", "on")
+    """Only an explicit opt-out enables SMTP delivery."""
+    value = os.getenv("EMAIL_DRY_RUN", "").strip().lower()
+    if value in ("0", "false", "no", "off"):
+        return False
+    if value and value not in ("1", "true", "yes", "on"):
+        logger.warning("Unrecognized EMAIL_DRY_RUN value, using dry run")
+    return True
+
 
 class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""

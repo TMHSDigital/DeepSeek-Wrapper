@@ -46,8 +46,9 @@ def test_email_without_credentials_is_refused(tmp_path, monkeypatch):
     assert "credentials not configured" in result.error
 
 
-def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
-    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+@pytest.mark.parametrize("value", ["false", "0", "NO", " off "])
+def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch, value):
+    monkeypatch.setenv("EMAIL_DRY_RUN", value)
     server = MagicMock()
     with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
         smtp.return_value.__enter__.return_value = server
@@ -202,6 +203,24 @@ def test_email_dry_run_values(email, monkeypatch, value):
 
     assert result.success and "[DRY RUN]" in result.content["message"]
     smtp.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [None, "", "ture", "true  # comment"])
+def test_email_defaults_to_dry_run(email, monkeypatch, caplog, value):
+    if value is None:
+        monkeypatch.delenv("EMAIL_DRY_RUN")
+    else:
+        monkeypatch.setenv("EMAIL_DRY_RUN", value)
+
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        result = email.run(
+            action="send_email", to="a@example.com", subject="Hi", body="Hello"
+        )
+
+    smtp.assert_not_called()
+    assert result.success and "[DRY RUN]" in result.content["message"]
+    if value:
+        assert "EMAIL_DRY_RUN" in caplog.text
 
 
 def test_email_daily_limit_resets_on_a_new_day(email, monkeypatch):
