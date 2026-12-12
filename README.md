@@ -239,7 +239,7 @@ print(response)
 
 # See which tools were used
 for tool in tool_usage:
-    print(f"Used {tool['tool']} with args: {tool['arguments']}")
+    print(f"Used {tool['name']} with args: {tool['arguments']}")
 ```
 
 For a complete API reference and advanced usage, see the [API Reference](docs/api-reference.md).

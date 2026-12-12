@@ -91,7 +91,9 @@ client = DeepSeekClient(config)
 
 - **chat_completion_with_tools**(messages, tools=None, tool_choice="auto", max_tools_to_use=3, **kwargs)
   
-  Get a chat completion with tool use capability.
+  Get a chat completion with tool use capability. Returns `(response, tool_usage)`:
+  the final reply text, and a list of the tool calls the model made, each
+  `{"name": str, "arguments": dict}` (empty when no tool was used).
   
   ```python
   # Register tools with the client
@@ -283,7 +285,8 @@ Tools can be used in two ways:
    
    response, tool_usage = client.chat_completion_with_tools(messages)
    print(response)
-   print(tool_usage)  # List of tools used and their arguments
+   for call in tool_usage:  # each call is {"name": ..., "arguments": {...}}
+       print(call["name"], call["arguments"])
    ```
 
 ### Creating Custom Tools
