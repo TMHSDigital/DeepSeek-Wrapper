@@ -16,6 +16,8 @@ import logging
 import io
 import re
 import secrets
+import stat
+import tempfile
 import threading
 import uuid
 from collections import OrderedDict
@@ -411,10 +413,35 @@ def update_env_file(api_keys):
         if key not in written:
             output.append(f"{key}={value}\n")
 
-    with open(env_path, 'w', encoding='utf-8') as f:
-        f.writelines(output)
-
+    write_file_atomically(env_path, output)
     return True
+
+
+def write_file_atomically(path, lines):
+    """Replace ``path`` with ``lines`` so that a crash never leaves it half written.
+
+    The file keeps its permissions; a new file is readable by its owner only,
+    since .env holds passwords and keys.
+    """
+    path = os.path.realpath(path)
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        mode = 0o600
+    fd, tmp = tempfile.mkstemp(prefix=".env.", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 @app.post("/save_api_keys")
 async def save_api_keys(request: Request):

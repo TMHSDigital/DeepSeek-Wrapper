@@ -263,3 +263,41 @@ def test_the_example_session_secret_is_not_used(web_app, monkeypatch):
 
     assert secret != "change_this_to_a_random_strong_secret"
     assert len(secret) >= 32
+
+
+def test_env_file_is_left_whole_when_writing_fails(web_app, tmp_path, monkeypatch):
+    env = tmp_path / "atomic.env"
+    env.write_text("OPENWEATHERMAP_API_KEY=old\n", encoding="utf-8")
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(web_app.os, "replace", fail)
+    with pytest.raises(OSError):
+        web_app.update_env_file({"OPENWEATHERMAP_API_KEY": "new"})
+
+    assert env.read_text(encoding="utf-8") == "OPENWEATHERMAP_API_KEY=old\n"
+    assert not list(tmp_path.glob(".env.*.tmp"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_a_new_env_file_is_readable_only_by_its_owner(web_app, tmp_path, monkeypatch):
+    env = tmp_path / "new.env"
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+
+    web_app.update_env_file({"OPENWEATHERMAP_API_KEY": "new"})
+
+    assert env.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_an_existing_env_file_keeps_its_mode(web_app, tmp_path, monkeypatch):
+    env = tmp_path / "kept.env"
+    env.write_text("A=1\n", encoding="utf-8")
+    env.chmod(0o640)
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+
+    web_app.update_env_file({"OPENWEATHERMAP_API_KEY": "new"})
+
+    assert env.stat().st_mode & 0o777 == 0o640
