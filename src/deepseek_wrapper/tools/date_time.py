@@ -2,9 +2,8 @@ import datetime
 import time
 import json
 import pytz
-from typing import Dict, Any, Optional, List
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 class DateTimeTool(Tool[str]):
     """Tool for retrieving current date and time information."""

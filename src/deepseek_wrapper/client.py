@@ -1,4 +1,4 @@
-from typing import AsyncGenerator, Dict, Iterator, List, Optional, Union, Any, Callable, Tuple
+from typing import AsyncGenerator, Dict, Iterator, List, Optional, Any, Tuple
 from .config import DeepSeekConfig
 from .errors import DeepSeekAPIError, DeepSeekAuthError
 from .utils import describe_error, retry

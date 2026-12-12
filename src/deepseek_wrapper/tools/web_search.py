@@ -1,11 +1,10 @@
 import time
-import json
 import logging
 import requests
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 import os
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
 

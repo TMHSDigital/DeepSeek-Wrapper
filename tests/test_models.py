@@ -1,5 +1,4 @@
 """Model names: current defaults, retired names, and the API's model list."""
-import json
 
 import httpx
 import pytest

@@ -2,10 +2,10 @@ import math
 import re
 import ast
 import logging
-from typing import Dict, Any, Union, Optional
+from typing import Dict, Any, Union
 import operator as op
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
 

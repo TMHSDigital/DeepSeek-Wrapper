@@ -37,7 +37,7 @@ jobs:
       # Fails only on real errors (syntax errors, undefined names). Style is
       # checked by the pre-commit hooks, not here.
       - name: Lint (flake8, errors only)
-        run: flake8 . --select=E9,F63,F7,F82 --show-source --statistics
+        run: flake8 . --select=E9,F63,F7,F82,F401,F811,F841 --show-source --statistics
       - name: Run tests
         run: pytest --cov=src/deepseek_wrapper --cov-report=xml
       - name: Upload coverage to Codecov

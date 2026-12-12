@@ -2,11 +2,11 @@ import os
 import time
 import logging
 import requests
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, Optional
 import datetime
 import re
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
 

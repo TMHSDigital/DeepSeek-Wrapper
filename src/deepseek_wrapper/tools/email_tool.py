@@ -5,10 +5,9 @@ import re
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.mime.application import MIMEApplication
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
 

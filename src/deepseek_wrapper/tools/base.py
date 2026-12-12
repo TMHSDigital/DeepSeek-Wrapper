@@ -4,7 +4,7 @@ import threading
 import time
 import datetime
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Union, Callable, TypeVar, Generic
+from typing import Any, Dict, List, Optional, TypeVar, Generic
 
 logger = logging.getLogger(__name__)
 

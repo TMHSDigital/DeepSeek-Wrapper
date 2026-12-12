@@ -1,6 +1,5 @@
 import re
 from bisect import bisect_left
-from typing import Optional
 
 _CALCULATION = re.compile(
     r'(?:=|equals|is)\s*([\d.]+\s*(?:hours|minutes|seconds|days|km|miles|meters|\w+))', re.IGNORECASE)

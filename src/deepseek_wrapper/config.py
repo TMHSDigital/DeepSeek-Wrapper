@@ -1,5 +1,4 @@
 import logging
-import os
 from typing import Optional, List
 from dotenv import find_dotenv, load_dotenv
 from .config_manager import DEFAULT_CONFIG, load_config, update_config

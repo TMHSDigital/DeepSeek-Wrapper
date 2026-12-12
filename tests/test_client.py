@@ -1,10 +1,8 @@
 import pytest
-from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
+from deepseek_wrapper import DeepSeekClient
 from deepseek_wrapper.errors import DeepSeekAPIError, DeepSeekAuthError
 import httpx
-import os
 from unittest.mock import patch, MagicMock, AsyncMock
-import asyncio
 
 pytestmark = pytest.mark.usefixtures("no_sleep")  # retries back off without waiting
 

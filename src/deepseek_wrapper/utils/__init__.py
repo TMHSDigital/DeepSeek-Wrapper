@@ -4,7 +4,7 @@ import time
 import logging
 import asyncio
 import inspect
-from typing import Callable, Optional, Any, TypeVar
+from typing import Callable, Any, TypeVar
 from .realtime import get_realtime_info
 
 

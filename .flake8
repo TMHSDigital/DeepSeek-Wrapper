@@ -1,0 +1,8 @@
+[flake8]
+# Match black's line length and its slice/operator spacing.
+max-line-length = 88
+extend-ignore = E203, W503
+exclude = .git, .venv, venv, build, dist, htmlcov, .claude-reports, __pycache__
+per-file-ignores =
+    # Package __init__ files re-export names.
+    __init__.py: F401

@@ -1,7 +1,5 @@
-import json
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 
 from deepseek_wrapper import DeepSeekClient
