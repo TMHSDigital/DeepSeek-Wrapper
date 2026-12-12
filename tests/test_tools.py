@@ -260,3 +260,23 @@ def test_port_465_uses_implicit_tls(monkeypatch, tmp_path):
 
 def test_save_draft_is_no_longer_offered():
     assert "save_draft" not in EmailTool.parameters["action"]["enum"]
+
+
+def test_tool_failures_keep_addresses_and_places_out_of_the_log(email, caplog):
+    import logging
+    caplog.set_level(logging.DEBUG)
+    result = email.run(action="send_email", to="stranger@elsewhere.test", subject="Hi", body="Hello")
+    assert not result.success and "stranger@elsewhere.test" in result.error  # the model still sees why
+    assert "stranger@elsewhere.test" not in caplog.text
+
+
+def test_smtp_errors_are_logged_without_recipients(email, monkeypatch, caplog):
+    import logging
+    import smtplib
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("EMAIL_DRY_RUN", "false")
+    with patch("deepseek_wrapper.tools.email_tool.smtplib.SMTP") as smtp:
+        smtp.return_value.__enter__.return_value.send_message.side_effect = smtplib.SMTPRecipientsRefused(
+            {"a@example.com": (550, b"no such user")})
+        email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
+    assert "a@example.com" not in caplog.text

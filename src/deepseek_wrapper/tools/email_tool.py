@@ -290,7 +290,9 @@ class EmailTool(Tool[Dict[str, Any]]):
                 }
                 
         except Exception as e:
-            self.logger.error(f"Error sending email: {str(e)}", exc_info=True)
+            # Recipient addresses can be part of the SMTP error text; keep them out of the log.
+            self.logger.error("Error sending email (%s, SMTP code %s)", type(e).__name__,
+                              getattr(e, "smtp_code", "n/a"))
             return {"status": "error", "message": f"Failed to send email: {str(e)}"}
     
     def _get_template(self, template_name: str) -> Dict[str, Any]:

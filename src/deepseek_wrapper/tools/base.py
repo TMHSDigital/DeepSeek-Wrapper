@@ -214,7 +214,9 @@ class Tool(ABC, Generic[T]):
             
             return tool_result
         except Exception as e:
-            self.logger.error(f"Error running tool '{self.name}': {str(e)}", exc_info=True)
+            # The message (shown to the model) can hold user data such as an email
+            # address or a place name; the log gets only the tool and error type.
+            self.logger.error("Tool '%s' failed (%s)", self.name, type(e).__name__)
             return ToolResult.error_result(str(e))
     
     def clear_cache(self):
