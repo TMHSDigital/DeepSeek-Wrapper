@@ -97,3 +97,38 @@ def test_function_style_arguments_are_typed(client, args, expected):
     calls = client._parse_tool_calls(f"weather({args})")
 
     assert calls == [{"name": "weather", "arguments": expected}]
+
+
+def _scripted(client, monkeypatch, replies):
+    seen = []
+
+    def fake_chat(messages, **kwargs):
+        seen.append(messages)
+        return replies.pop(0)
+
+    monkeypatch.setattr(client, "chat_completion", fake_chat)
+    return seen
+
+
+def test_tools_passed_to_the_call_are_run_without_registering(client, monkeypatch):
+    from deepseek_wrapper.tools import CalculatorTool
+    for name in client.list_tools():
+        client.unregister_tool(name)
+    seen = _scripted(client, monkeypatch, ['calculator(expression="2+2")', "It is 4."])
+
+    answer, usage = client.chat_completion_with_tools(
+        [{"role": "user", "content": "2+2?"}], tools=[CalculatorTool()])
+
+    assert answer == "It is 4."
+    assert usage == [{"name": "calculator", "arguments": {"expression": "2+2"}}]
+    assert "4" in seen[-1][-1]["content"]  # the tool result went back to the model
+
+
+def test_only_the_offered_tools_count_as_calls(client, monkeypatch):
+    _scripted(client, monkeypatch, ['weather(location="Paris")'])
+    offered = _FakeTool("calculator")
+
+    answer, usage = client.chat_completion_with_tools(
+        [{"role": "user", "content": "hi"}], tools=[offered])
+
+    assert usage == [] and answer == 'weather(location="Paris")'

@@ -183,7 +183,8 @@ class DeepSeekClient:
         """
         return self._tool_registry.get_schemas()
     
-    def _parse_tool_calls(self, content: str) -> List[Dict[str, Any]]:
+    def _parse_tool_calls(self, content: str,
+                          known_tools: Optional[set] = None) -> List[Dict[str, Any]]:
         """Parse DeepSeek model responses for tool calls.
         
         This is a workaround until DeepSeek's API has native function calling.
@@ -191,6 +192,7 @@ class DeepSeekClient:
         
         Args:
             content: The raw text response from the model
+            known_tools: Names that count as tools (default: the registered tools)
             
         Returns:
             List of parsed tool calls with name and arguments
@@ -198,8 +200,9 @@ class DeepSeekClient:
         tool_calls = []
         # Every pattern below runs in linear time; the cap bounds the work further.
         content = (content or "")[:MAX_TOOL_PARSE_CHARS]
-        # Only registered tools count as calls, so ordinary prose and code are ignored.
-        known_tools = set(self.list_tools())
+        # Only known tools count as calls, so ordinary prose and code are ignored.
+        if known_tools is None:
+            known_tools = set(self.list_tools())
 
         # Pattern 1: JSON format - {"name": "tool_name", "arguments": {...}}
         json_matches = _JSON_BLOCK_PATTERN.findall(content)
@@ -232,11 +235,13 @@ class DeepSeekClient:
 
         return tool_calls
     
-    def _execute_tool_calls(self, tool_calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _execute_tool_calls(self, tool_calls: List[Dict[str, Any]],
+                            tools_by_name: Optional[Dict[str, Tool]] = None) -> List[Dict[str, Any]]:
         """Execute tool calls and return the results.
         
         Args:
             tool_calls: List of tool calls with name and arguments
+            tools_by_name: Tools offered for this request; others come from the registry
             
         Returns:
             List of tool call results
@@ -250,7 +255,10 @@ class DeepSeekClient:
             logger.info("Executing tool call: %s (arguments: %s)", tool_name, sorted(args) if isinstance(args, dict) else "?")
             
             try:
-                result = self._tool_registry.run_tool(tool_name, **args)
+                if tools_by_name and tool_name in tools_by_name:
+                    result = tools_by_name[tool_name].run(**args)
+                else:
+                    result = self._tool_registry.run_tool(tool_name, **args)
                 results.append({
                     "tool_name": tool_name,
                     "success": result.success,
@@ -377,15 +385,7 @@ class DeepSeekClient:
         Returns None when no tools are available. The caller's messages are
         not modified.
         """
-        if tools:
-            # Use only specifically provided tools (names or Tool objects)
-            available_tools = [
-                self._tool_registry.get_tool(t) if isinstance(t, str) else t
-                for t in tools
-            ]
-            available_tools = [t for t in available_tools if t]
-        else:
-            available_tools = self._tool_registry.get_all_tools()
+        available_tools = self._available_tools(tools)
         if not available_tools:
             return None
 
@@ -400,6 +400,17 @@ class DeepSeekClient:
             prepared.insert(0, {"role": "system", "content": tool_instructions})
         return prepared
 
+    def _available_tools(self, tools: Optional[List[Tool]]) -> List[Tool]:
+        """The tools offered for one request: the given ones (names or Tool objects), else all registered."""
+        if not tools:
+            return self._tool_registry.get_all_tools()
+        resolved = [self._tool_registry.get_tool(t) if isinstance(t, str) else t for t in tools]
+        return [t for t in resolved if t]
+
+    def _offered_tools(self, tools: Optional[List[Tool]]) -> Optional[Dict[str, Tool]]:
+        """Name -> tool for tools passed to one request (None: use the registry)."""
+        return {t.name: t for t in self._available_tools(tools)} if tools else None
+
     def _tool_loop_options(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "model": kwargs.get("model", self.config.default_model),
@@ -408,9 +419,10 @@ class DeepSeekClient:
             **{k: v for k, v in kwargs.items() if k not in ("model", "temperature", "max_tokens")},
         }
 
-    def _calls_to_run(self, response_content: str, max_tools_to_use: int) -> List[Dict[str, Any]]:
+    def _calls_to_run(self, response_content: str, max_tools_to_use: int,
+                      offered: Optional[Dict[str, Tool]] = None) -> List[Dict[str, Any]]:
         """Tool calls in a response, or none if there are more than max_tools_to_use."""
-        tool_calls = self._parse_tool_calls(response_content)
+        tool_calls = self._parse_tool_calls(response_content, set(offered) if offered else None)
         return tool_calls if tool_calls and len(tool_calls) <= max_tools_to_use else []
 
     def _append_tool_round(self, messages: List[Dict[str, str]], response_content: str,
@@ -446,11 +458,12 @@ class DeepSeekClient:
             return self.chat_completion(prepared, **kwargs), []
 
         options = self._tool_loop_options(kwargs)
+        offered = self._offered_tools(tools)
         response = self.chat_completion(prepared, **options)
-        tool_calls = self._calls_to_run(response, max_tools_to_use)
+        tool_calls = self._calls_to_run(response, max_tools_to_use, offered)
         if not tool_calls:
             return response, []
-        self._append_tool_round(prepared, response, self._execute_tool_calls(tool_calls))
+        self._append_tool_round(prepared, response, self._execute_tool_calls(tool_calls, offered))
         return self.chat_completion(prepared, **options), tool_calls
 
     async def async_chat_completion_with_tools(self, messages: List[Dict[str, str]],
@@ -469,11 +482,12 @@ class DeepSeekClient:
             return await self.async_chat_completion(prepared, **kwargs), []
 
         options = self._tool_loop_options(kwargs)
+        offered = self._offered_tools(tools)
         response = await self.async_chat_completion(prepared, **options)
-        tool_calls = self._calls_to_run(response, max_tools_to_use)
+        tool_calls = self._calls_to_run(response, max_tools_to_use, offered)
         if not tool_calls:
             return response, []
-        tool_results = await asyncio.to_thread(self._execute_tool_calls, tool_calls)
+        tool_results = await asyncio.to_thread(self._execute_tool_calls, tool_calls, offered)
         self._append_tool_round(prepared, response, tool_results)
         return await self.async_chat_completion(prepared, **options), tool_calls
 
