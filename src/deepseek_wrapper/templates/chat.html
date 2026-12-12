@@ -76,6 +76,24 @@
     }
     </style>
     <script>
+    // Copy buttons on code blocks (rendered as HTML strings, so one
+    // delegated listener serves them all).
+    document.addEventListener('click', function copyCodeOnClick(event) {
+        const button = event.target.closest && event.target.closest('.code-copy-btn');
+        if (!button) return;
+        const wrapper = button.closest('.code-block-wrapper');
+        const code = wrapper && wrapper.querySelector('code');
+        if (!code || !navigator.clipboard) return;
+        const tooltip = button.querySelector('.code-copy-tooltip');
+        navigator.clipboard.writeText(code.textContent)
+            .then(() => {
+                if (!tooltip) return;
+                tooltip.textContent = 'Copied!';
+                setTimeout(() => { tooltip.textContent = 'Copy'; }, 2000);
+            })
+            .catch(err => console.error('Failed to copy code: ', err));
+    });
+
     // Test function to verify JavaScript is working
     console.log('DeepSeek-Wrapper JavaScript loaded successfully');
 
@@ -734,20 +752,10 @@
                 tooltip.textContent = 'Copy';
                 copyBtn.appendChild(tooltip);
 
-                // Add click event to copy the code
-                copyBtn.addEventListener('click', function() {
-                    const code = preBlock.querySelector('code').textContent;
-                    navigator.clipboard.writeText(code)
-                        .then(() => {
-                            tooltip.textContent = 'Copied!';
-                            setTimeout(() => {
-                                tooltip.textContent = 'Copy';
-                            }, 2000);
-                        })
-                        .catch(err => {
-                            console.error('Failed to copy code: ', err);
-                        });
-                });
+                // Clicks are handled by one delegated listener (see
+                // copyCodeOnClick): this button is serialized to HTML, which
+                // would drop a listener attached here.
+                copyBtn.type = 'button';
 
                 // Create language label if language is specified
                 const codeBlock = preBlock.querySelector('code');

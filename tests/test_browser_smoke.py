@@ -160,3 +160,31 @@ def test_message_times_are_local_and_survive_a_reload(page):
         assert all(text == expected for text, expected in view["times"])
         assert view["separators"] == ["Today"]
     assert page.errors == []
+
+
+def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatch):
+    async def reply_with_code(messages, **kwargs):
+        yield {"type": "content", "text": "Here:\n\n```python\nprint('hi')\n```\n"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_with_code)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        # Record what is copied instead of touching the real clipboard.
+        pg.evaluate("""() => {
+            window.__copied = [];
+            Object.defineProperty(navigator, 'clipboard', {configurable: true,
+                value: {writeText: t => { window.__copied.push(t); return Promise.resolve(); }}});
+        }""")
+        pg.fill("#user_message", "code please")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .code-copy-btn", timeout=15000)
+        pg.wait_for_timeout(300)  # let the reply finish rendering
+        pg.locator("#chat-history .code-copy-btn").last.click()
+        pg.wait_for_function("() => window.__copied.length > 0", timeout=5000)
+        copied = pg.evaluate("() => window.__copied")
+        browser.close()
+
+    assert copied[-1].strip() == "print('hi')"
