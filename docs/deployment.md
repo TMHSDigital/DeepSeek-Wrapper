@@ -28,98 +28,55 @@ The web UI has no login. It only answers requests whose `Host` header is listed 
 
 ## Docker Deployment
 
-### Building the Docker Image
+The repository includes a `Dockerfile` and a `docker-compose.yml`. The image runs one uvicorn worker as a
+non-root user, with its working directory, `.env`, `config.json` and uploads in `/data`.
 
-1. Ensure Docker is installed on your system
-2. Build the image:
-   ```bash
-   docker build -t deepseek-wrapper .
-   ```
-
-### Running with Docker
+### Docker
 
 ```bash
-docker run -d -p 8000:8000 --env-file .env --name deepseek-wrapper deepseek-wrapper
+docker build -t deepseek-wrapper .
+docker run -d -p 8000:8000 -e DEEPSEEK_API_KEY=your_api_key_here \
+  -v deepseek-data:/data --name deepseek-wrapper deepseek-wrapper
 ```
 
-This will:
-- Run the container in detached mode (`-d`)
-- Map port 8000 from the container to your host
-- Use your local `.env` file for environment variables
-- Name the container "deepseek-wrapper"
+Then open http://localhost:8000. `--env-file .env` also works for passing settings; keep comments in that file on
+their own lines, because Docker does not strip inline comments.
 
 ### Docker Compose
 
-For easier management, you can use Docker Compose:
-
-```yaml
-# docker-compose.yml
-version: '3'
-services:
-  deepseek-wrapper:
-    build: .
-    ports:
-      - "8000:8000"
-    environment:
-      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
-    volumes:
-      - ./uploads:/app/uploads
-    restart: unless-stopped
-```
-
-Run with:
 ```bash
-docker-compose up -d
+DEEPSEEK_API_KEY=your_api_key_here docker compose up -d
 ```
+
+When the container is reached under another host name than `localhost`, set `ALLOWED_HOSTS` to that name and set
+a fixed `SESSION_SECRET_KEY` (both are passed through by `docker-compose.yml`).
 
 ## Cloud Deployment
 
-### Deploying to Heroku
+Every platform needs the same three things: install the package with `pip install ".[web,files]"`, start
+`uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port <port> --workers 1`, and set `DEEPSEEK_API_KEY`,
+`ALLOWED_HOSTS` (the app's public host name) and `SESSION_SECRET_KEY`. The app has no login, so put it behind
+authentication (see Production Deployment above).
 
-1. Install the Heroku CLI and login
-2. Initialize a Git repository if not already done:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit"
-   ```
-3. Create a Heroku app and deploy:
-   ```bash
-   heroku create deepseek-wrapper
-   heroku config:set DEEPSEEK_API_KEY=your_api_key_here
-   git push heroku main
-   ```
+### Heroku
 
-### Deploying to AWS Elastic Beanstalk
+The repository's `Procfile` starts the web process on Heroku's `$PORT`, and `requirements.txt` installs the package.
 
-1. Install the EB CLI and initialize your project:
-   ```bash
-   pip install awsebcli
-   eb init
-   ```
-2. Create and deploy to an environment:
-   ```bash
-   eb create deepseek-wrapper-env
-   ```
-3. Set environment variables:
-   ```bash
-   eb setenv DEEPSEEK_API_KEY=your_api_key_here
-   ```
+```bash
+heroku create deepseek-wrapper
+heroku config:set DEEPSEEK_API_KEY=your_api_key_here ALLOWED_HOSTS=deepseek-wrapper.herokuapp.com SESSION_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
+git push heroku main
+```
 
-### Deploying to Azure App Service
+Heroku's file system is temporary: settings saved from the UI and uploads are lost when the dyno restarts, so set
+all settings as config vars.
 
-1. Install the Azure CLI and login:
-   ```bash
-   az login
-   ```
-2. Create an App Service and deploy:
-   ```bash
-   az webapp up --name deepseek-wrapper --resource-group your-resource-group --runtime "PYTHON:3.12"
-   ```
-3. Set environment variables:
-   ```bash
-   az webapp config appsettings set --name deepseek-wrapper --resource-group your-resource-group --settings DEEPSEEK_API_KEY=your_api_key_here
-   ```
+### Other platforms (AWS Elastic Beanstalk, Azure App Service, ...)
+
+Deploy the Docker image (both services run containers), or use the platform's Python runtime with the startup
+command above. Elastic Beanstalk's Python platform otherwise looks for a WSGI `application`, and this is an ASGI
+app, so it needs the startup command (for example in a `Procfile`). On Azure App Service, set it with
+`az webapp config set --startup-file "uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 1"`.
 
 ## Environment Variables
 
