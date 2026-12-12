@@ -293,12 +293,12 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 class UploadFiles(StaticFiles):
     """Serve uploads without letting the browser treat them as pages.
 
-    Only allow-listed file types are served; images display inline and
-    everything else is sent as a download.
+    Only files the app stored (see is_stored_upload_name) are served; images
+    display inline and everything else is sent as a download.
     """
 
     async def get_response(self, path, scope):
-        if os.path.splitext(path)[1].lower() not in ALLOWED_UPLOAD_EXTENSIONS:
+        if not is_stored_upload_name(path):
             return JSONResponse({"error": "Not found"}, status_code=404)
         response = await super().get_response(path, scope)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -325,6 +325,18 @@ ALLOWED_UPLOAD_EXTENSIONS = {
     ".txt", ".pdf", ".doc", ".docx",
     ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
 }
+
+
+_STORED_UPLOAD_NAME = re.compile(r"[0-9a-f]{32}(\.[a-z]+)")
+
+
+def is_stored_upload_name(name):
+    """True for names /upload gives files (uuid4 hex plus an allowed extension).
+
+    Other files that happen to be in UPLOAD_DIR are never served or deleted.
+    """
+    match = _STORED_UPLOAD_NAME.fullmatch(name or "")
+    return bool(match) and match.group(1) in ALLOWED_UPLOAD_EXTENSIONS
 
 
 def display_filename(filename):
@@ -634,7 +646,7 @@ def purge_old_uploads(now=None):
     cutoff = (now or datetime.now().timestamp()) - days * 86400
     for entry in os.scandir(UPLOAD_DIR):
         try:
-            if entry.is_file() and entry.stat().st_mtime < cutoff:
+            if is_stored_upload_name(entry.name) and entry.is_file() and entry.stat().st_mtime < cutoff:
                 os.remove(entry.path)
         except OSError as e:
             logger.warning("Could not delete old upload %s: %s", entry.name, e)

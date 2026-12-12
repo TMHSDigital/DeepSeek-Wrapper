@@ -173,16 +173,19 @@ def test_new_chat_deletes_the_conversations_uploads(web_app, web_client):
 
 def test_old_uploads_are_purged(web_app, monkeypatch):
     import time
-    old = os.path.join(web_app.UPLOAD_DIR, "old.txt")
-    new = os.path.join(web_app.UPLOAD_DIR, "new.txt")
-    for p in (old, new):
+    old = os.path.join(web_app.UPLOAD_DIR, "a" * 32 + ".txt")
+    new = os.path.join(web_app.UPLOAD_DIR, "b" * 32 + ".txt")
+    other = os.path.join(web_app.UPLOAD_DIR, "notes.txt")  # not a file the app stored
+    for p in (old, new, other):
         open(p, "w").close()
     past = time.time() - 31 * 86400
     os.utime(old, (past, past))
+    os.utime(other, (past, past))
     monkeypatch.delenv("UPLOAD_RETENTION_DAYS", raising=False)
 
     web_app.purge_old_uploads()
     assert not os.path.exists(old) and os.path.exists(new)
+    assert os.path.exists(other)  # #89
 
 
 def test_retention_zero_keeps_uploads(web_app, monkeypatch):
