@@ -530,6 +530,8 @@ def render_history(history):
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
+            if msg.get("tools"):
+                msg["content_html"] += tools_used_html(msg["tools"])
             if msg.get("error"):
                 msg["content_html"] += ('<p class="stopped-note"><em>Error communicating with AI: '
                                         f'{html.escape(msg["error"])}</em></p>')
@@ -545,6 +547,17 @@ def render_history(history):
 # finish_reason values that mean the reply was cut off rather than finished.
 TRUNCATED_REASONS = ("length", "content_filter")
 TRUNCATED_NOTE = "This reply was cut off before it finished."
+
+
+def tools_used_html(tools):
+    """A short "Tools used" line under a reply: each tool, its arguments, and whether it worked."""
+    parts = []
+    for tool in tools:
+        args = ", ".join(f"{k}: {v}" for k, v in (tool.get("arguments") or {}).items())
+        mark = {True: "ok", False: "failed"}.get(tool.get("success"), "?")
+        parts.append(html.escape(f"{tool.get('name')}({args}) {mark}"))
+    return ('<p class="tools-used" style="font-size:0.85em;opacity:0.75;margin-top:0.5em">'
+            '<em>Tools used: ' + "; ".join(parts) + '</em></p>')
 
 
 def is_upload_message(msg):
@@ -884,6 +897,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             try:
                 stopped = False
                 finish_reason = None
+                tools_used = []
                 async for event in stream_reply_events(formatted_history):
                     # The browser closed the stream (Stop button, reload): stop asking
                     # the API for more and keep what has arrived so far.
@@ -891,7 +905,15 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                         stopped = True
                         break
                     if event["type"] == "tool_call":
+                        tools_used.append({"name": event["name"], "arguments": event.get("arguments") or {},
+                                           "success": None})
                         yield f"data: {json.dumps({'type': 'tool_call', 'name': event['name']})}\n\n"
+                        continue
+                    if event["type"] == "tool_result":
+                        for used in reversed(tools_used):
+                            if used["name"] == event["name"] and used["success"] is None:
+                                used["success"] = bool(event.get("success"))
+                                break
                         continue
                     if event["type"] == "reasoning":
                         collected_reasoning.append(event["text"])
@@ -924,6 +946,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 if reasoning:
                     # Kept for display only; chat_stream never sends it back to the API.
                     complete_msg["reasoning"] = reasoning
+                if tools_used:
+                    complete_msg["tools"] = tools_used
                 if stopped:
                     complete_msg["stopped"] = True
                 elif finish_reason in TRUNCATED_REASONS:

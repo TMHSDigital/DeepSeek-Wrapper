@@ -552,6 +552,19 @@
                             }
                             assistantMsgElement.classList.remove('streaming-content');
                             delete assistantMsgElement.dataset.fullContent;
+                            if (Array.isArray(data.message.tools) && data.message.tools.length) {
+                                const note = document.createElement('p');
+                                note.className = 'tools-used';
+                                note.style.cssText = 'font-size:0.85em;opacity:0.75;margin-top:0.5em';
+                                const em = document.createElement('em');
+                                em.textContent = 'Tools used: ' + data.message.tools.map(t => {
+                                    const args = Object.entries(t.arguments || {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+                                    const mark = t.success === true ? 'ok' : (t.success === false ? 'failed' : '?');
+                                    return `${t.name}(${args}) ${mark}`;
+                                }).join('; ');
+                                note.appendChild(em);
+                                assistantMsgElement.appendChild(note);
+                            }
                             if (data.message.truncated) {
                                 const note = document.createElement('p');
                                 note.className = 'stopped-note';

@@ -108,3 +108,15 @@ def test_a_reply_cut_off_at_the_limit_is_marked(web_app, web_client, model):
     assert events[-1]["type"] == "complete" and events[-1]["message"]["truncated"] == "length"
     assert _history(web_app)[-1]["truncated"] == "length"
     assert "cut off before it finished" in web_client.get("/").text
+
+
+def test_tools_used_are_saved_and_shown_under_the_reply(web_app, web_client, model):
+    model["events"] = [
+        {"type": "tool_call", "name": "weather", "arguments": {"location": "Paris"}},
+        {"type": "tool_result", "name": "weather", "success": True},
+        {"type": "content", "text": "Sunny."},
+    ]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "weather?"}))
+
+    assert events[-1]["message"]["tools"] == [{"name": "weather", "arguments": {"location": "Paris"}, "success": True}]
+    assert "Tools used: weather(location: Paris) ok" in web_client.get("/").text

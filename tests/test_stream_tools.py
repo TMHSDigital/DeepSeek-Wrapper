@@ -69,6 +69,7 @@ async def test_tool_round_trip_while_streaming(client):
 
     assert [e["type"] for e in events] == ["tool_call", "tool_result", "content", "content"]
     assert events[1]["success"] is True
+    assert events[0]["arguments"] == {"text": "hi"}  # shown under the reply (#109)
     assert "".join(e["text"] for e in events if e["type"] == "content") == "The tool said hi."
     assert requests[0]["tools"][0]["function"]["name"] == "echo"
     second = requests[1]["messages"]

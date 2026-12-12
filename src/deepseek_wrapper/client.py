@@ -658,7 +658,7 @@ class DeepSeekClient:
         Uses DeepSeek's native ``tools`` parameter. Between tool rounds the
         tools run in a worker thread and their results are sent back as
         ``tool`` messages. Yields the events of ``_stream_events`` (except
-        ``tool_calls``), plus ``{"type": "tool_call", "name": ...}`` before a
+        ``tool_calls``), plus ``{"type": "tool_call", "name": ..., "arguments": ...}`` before a
         tool runs and ``{"type": "tool_result", "name": ..., "success": ...}``
         after. If the model rejects the ``tools`` parameter before producing
         any output, the request is repeated without tools.
@@ -709,15 +709,16 @@ class DeepSeekClient:
                 assistant_turn["reasoning_content"] = "".join(reasoning)
             history.append(assistant_turn)
             for call in calls:
-                yield {"type": "tool_call", "name": call["name"]}
                 try:
                     arguments = json.loads(call["arguments"] or "{}")
                     if not isinstance(arguments, dict):
                         raise ValueError("arguments must be a JSON object")
                 except ValueError as e:
+                    yield {"type": "tool_call", "name": call["name"], "arguments": {}}
                     result = {"tool_name": call["name"], "success": False, "result": None,
                               "error": f"Invalid arguments: {e}"}
                 else:
+                    yield {"type": "tool_call", "name": call["name"], "arguments": arguments}
                     result = (await asyncio.to_thread(
                         self._execute_tool_calls, [{"name": call["name"], "arguments": arguments}]))[0]
                 content = result["result"] if result["success"] else {"error": result["error"]}
