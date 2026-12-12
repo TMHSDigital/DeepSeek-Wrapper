@@ -95,7 +95,27 @@ You can track your API usage through the DeepSeek platform dashboard. The wrappe
 ## Security
 
 ### Is my data secure?
-The wrapper doesn't store your conversations on external servers. Data is stored locally, and API communications use HTTPS. However, your data is sent to DeepSeek's servers for processing, subject to their privacy policy.
+The wrapper doesn't store your conversations on external servers, and its API calls use HTTPS. Your messages, and the text of files you upload, are sent to DeepSeek for processing, subject to their privacy policy. See [What data goes where](#what-data-goes-where) for everything else the app contacts or keeps.
+
+### What data goes where?
+
+Outside services the app contacts:
+
+| Service | When | What is sent |
+|---|---|---|
+| DeepSeek API | Every reply | The chat history, the system prompt, text extracted from uploads, and tool results |
+| Google Fonts and jsDelivr | Every page load of the web UI | Your browser's IP address and usual request headers (fonts and the Markdown, sanitizer and code-highlighting scripts) |
+| Google Custom Search | When the web search tool runs (`SEARCH_API_KEY` set) | The search query |
+| OpenWeatherMap | When the weather tool runs (`OPENWEATHERMAP_API_KEY` set) | The location asked about |
+| Wolfram Alpha | When the Wolfram Alpha tool runs (`WOLFRAM_ALPHA_APP_ID` set) | The query |
+| Your SMTP server | When the email tool sends (`EMAIL_DRY_RUN=false`) | The message and its recipients |
+
+What the app keeps:
+
+- **Chat history**: in the server's memory only, until New Chat or a restart.
+- **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted by New Chat or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
+- **Settings**: keys saved from the Settings panel go to `.env`; other settings to `config.json`.
+- **Logs**: message content is never logged.
 
 ### Are my API keys protected?
 API keys are stored in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform. 

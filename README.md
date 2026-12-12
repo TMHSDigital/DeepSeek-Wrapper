@@ -33,7 +33,7 @@
 | [Features](docs/features.md) | Detailed feature list |
 | [API Reference](docs/api-reference.md) | API documentation for developers |
 | [Deployment Guide](docs/deployment.md) | Deployment options and configurations |
-| [FAQ](docs/faq.md) | Frequently asked questions |
+| [FAQ](docs/faq.md) | Frequently asked questions, including [what data goes where](docs/faq.md#what-data-goes-where) |
 
 For DeepSeek AI model capabilities, see [DeepSeek documentation](docs/deepseek-docs.md).
 
