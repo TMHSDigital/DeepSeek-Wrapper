@@ -202,3 +202,38 @@ def test_saving_keys_keeps_the_rest_of_the_env_file(web_app, tmp_path, monkeypat
         "# DeepSeek", "DEEPSEEK_API_KEY=dummy", "", "# Weather",
         'OPENWEATHERMAP_API_KEY="new"', "LOG_LEVEL=INFO", 'SEARCH_API_KEY="abc"',
     ]
+
+
+@pytest.mark.parametrize("port", ["58 7", "abc", "0", "70000", "²"])
+def test_an_invalid_smtp_port_is_refused_and_not_saved(web_app, web_client, monkeypatch, port):
+    for key in ("EMAIL_USERNAME", "EMAIL_PASSWORD", "EMAIL_SMTP_PORT"):
+        monkeypatch.delenv(key, raising=False)
+
+    response = web_client.post("/save_api_keys", json={
+        "EMAIL_USERNAME": "me@example.com", "EMAIL_PASSWORD": "pw", "EMAIL_SMTP_PORT": port})
+
+    assert response.status_code == 400
+    assert _env_file(web_app) == {}
+    assert os.getenv("EMAIL_SMTP_PORT") is None
+
+
+def test_a_valid_smtp_port_is_saved(web_app, web_client, monkeypatch):
+    _set_env(monkeypatch, EMAIL_USERNAME="me@example.com", EMAIL_PASSWORD="pw", EMAIL_SMTP_PORT="587")
+
+    assert web_client.post("/save_api_keys", json={"EMAIL_SMTP_PORT": "465"}).status_code == 200
+
+    assert _env_file(web_app)["EMAIL_SMTP_PORT"] == "465"
+    assert web_app.client._tool_registry.get_tool("email").smtp_port == 465
+
+
+def test_a_tool_with_a_bad_setting_is_skipped_at_startup(web_app, monkeypatch, caplog):
+    _set_env(monkeypatch, EMAIL_USERNAME="me@example.com", EMAIL_PASSWORD="pw", EMAIL_SMTP_PORT="not-a-port",
+             WOLFRAM_ALPHA_APP_ID="app")
+    web_app.client.unregister_tool("email") if web_app.client._tool_registry.get_tool("email") else None
+
+    registered = web_app.register_configured_tools(web_app.client)
+
+    assert "email" not in registered
+    assert "wolfram_alpha" in registered
+    assert web_app.client._tool_registry.get_tool("email") is None
+    assert "Could not set up the email tool" in caplog.text

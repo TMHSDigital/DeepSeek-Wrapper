@@ -214,7 +214,13 @@ def register_configured_tools(client, changed=None):
         if changed is not None and not (reads & set(changed)):
             continue
         if all(os.getenv(name) for name in required):
-            client.register_tool(build_tool(kind))
+            try:
+                tool = build_tool(kind)
+            except Exception as e:
+                # A bad setting disables this tool; it must not stop the app.
+                logger.error("Could not set up the %s tool: %s", kind, e)
+                continue
+            client.register_tool(tool)
             registered.append(kind)
     return registered
 
@@ -357,6 +363,10 @@ def is_json_request(request: Request) -> bool:
     return content_type.split(";")[0].strip().lower() == "application/json"
 
 
+def is_valid_port(value):
+    return value.isascii() and value.isdigit() and 1 <= int(value) <= 65535
+
+
 def quote_env_value(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -415,6 +425,9 @@ async def save_api_keys(request: Request):
                 value = value.strip()
                 if _CONTROL_CHARS.search(value):
                     return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
+                if key == "EMAIL_SMTP_PORT" and not is_valid_port(value):
+                    return JSONResponse({"success": False, "error": "EMAIL_SMTP_PORT must be a number from 1 to 65535"},
+                                        status_code=400)
                 api_keys[key] = value
 
         # Update .env file
