@@ -365,13 +365,17 @@ class DeepSeekClient:
 
     @retry()
     def generate_text(self, prompt: str, **kwargs) -> str:
-        """Synchronously generate text from DeepSeek."""
+        """Text (FIM) completion via {base_url}/completions.
+
+        DeepSeek serves this endpoint only on the beta base URL
+        (https://api.deepseek.com/beta); use chat_completion for chat.
+        """
         url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
         return self._post(url, payload, "text")
 
     @retry()
     async def async_generate_text(self, prompt: str, **kwargs) -> str:
-        """Asynchronously generate text from DeepSeek."""
+        """Asynchronous generate_text; needs the beta base URL too."""
         url, payload = self._request("completions", "prompt", prompt, 256, kwargs)
         return await self._apost(url, payload, "text")
 

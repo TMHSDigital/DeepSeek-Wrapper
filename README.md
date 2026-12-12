@@ -175,16 +175,19 @@ For detailed installation instructions, see the [Getting Started Guide](docs/get
 ```python
 from deepseek_wrapper import DeepSeekClient
 client = DeepSeekClient()
-result = client.generate_text("Hello world!", max_tokens=32)
-print(result)
+reply = client.chat_completion([{"role": "user", "content": "Hello world!"}])
+print(reply)
 
 # Async usage
 import asyncio
 async def main():
-    result = await client.async_generate_text("Hello async world!", max_tokens=32)
-    print(result)
+    reply = await client.async_chat_completion([{"role": "user", "content": "Hello async world!"}])
+    print(reply)
 # asyncio.run(main())
 ```
+
+`generate_text` calls DeepSeek's FIM (fill-in-the-middle) completion endpoint, which is in beta and only
+served on the beta base URL: `DeepSeekClient(DeepSeekConfig(base_url="https://api.deepseek.com/beta"))`.
 
 ### Real-Time Date Awareness
 

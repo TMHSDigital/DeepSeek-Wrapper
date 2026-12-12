@@ -46,15 +46,19 @@ client = DeepSeekClient(config)
 
 - **generate_text**(prompt: str, **kwargs) -> str
   
-  Generate text completion for a prompt.
+  Text completion (DeepSeek's FIM completion, in beta). It posts to `{base_url}/completions`,
+  which DeepSeek serves only on the beta base URL, so create the client with
+  `DeepSeekConfig(base_url="https://api.deepseek.com/beta")`. For ordinary chat, use
+  `chat_completion`.
   
   ```python
-  result = client.generate_text("Hello, world!", max_tokens=100)
+  beta = DeepSeekClient(DeepSeekConfig(base_url="https://api.deepseek.com/beta"))
+  result = beta.generate_text("def fib(n):", max_tokens=100)
   ```
 
 - **async_generate_text**(prompt: str, **kwargs) -> str
   
-  Asynchronously generate text completion.
+  Asynchronous `generate_text`; needs the same beta base URL.
   
   ```python
   result = await client.async_generate_text("Hello, world!", max_tokens=100)
