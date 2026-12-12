@@ -90,7 +90,7 @@ The wrapper itself is open-source and free to use. However, you'll need a DeepSe
 Rate limits are determined by DeepSeek's API policies. The wrapper itself doesn't impose additional limits.
 
 ### How can I monitor my API usage and costs?
-You can track your API usage through the DeepSeek platform dashboard. The wrapper doesn't currently include built-in usage monitoring.
+The web UI shows the tokens each reply used under the reply (input and output, summed over tool calls). For totals and costs, use the DeepSeek platform dashboard.
 
 ## Security
 

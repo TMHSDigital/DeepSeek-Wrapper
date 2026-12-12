@@ -120,3 +120,15 @@ def test_tools_used_are_saved_and_shown_under_the_reply(web_app, web_client, mod
 
     assert events[-1]["message"]["tools"] == [{"name": "weather", "arguments": {"location": "Paris"}, "success": True}]
     assert "Tools used: weather(location: Paris) ok" in web_client.get("/").text
+
+
+def test_token_usage_is_summed_and_shown(web_app, web_client, model):
+    model["events"] = [
+        {"type": "usage", "prompt_tokens": 100, "completion_tokens": 5},
+        {"type": "content", "text": "Done."},
+        {"type": "usage", "prompt_tokens": 1200, "completion_tokens": 40},
+    ]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "go"}))
+
+    assert events[-1]["message"]["usage"] == {"prompt_tokens": 1300, "completion_tokens": 45}
+    assert "1,345 tokens (1,300 in, 45 out)" in web_client.get("/").text

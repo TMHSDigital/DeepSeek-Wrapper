@@ -190,3 +190,12 @@ async def test_a_stream_closed_before_it_finished_is_an_error(client):
     use_transport(client, [cut])
     with pytest.raises(DeepSeekAPIError, match="closed before the reply was complete"):
         await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+
+
+@pytest.mark.asyncio
+async def test_usage_is_requested_and_reported(client):
+    requests = use_transport(client, [sse(delta(content="Hi"),
+                                          {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3}})])
+    events = await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+    assert requests[0]["stream_options"] == {"include_usage": True}
+    assert {"type": "usage", "prompt_tokens": 12, "completion_tokens": 3} in events

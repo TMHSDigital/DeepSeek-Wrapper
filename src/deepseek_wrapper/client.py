@@ -530,6 +530,7 @@ class DeepSeekClient:
 
         Yields ``{"type": "content", "text": ...}`` for answer text,
         ``{"type": "reasoning", "text": ...}`` for reasoning text,
+        ``{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}``,
         ``{"type": "finish", "reason": ...}`` with the API's finish_reason
         (``"length"`` means the reply was cut off), and, when
         the model asks for tools, one final
@@ -541,6 +542,8 @@ class DeepSeekClient:
             "messages": messages,
             "max_tokens": kwargs.get("max_tokens", 256),
             "stream": True,  # Enable streaming
+            # Ask for token counts in a final chunk (yielded as a "usage" event).
+            "stream_options": {"include_usage": True},
             **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream", "tools")},
         }
         if tools:
@@ -551,6 +554,7 @@ class DeepSeekClient:
 
         calls: Dict[int, Dict[str, str]] = {}
         finish_reason = None
+        usage = None
         try:
             async with self._async_client.stream('POST', url, json=payload, headers=self._headers) as resp:
                 if resp.status_code == 401:
@@ -577,6 +581,8 @@ class DeepSeekClient:
                         except ValueError as e:
                             logger.error(f"Error processing chunk: {e}")
                             continue
+                        if chunk_data.get("usage"):
+                            usage = chunk_data["usage"]
                         choices = chunk_data.get("choices") or []
                         if not choices:
                             continue
@@ -604,6 +610,9 @@ class DeepSeekClient:
         except Exception as e:
             raise DeepSeekAPIError(self._transport_error_message(e)) from e
 
+        if usage:
+            yield {"type": "usage", "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                   "completion_tokens": int(usage.get("completion_tokens") or 0)}
         if finish_reason:
             yield {"type": "finish", "reason": finish_reason}
         if calls:

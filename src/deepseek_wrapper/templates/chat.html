@@ -565,6 +565,16 @@
                                 note.appendChild(em);
                                 assistantMsgElement.appendChild(note);
                             }
+                            if (data.message.usage) {
+                                const u = data.message.usage;
+                                const prompt = u.prompt_tokens || 0, completion = u.completion_tokens || 0;
+                                const note = document.createElement('p');
+                                note.className = 'usage-note';
+                                note.style.cssText = 'font-size:0.8em;opacity:0.6;margin-top:0.25em';
+                                note.textContent = `${(prompt + completion).toLocaleString('en-US')} tokens ` +
+                                    `(${prompt.toLocaleString('en-US')} in, ${completion.toLocaleString('en-US')} out)`;
+                                assistantMsgElement.appendChild(note);
+                            }
                             if (data.message.truncated) {
                                 const note = document.createElement('p');
                                 note.className = 'stopped-note';

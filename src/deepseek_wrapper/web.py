@@ -534,6 +534,8 @@ def render_history(history):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
             if msg.get("tools"):
                 msg["content_html"] += tools_used_html(msg["tools"])
+            if msg.get("usage"):
+                msg["content_html"] += usage_html(msg["usage"])
             if msg.get("error"):
                 msg["content_html"] += ('<p class="stopped-note"><em>Error communicating with AI: '
                                         f'{html.escape(msg["error"])}</em></p>')
@@ -560,6 +562,16 @@ def tools_used_html(tools):
         parts.append(html.escape(f"{tool.get('name')}({args}) {mark}"))
     return ('<p class="tools-used" style="font-size:0.85em;opacity:0.75;margin-top:0.5em">'
             '<em>Tools used: ' + "; ".join(parts) + '</em></p>')
+
+
+def usage_text(usage):
+    prompt, completion = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+    return f"{prompt + completion:,} tokens ({prompt:,} in, {completion:,} out)"
+
+
+def usage_html(usage):
+    return ('<p class="usage-note" style="font-size:0.8em;opacity:0.6;margin-top:0.25em">'
+            + html.escape(usage_text(usage)) + '</p>')
 
 
 def is_upload_message(msg):
@@ -902,6 +914,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 stopped = False
                 finish_reason = None
                 tools_used = []
+                usage = {}
                 async for event in stream_reply_events(formatted_history):
                     # The browser closed the stream (Stop button, reload): stop asking
                     # the API for more and keep what has arrived so far.
@@ -925,6 +938,11 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                         continue
                     if event["type"] == "finish":
                         finish_reason = event["reason"]
+                        continue
+                    if event["type"] == "usage":
+                        # Summed over tool rounds: each round is a separate request.
+                        for field in ("prompt_tokens", "completion_tokens"):
+                            usage[field] = usage.get(field, 0) + event.get(field, 0)
                         continue
                     if event["type"] != "content":
                         continue
@@ -952,6 +970,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     complete_msg["reasoning"] = reasoning
                 if tools_used:
                     complete_msg["tools"] = tools_used
+                if usage:
+                    complete_msg["usage"] = usage
                 if stopped:
                     complete_msg["stopped"] = True
                 elif finish_reason in TRUNCATED_REASONS:
