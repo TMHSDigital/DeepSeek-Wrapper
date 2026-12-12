@@ -237,3 +237,20 @@ def test_a_tool_with_a_bad_setting_is_skipped_at_startup(web_app, monkeypatch, c
     assert "wolfram_alpha" in registered
     assert web_app.client._tool_registry.get_tool("email") is None
     assert "Could not set up the email tool" in caplog.text
+
+
+def test_email_templates_come_from_email_template_dir(web_app, monkeypatch, tmp_path):
+    (tmp_path / "hello.txt").write_text("Hi {name}", encoding="utf-8")
+    monkeypatch.setenv("EMAIL_TEMPLATE_DIR", str(tmp_path))
+
+    tool = web_app.build_tool("email")
+
+    assert tool.template_dir == str(tmp_path)
+    assert "hello" in tool.templates
+
+
+def test_email_templates_default_to_the_working_directory(web_app, monkeypatch, tmp_path):
+    monkeypatch.delenv("EMAIL_TEMPLATE_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    assert web_app.build_tool("email").template_dir == str(tmp_path / "email_templates")

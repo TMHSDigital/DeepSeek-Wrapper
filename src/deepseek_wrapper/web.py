@@ -198,7 +198,7 @@ TOOL_SETTINGS = {
 def build_tool(kind):
     from deepseek_wrapper.tools import WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool
     if kind == "email":
-        return EmailTool(template_dir=os.path.abspath("./email_templates"))
+        return EmailTool(template_dir=os.path.abspath(os.getenv("EMAIL_TEMPLATE_DIR") or "./email_templates"))
     return {"web_search": WebSearchTool, "weather": WeatherTool, "wolfram_alpha": WolframAlphaTool}[kind]()
 
 
