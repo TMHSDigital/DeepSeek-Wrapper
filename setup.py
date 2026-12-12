@@ -16,16 +16,18 @@ setup(
         "httpx>=0.27.0",
         "python-dotenv>=1.0.1",
         "pytz>=2024.1",
-        "requests>=2.32.0",
+        "requests>=2.33.0",
     ],
     extras_require={
         # Web UI: uvicorn deepseek_wrapper.web:app
         "web": [
             "fastapi>=0.110.0",
+            # Minimums are the first releases with the security fixes the web UI relies on.
+            "starlette>=1.3.1",
             "uvicorn[standard]>=0.29.0",
             "jinja2>=3.1.2",
-            "markdown>=3.4.0",
-            "python-multipart>=0.0.6",
+            "markdown>=3.8.1",
+            "python-multipart>=0.0.31",
             "itsdangerous>=2.1.2",
         ],
         # Text extraction from uploaded PDF and Word files

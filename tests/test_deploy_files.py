@@ -20,3 +20,18 @@ def test_deployment_guide_only_uses_files_that_exist():
     guide = (ROOT / "docs" / "deployment.md").read_text(encoding="utf-8")
     for name in ("Dockerfile", "docker-compose.yml", "Procfile"):
         assert name in guide and (ROOT / name).exists()
+
+
+def test_dependency_minimums_include_the_security_fixes():
+    import re
+    setup = (ROOT / "setup.py").read_text(encoding="utf-8")
+    floors = dict(re.findall(r'"([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?>=([0-9.]+)"', setup))
+
+    def at_least(name, version):
+        have = tuple(int(x) for x in floors[name].split("."))
+        return have >= tuple(int(x) for x in version.split("."))
+
+    assert at_least("python-multipart", "0.0.31")
+    assert at_least("starlette", "1.3.1")
+    assert at_least("markdown", "3.8.1")
+    assert at_least("requests", "2.33.0")
