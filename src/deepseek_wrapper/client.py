@@ -323,7 +323,7 @@ class DeepSeekClient:
 
     @staticmethod
     def _read_response(resp: httpx.Response, kind: str) -> Any:
-        """Read a model list or extract the first completion from a response."""
+        """Read a model list or extract the first completion."""
         try:
             if resp.status_code == 401:
                 raise DeepSeekAuthError("Invalid or missing API key.")
