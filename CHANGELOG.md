@@ -4,6 +4,42 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changes
+
+- The email tool sends real email only when `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; unset, empty or unknown values are a dry run, also when the tool is used as a library. (#88)
+- Every client method defaults to `max_tokens=1024` (streaming and `generate_text` used 256). (#120)
+- Web search needs both `SEARCH_API_KEY` and `SEARCH_ENGINE_ID` to be registered. (#85)
+- The email tool's `save_draft` action and the unused `user_name`/`user_avatar` parameters of `/chat/stream` are removed. (#120)
+- `chat_completion` and `generate_text` raise `DeepSeekAPIError` for a response without choices instead of returning it. (#117)
+- Only files the app stored in `UPLOAD_DIR` are served or cleaned up. (#89)
+- Message timestamps are ISO 8601 in UTC and shown in the reader's time zone. (#69)
+
+### Added
+
+- `chat_completion_full` / `async_chat_completion_full` (reasoning, usage, finish reason) and synchronous `chat_completion_stream`. (#112)
+- Replies show the tools they used and their token usage, and are marked when cut off by the length limit. (#109, #111, #92)
+- Settings: temperature and maximum reply length; fields for the search engine ID, Wolfram Alpha App ID and SMTP port. (#110, #85)
+- Uploads accept Markdown, CSV, JSON, YAML, logs and code files; image uploads say the model cannot read them. (#113)
+- `MAX_CONTEXT_TOKENS` limits how much history is sent with each message. (#96)
+- `Dockerfile`, `docker-compose.yml` and `Procfile`. (#99)
+- `DeepSeekAPIError` and `DeepSeekAuthError` are exported from the package. (#68)
+
+### Fixes
+
+- The weather tool calls the API when a key is set, reports API errors as failures, uses the location's time zone and accepts postcodes with a country code. (#74, #76, #77, #78)
+- Email to BCC recipients is delivered; port 465 uses implicit TLS. (#79, #120)
+- A `config.json` that cannot be parsed is no longer overwritten, and writes are atomic. (#80)
+- "Extract answer only" no longer cuts replies to fragments. (#81)
+- Regenerate and Edit after an upload act on the typed message. (#82)
+- Code-block Copy buttons work, and replies look the same before and after a reload. (#83, #106)
+- A failed reply keeps its partial text and is not sent back to the model as an answer. (#87)
+- Clear messages for timeouts, failed uploads, quota errors and failed Settings saves. (#91, #93, #118, #114)
+- Tools passed as `tools=[...]` are run. (#86)
+- Text uploads in UTF-16 or Windows-1252 are read correctly; large PDFs are parsed off the event loop. (#90, #95)
+- Other fixes: #84, #94, #100, #103, #115, #116, #119, #121, #122, and others since v0.2.1 (#66, #67, #70, #71, #73).
+
 ## [0.2.1] - 2026-12-11
 
 ### Fixes
@@ -33,7 +69,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Python 3.10 or newer is required. (18065e0)
 - The default model is now `deepseek-flash`; `deepseek-v4-pro` is the other built-in choice. `deepseek-chat` and `deepseek-reasoner` are retired by DeepSeek and are replaced with the default, with a warning. The model list comes from the API when it is reachable. (5739482)
-- The web UI's dependencies moved to an extra: install with `pip install "deepseek-wrapper[web]"` (and `[files]` for PDF and Word uploads). (06d734d)
+- The web UI's dependencies moved to an extra: from a clone, install with `pip install -e ".[web]"` (and `[files]` for PDF and Word uploads). The package is not published on PyPI. (06d734d)
 - `config.json` is read from the working directory, or from `DEEPSEEK_CONFIG_FILE`, and is no longer created or rewritten on load. Settings follow one order: argument, environment variable, `config.json`, default. (10f64be)
 - `.env` and uploads now live in the working directory instead of the installed package. Uploads can be moved with `UPLOAD_DIR`. (efcdbc9)
 - The email tool sends only to addresses in `EMAIL_ALLOWED_RECIPIENTS`, which defaults to the account's own address. (de53166)

@@ -6,7 +6,7 @@
 DeepSeek Wrapper is a modern web interface and client library for interacting with DeepSeek's AI models. It provides a user-friendly chat interface, document processing capabilities, and a clean API for developers.
 
 ### Which DeepSeek models are supported?
-The wrapper supports all the latest DeepSeek models for chat, completion, and embeddings. You can configure which model you want to use through environment variables or the API.
+The wrapper supports the current DeepSeek chat models (and FIM completion on the beta base URL); there is no embeddings support. You can configure which model you want to use through environment variables or the API.
 
 ### Do I need a DeepSeek API key?
 Yes, you need an API key from DeepSeek to use this wrapper. You can obtain one by signing up at [https://platform.deepseek.com](https://platform.deepseek.com).
@@ -34,7 +34,7 @@ No, the wrapper needs to connect to the DeepSeek API servers, which requires an 
 ## Usage
 
 ### How do I start a new conversation?
-In the web UI, click the "New Chat" button in the sidebar. Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
+In the web UI, click the reset icon next to Send (or choose "Reset Conversation" in the Ctrl+K command palette). Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
 
 ### Can I upload files to provide context?
 Yes, you can upload PDF, DOCX, and TXT files using the file upload button next to the input field. The content will be processed and included in the context for your next message.
@@ -43,7 +43,7 @@ Yes, you can upload PDF, DOCX, and TXT files using the file upload button next t
 In the web UI, click the settings icon and enter your system prompt in the appropriate field. In the API, include the `system_prompt` parameter in your request.
 
 ### Can I export my conversations?
-Currently, there's no built-in export feature. X Planned for a future release.
+Yes: the Export button in the header (or Alt+E) downloads the conversation as a Markdown file.
 
 ## Troubleshooting
 
@@ -64,7 +64,7 @@ Currently, there's no built-in export feature. X Planned for a future release.
 
 ### File uploads aren't working
 - Ensure the file is in a supported format (PDF, DOCX, TXT)
-- Check that the file size is within the limits (default is 10MB)
+- Check that the file size is within the limit (20 MB)
 - Verify that the uploads directory exists and is writable
 
 ## Development
@@ -115,7 +115,10 @@ What the app keeps:
 - **Chat history**: in the server's memory only, until New Chat or a restart.
 - **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted by New Chat or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
 - **Settings**: keys saved from the Settings panel go to `.env`; other settings to `config.json`.
-- **Logs**: message content is never logged.
+- **Browser storage**: your avatar, system prompt and display preferences stay in the browser's local storage until you clear it; New Chat does not remove them.
+- **Tool results**: cached in the server's memory for 5 minutes (until a restart); Settings → Tools can clear them.
+- **Logs**: the app does not log message text. The web server's access log does record the address of each
+  streamed reply, which currently includes the message (see issue #29).
 
 ### Are my API keys protected?
 API keys are stored in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform. 

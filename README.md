@@ -35,7 +35,7 @@
 | [Deployment Guide](docs/deployment.md) | Deployment options and configurations |
 | [FAQ](docs/faq.md) | Frequently asked questions, including [what data goes where](docs/faq.md#what-data-goes-where) |
 
-For DeepSeek AI model capabilities, see [DeepSeek documentation](docs/deepseek-docs.md).
+For the parts of the DeepSeek API this wrapper uses, see [DeepSeek API notes](docs/deepseek-docs.md); the full reference is at https://api-docs.deepseek.com/.
 
 ## Version Progress
 

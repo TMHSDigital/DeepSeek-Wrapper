@@ -23,64 +23,47 @@
 
 ## Installation
 
-<div style="padding: 0; border-left: 4px solid #4A90E2;">
-  <div style="padding: 10px 15px;">
-    <p><strong>1. Clone the repository or download the source code</strong></p>
-    
-    ```bash
-    git clone https://github.com/TMHSDigital/DeepSeek-Wrapper.git
-    cd DeepSeek-Wrapper
-    ```
-  </div>
-</div>
+**1. Clone the repository or download the source code**
 
-<div style="padding: 0; border-left: 4px solid #4A90E2; margin-top: 15px;">
-  <div style="padding: 10px 15px;">
-    <p><strong>2. Create a virtual environment (recommended)</strong></p>
-    
-    ```bash
-    # On Windows
-    python -m venv .venv
-    .\.venv\Scripts\activate
+```bash
+git clone https://github.com/TMHSDigital/DeepSeek-Wrapper.git
+cd DeepSeek-Wrapper
+```
 
-    # On macOS/Linux
-    python -m venv .venv
-    source .venv/bin/activate
-    ```
-  </div>
-</div>
+**2. Create a virtual environment (recommended)**
 
-<div style="padding: 0; border-left: 4px solid #4A90E2; margin-top: 15px;">
-  <div style="padding: 10px 15px;">
-    <p><strong>3. Install the required dependencies</strong></p>
-    
-    ```bash
-    pip install -r requirements.txt
-    ```
+```bash
+# On Windows
+python -m venv .venv
+.\.venv\Scripts\activate
 
-    This installs the package itself in editable mode, with the web UI, PDF/Word extraction and development extras.
-  </div>
-</div>
+# On macOS/Linux
+python -m venv .venv
+source .venv/bin/activate
+```
 
-<div style="padding: 0; border-left: 4px solid #4A90E2; margin-top: 15px; margin-bottom: 25px;">
-  <div style="padding: 10px 15px;">
-    <p><strong>4. Set up environment variables</strong></p>
-    <ul>
-      <li>Copy the <code>.env.example</code> file to <code>.env</code> (if present), or create a new <code>.env</code> file</li>
-      <li>Open the <code>.env</code> file and add your DeepSeek API key:</li>
-    </ul>
-    
-    ```
-    DEEPSEEK_API_KEY=your_api_key_here
-    ```
-    
-    Windows PowerShell quickstart to create <code>.env</code>:
-    
-    ```powershell
-    "DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
-    ```
-  </div>
-</div>
+**3. Install the required dependencies**
+
+```bash
+pip install -r requirements.txt
+```
+
+This installs the package itself in editable mode, with the web UI, PDF/Word extraction and development extras.
+
+**4. Set up environment variables**
+
+- Copy the `.env.example` file to `.env`, or create a new `.env` file
+- Open the `.env` file and add your DeepSeek API key:
+
+```
+DEEPSEEK_API_KEY=your_api_key_here
+```
+
+Windows PowerShell quickstart to create `.env`:
+
+```powershell
+"DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
+```
 
 ## Running the Application
 
