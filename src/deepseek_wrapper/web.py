@@ -560,8 +560,28 @@ def is_upload_message(msg):
     return "file" in msg or bool(msg.get("upload_text"))
 
 
-def build_api_messages(history, system_prompt=None):
-    """Messages for the API: a system prompt, then the chat history without upload markers."""
+def max_context_tokens():
+    """Rough token budget for the history sent with each request (MAX_CONTEXT_TOKENS)."""
+    try:
+        return max(1000, int(os.getenv("MAX_CONTEXT_TOKENS", "64000")))
+    except ValueError:
+        logger.warning("MAX_CONTEXT_TOKENS is not a number; using 64000")
+        return 64000
+
+
+def estimate_tokens(text):
+    """A cautious token estimate: about 4 ASCII characters per token, 1 per other character."""
+    text = text or ""
+    non_ascii = sum(1 for ch in text if ord(ch) > 127)
+    return (len(text) - non_ascii) // 4 + non_ascii + 4
+
+
+def build_api_messages(history, system_prompt=None, budget=None):
+    """Messages for the API: a system prompt, then the chat history without upload markers.
+
+    Only the newest messages that fit in the token budget (MAX_CONTEXT_TOKENS)
+    are sent, so a long conversation does not outgrow the model's context.
+    """
     if system_prompt:
         system = f"{system_prompt}\n\n{get_date_context()}"
     else:
@@ -570,7 +590,7 @@ def build_api_messages(history, system_prompt=None):
             "You can access current date and time information when needed.\n\n"
             f"{get_date_context()}"
         )
-    messages = [{"role": "system", "content": system}]
+    messages = []
     for msg in history:
         # File markers are for display; the extracted text is a separate user message.
         # A reply that failed before any text arrived has nothing to send.
@@ -578,7 +598,17 @@ def build_api_messages(history, system_prompt=None):
             continue
         if "role" in msg and "content" in msg and "file" not in msg:
             messages.append({"role": msg["role"], "content": msg["content"]})
-    return messages
+    remaining = (budget or max_context_tokens()) - estimate_tokens(system)
+    kept = 0
+    for msg in reversed(messages):
+        remaining -= estimate_tokens(msg["content"])
+        if remaining < 0:
+            break
+        kept += 1
+    if kept < len(messages):
+        logger.info("Leaving out the %d oldest messages to stay within MAX_CONTEXT_TOKENS",
+                    len(messages) - kept)
+    return [{"role": "system", "content": system}] + messages[len(messages) - kept:]
 
 
 async def collect_reply(messages):

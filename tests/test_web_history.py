@@ -182,3 +182,20 @@ def test_rendered_messages_carry_their_timestamp(web_app, web_client, stream_rep
     page = web_client.get("/").text
 
     assert page.count('data-time="20') == 2  # the user message and the reply
+
+
+def test_old_messages_are_left_out_beyond_the_token_budget(web_app):
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"message {i} " + "x" * 400}
+               for i in range(40)]
+    messages = web_app.build_api_messages(history, budget=1500)
+
+    assert messages[0]["role"] == "system"
+    contents = [m["content"] for m in messages[1:]]
+    assert contents and contents[-1].startswith("message 39 ")
+    assert len(contents) < 40
+    assert all(c.startswith(f"message {i} ") for i, c in zip(range(40 - len(contents), 40), contents))
+
+
+def test_short_conversations_are_sent_whole(web_app):
+    history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
+    assert [m["content"] for m in web_app.build_api_messages(history)[1:]] == ["hi", "hello"]
