@@ -468,6 +468,10 @@ async def save_api_keys(request: Request):
 
         # Validate data
         api_keys = {}
+        not_text = sorted(k for k, v in data.items() if v is not None and not isinstance(v, str))
+        if not_text:
+            return JSONResponse({"success": False, "error": f"Setting(s) must be text: {', '.join(not_text)}"},
+                                status_code=400)
         for key, value in data.items():
             if value and isinstance(value, str):
                 value = value.strip()

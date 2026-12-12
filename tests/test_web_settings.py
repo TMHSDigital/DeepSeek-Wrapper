@@ -342,3 +342,15 @@ def test_tool_settings_come_from_the_tool_classes(web_app):
         source = Path(__import__(cls.__module__, fromlist=["x"]).__file__).read_text(encoding="utf-8")
         read = set(re.findall(r'getenv\("((?:SEARCH|OPENWEATHERMAP|WOLFRAM|EMAIL_(?:SMTP|USER|PASS))[A-Z_]*)"', source))
         assert read <= set(cls.settings), (cls.name, read - set(cls.settings))
+
+
+def test_non_text_values_are_refused_by_name(web_client):
+    resp = web_client.post("/save_api_keys", json={"EMAIL_SMTP_PORT": 587, "SEARCH_API_KEY": "k"})
+    assert resp.status_code == 400 and "EMAIL_SMTP_PORT" in resp.json()["error"]
+
+
+def test_settings_modal_reports_failed_saves(web_client):
+    script = web_client.get("/static/settings-modal.js").text
+    save = script[script.index("window.saveSettingsModal"):script.index("// Save API keys")]
+    assert "showToast('Not saved: '" in save
+    assert save.index("if (errors.length)") < save.index("showToast('Settings saved successfully')")

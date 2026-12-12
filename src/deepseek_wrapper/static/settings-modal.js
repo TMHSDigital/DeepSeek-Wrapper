@@ -125,7 +125,7 @@ window.closeSettingsModal = function() {
 // Save settings from the modal
 window.saveSettingsModal = async function() {
     // Handle model selection
-    await saveModelSelection();
+    const modelSaved = await saveModelSelection();
     
     const username = document.getElementById('settings-username').value || 'User';
     const avatar = document.getElementById('settings-avatar').value || 'U';
@@ -157,21 +157,22 @@ window.saveSettingsModal = async function() {
     localStorage.setItem('ds_auto_scroll', autoScroll);
     localStorage.setItem('ds_details_default', detailsDefault);
     
-    // Save extract_answer_only setting to config
-    try {
-        await fetch('/api/set-config', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                key: 'extract_answer_only',
-                value: extractAnswerOnly
-            })
-        });
-    } catch (error) {
-        console.error('Error saving extract_answer_only setting:', error);
+    // Server-side settings: collect any error so the user is told what was not saved.
+    const errors = modelSaved === false ? ['Could not save the model'] : [];
+    async function setConfig(key, value) {
+        try {
+            const response = await fetch('/api/set-config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({key: key, value: value})
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) errors.push(data.error || ('Could not save ' + key));
+        } catch (error) {
+            errors.push('Could not save ' + key + ' (network error)');
+        }
     }
+    await setConfig('extract_answer_only', extractAnswerOnly);
     
     // Generation settings (left unchanged when the field is empty)
     for (const [id, key, parse] of [['model-temperature', 'temperature', parseFloat],
@@ -179,25 +180,24 @@ window.saveSettingsModal = async function() {
         const field = document.getElementById(id);
         if (!field || field.value === '') continue;
         const value = parse(field.value);
-        if (Number.isNaN(value)) continue;
-        try {
-            await fetch('/api/set-config', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({key: key, value: value})
-            });
-        } catch (error) {
-            console.error('Error saving ' + key + ':', error);
+        if (Number.isNaN(value)) {
+            errors.push(key + ' must be a number');
+            continue;
         }
+        await setConfig(key, value);
     }
 
     // Also save API keys to server
-    await saveApiKeys();
-    
-    // Close modal
+    const keysSaved = await saveApiKeys();
+    if (keysSaved !== true) errors.push(keysSaved);
+
+    if (errors.length) {
+        // Keep the modal open so the user can correct the value.
+        showToast('Not saved: ' + errors.join('; '), 'error');
+        return;
+    }
+
     closeSettingsModal();
-    
-    // Optional: Show a toast/notification
     showToast('Settings saved successfully');
     
     // Update UI with new settings
@@ -395,13 +395,14 @@ async function saveApiKeys() {
                 return true;
             } else {
                 console.error('Failed to save API keys:', data.error);
-                return false;
+                return data.error || 'Saving the tool settings failed';
             }
         } catch (error) {
             console.error('Error saving API keys:', error);
-            return false;
+            return 'Saving the tool settings failed (network error)';
         }
     }
+    return true;
 }
 
 // Show a toast notification
