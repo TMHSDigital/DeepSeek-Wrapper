@@ -702,25 +702,49 @@ def decode_text(data):
         return text, "The file is not UTF-8; it was read as Windows-1252, so some characters may be wrong."
 
 
-def extract_text_from_file(file_path, content_type):
-    """Text of an uploaded document and a note for the user (or None), or (None, None)."""
+def read_pdf_text(file_path, enough_chars):
+    """Text of a PDF's pages, stopping once there is more than enough_chars.
+
+    Returns (text, complete): complete is False when pages were left unread.
+    """
+    with open(file_path, 'rb') as f:
+        reader = PdfReader(f)
+        pages, total = [], 0
+        for number, page in enumerate(reader.pages, 1):
+            text = page.extract_text() or ''
+            pages.append(text)
+            total += len(text) + 1
+            if total > enough_chars and number < len(reader.pages):
+                return '\n'.join(pages), False
+        return '\n'.join(pages), True
+
+
+def extract_upload(file_path):
+    """(text, note, complete) for an uploaded file; complete is False when reading stopped early."""
     ext = os.path.splitext(file_path)[1].lower()
     try:
         if ext == '.txt':
             with open(file_path, 'rb') as f:
-                return decode_text(f.read())
+                return (*decode_text(f.read()), True)
         elif ext == '.pdf' and PdfReader:
-            with open(file_path, 'rb') as f:
-                reader = PdfReader(f)
-                return '\n'.join(page.extract_text() or '' for page in reader.pages), None
+            text, complete = read_pdf_text(file_path, MAX_FILE_CHARS)
+            return text, None, complete
         elif ext == '.docx' and docx:
             doc = docx.Document(file_path)
-            return '\n'.join(p.text for p in doc.paragraphs), None
+            return '\n'.join(p.text for p in doc.paragraphs), None, True
         else:
-            return None, None
+            return None, None, True
     except Exception as e:
         logger.error("Failed to extract text from %s: %s", os.path.basename(file_path), e, exc_info=True)
-        return None, None
+        return None, None, True
+
+
+def store_upload(data, file_location):
+    """Blocking part of /upload, run in a worker thread: clean up, write, extract."""
+    purge_old_uploads()
+    with open(file_location, "wb") as f:
+        f.write(data)
+    return extract_upload(file_location)
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), request: Request = None):
@@ -729,13 +753,11 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     if target is None:
         return JSONResponse({"error": "File type not allowed"}, status_code=400)
     stored_name, file_location = target
-    purge_old_uploads()
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         return JSONResponse({"error": "File too large"}, status_code=413)
-    with open(file_location, "wb") as f:
-        f.write(data)
-    extracted_text, note = extract_text_from_file(file_location, file.content_type)
+    # Writing and parsing (PDF, DOCX) can take seconds: keep it off the event loop.
+    extracted_text, note, complete = await asyncio.to_thread(store_upload, data, file_location)
     warning = note or (extraction_warning(stored_name) if not extracted_text else None)
     truncated = bool(extracted_text) and len(extracted_text) > MAX_FILE_CHARS
     # Add file message to chat history if session is available
@@ -752,8 +774,12 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
             content = f"[File: {original_name}]\n\n{extracted_text[:MAX_FILE_CHARS]}"
             if truncated:
                 # Tell the model it has only part of the file.
-                content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} of "
-                            f"{len(extracted_text):,} characters of the file.]")
+                if complete:
+                    content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} of "
+                                f"{len(extracted_text):,} characters of the file.]")
+                else:
+                    content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} "
+                                "characters of a longer file.]")
             history.append({
                 "role": "user",
                 "content": content,

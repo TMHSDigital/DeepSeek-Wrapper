@@ -76,7 +76,7 @@ See the [CONTRIBUTING.md](CONTRIBUTING.md) file for guidelines on how to contrib
 Yes, the frontend is built with HTML, CSS, and JavaScript. You can modify or extend it by editing the templates and static files.
 
 ### How do I add support for a new file format?
-Add support in `src/deepseek_wrapper/web.py` within `extract_text_from_file` to parse the new type, and extend upload handling if needed.
+Add the extension to `ALLOWED_UPLOAD_EXTENSIONS` in `src/deepseek_wrapper/web.py` and to the file input's `accept` list in `templates/chat.html`, then read its text in `extract_upload`.
 
 ### Is there an API for programmatic access?
 Yes. Use the Python client API, or the implemented FastAPI endpoints documented in the [API Reference](api-reference.md). Some broader REST endpoints are X planned.

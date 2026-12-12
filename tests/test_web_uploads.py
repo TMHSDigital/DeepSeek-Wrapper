@@ -239,3 +239,40 @@ def test_images_get_no_text_warning(web_client):
 def test_page_shows_the_servers_upload_error(web_client):
     page = web_client.get("/").text
     assert "JSON.parse(xhr.responseText).error" in page
+
+
+def test_pdf_reading_stops_once_there_is_enough_text(web_app, monkeypatch):
+    read = []
+
+    class Page:
+        def __init__(self, n):
+            self.n = n
+
+        def extract_text(self):
+            read.append(self.n)
+            return "x" * 60
+
+    class Reader:
+        def __init__(self, f):
+            self.pages = [Page(n) for n in range(100)]
+
+    monkeypatch.setattr(web_app, "PdfReader", Reader)
+    monkeypatch.setattr(web_app, "MAX_FILE_CHARS", 100)
+    path = os.path.join(web_app.UPLOAD_DIR, "d" * 32 + ".pdf")
+    open(path, "wb").close()
+
+    text, note, complete = web_app.extract_upload(path)
+    assert complete is False and len(read) == 2 and len(text) > 100
+
+
+def test_upload_parsing_runs_in_a_worker_thread(web_app, web_client, monkeypatch):
+    calls = []
+    real = web_app.asyncio.to_thread
+
+    async def recording_to_thread(func, *args, **kwargs):
+        calls.append(func.__name__)
+        return await real(func, *args, **kwargs)
+
+    monkeypatch.setattr(web_app.asyncio, "to_thread", recording_to_thread)
+    resp = web_client.post("/upload", files={"file": ("a.txt", b"hello", "text/plain")})
+    assert resp.status_code == 200 and "store_upload" in calls
