@@ -9,6 +9,20 @@ from .base import Tool, ToolResult
 
 logger = logging.getLogger(__name__)
 
+QUOTA_REASONS = {"dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"}
+
+
+def is_quota_error(response) -> bool:
+    """True when a Google API error response says a quota or rate limit was reached."""
+    try:
+        error = (response.json() or {}).get("error") or {}
+    except Exception:
+        return False
+    reasons = {e.get("reason") for e in error.get("errors") or [] if isinstance(e, dict)}
+    details = {d.get("reason") for d in error.get("details") or [] if isinstance(d, dict)}
+    return bool((reasons | details) & QUOTA_REASONS) or "quota" in str(error.get("message", "")).lower()
+
+
 class WebSearchTool(Tool[Dict[str, Any]]):
     """Tool for searching the web for information."""
     
@@ -132,9 +146,12 @@ class WebSearchTool(Tool[Dict[str, Any]]):
                     self.logger.error(f"WebSearchTool: API key validation error (400): {error_reason}")
                     if 'API key' in error_reason:
                         self.has_valid_credentials = False
+            elif response.status_code == 403 and is_quota_error(response):
+                # Out of quota for now: the key itself is fine.
+                self.logger.warning("WebSearchTool: search quota exceeded during key validation")
             elif response.status_code == 403:
                 self.has_valid_credentials = False
-                self.logger.error("WebSearchTool: API key validation error (403): Forbidden - likely restrictions or quota exceeded")
+                self.logger.error("WebSearchTool: API key validation error (403): Forbidden - likely API key restrictions")
             else:
                 # Other error codes might not indicate an invalid key
                 self.logger.warning(f"WebSearchTool: API key validation returned status code {response.status_code}")
@@ -238,10 +255,15 @@ class WebSearchTool(Tool[Dict[str, Any]]):
                     last_error = f"Search API error: {error_reason if 'error_reason' in locals() else 'Bad Request'}"
                     break  # Don't retry on invalid key or bad request
                 
+                elif response.status_code == 403 and is_quota_error(response):
+                    self.logger.warning("Search API quota exceeded (403)")
+                    last_error = "Search quota exceeded; try again later"
+                    break  # Retrying now would hit the same quota
+                    
                 elif response.status_code == 403:
-                    self.logger.error("Search API error (403): Forbidden - likely API key restrictions or quota exceeded")
+                    self.logger.error("Search API error (403): Forbidden - likely API key restrictions")
                     self.has_valid_credentials = False
-                    last_error = "Search API access forbidden (quota exceeded or restricted key)"
+                    last_error = "Search API access forbidden (restricted or invalid key)"
                     break  # Don't retry on forbidden
                     
                 elif response.status_code == 429:

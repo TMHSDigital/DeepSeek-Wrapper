@@ -179,3 +179,31 @@ def test_search_timeouts_are_reported(monkeypatch, no_sleep):
     with patch(SEARCH_GET, side_effect=requests.exceptions.Timeout()):
         result = tool.run(query="python")
     assert not result.success and "timed out" in result.error
+
+
+QUOTA = {"error": {"code": 403, "message": "Quota exceeded for quota metric 'Queries'",
+                   "errors": [{"reason": "dailyLimitExceeded"}]}}
+
+
+def test_a_quota_403_keeps_the_key_valid(monkeypatch):
+    tool = search_tool(monkeypatch)
+    tool.has_valid_credentials = True
+    with patch(SEARCH_GET, return_value=response(403, QUOTA)):
+        assert tool._test_api_key() is True
+
+
+def test_a_quota_403_during_search_says_quota(monkeypatch, no_sleep):
+    tool = search_tool(monkeypatch)
+    tool.has_valid_credentials, tool.last_api_validation = True, 10**12
+    with patch(SEARCH_GET, return_value=response(403, QUOTA)):
+        result = tool.run(query="python")
+    assert not result.success and "quota" in result.error.lower()
+    assert tool.has_valid_credentials is True
+
+
+def test_other_403s_still_mark_the_key_invalid(monkeypatch):
+    tool = search_tool(monkeypatch)
+    tool.has_valid_credentials = True
+    with patch(SEARCH_GET, return_value=response(403, {"error": {"message": "API key not allowed",
+                                                                  "errors": [{"reason": "forbidden"}]}})):
+        assert tool._test_api_key() is False
