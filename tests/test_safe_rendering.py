@@ -68,22 +68,26 @@ def test_uploads_are_served_with_safe_headers(web_app, tmp_path):
     from starlette.applications import Starlette
     from starlette.routing import Mount
 
-    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    (tmp_path / "notes.txt").write_text("hello")
-    (tmp_path / "page.html").write_text("<p>hi</p>")
+    pic, notes = "a" * 32 + ".png", "b" * 32 + ".txt"
+    (tmp_path / pic).write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / notes).write_text("hello")
+    (tmp_path / ("c" * 32 + ".html")).write_text("<p>hi</p>")
+    (tmp_path / "report.txt").write_text("not an upload")
     app = Starlette(routes=[Mount("/uploads", app=web_app.UploadFiles(directory=str(tmp_path)))])
     client = TestClient(app)
 
-    image = client.get("/uploads/pic.png")
+    image = client.get(f"/uploads/{pic}")
     assert image.status_code == 200
     assert image.headers["x-content-type-options"] == "nosniff"
     assert "content-disposition" not in image.headers
 
-    text = client.get("/uploads/notes.txt")
+    text = client.get(f"/uploads/{notes}")
     assert text.status_code == 200
     assert text.headers["content-disposition"] == "attachment"
 
-    assert client.get("/uploads/page.html").status_code == 404
+    assert client.get("/uploads/" + "c" * 32 + ".html").status_code == 404
+    # Only names the app gave to uploads are served (#89).
+    assert client.get("/uploads/report.txt").status_code == 404
 
 
 def test_chat_page_sanitizes_rendered_markdown(web_client):
