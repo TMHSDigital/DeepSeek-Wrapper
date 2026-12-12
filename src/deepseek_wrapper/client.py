@@ -1,8 +1,9 @@
-from typing import AsyncGenerator, Dict, List, Optional, Union, Any, Callable, Tuple
+from typing import AsyncGenerator, Dict, Iterator, List, Optional, Union, Any, Callable, Tuple
 from .config import DeepSeekConfig
 from .errors import DeepSeekAPIError, DeepSeekAuthError
 from .utils import describe_error, retry
 from .tools import Tool, ToolRegistry
+import dataclasses
 import httpx
 import json
 import logging
@@ -72,6 +73,86 @@ def _shared_ssl_context() -> ssl.SSLContext:
         if _ssl_context is None:
             _ssl_context = httpx.create_ssl_context()
         return _ssl_context
+
+
+@dataclasses.dataclass
+class ChatResult:
+    """A chat completion with everything the API returned, not only the text."""
+    content: str
+    reasoning: Optional[str] = None
+    usage: Optional[Dict[str, Any]] = None
+    finish_reason: Optional[str] = None
+    raw: Optional[Dict[str, Any]] = None
+
+
+class _StreamParser:
+    """Turn the text of a chat completion SSE stream into events.
+
+    feed() returns content and reasoning events as they arrive;
+    final_events() returns usage, finish and tool_calls events at the end.
+    """
+
+    def __init__(self):
+        self.buffer = ""
+        self.done = False
+        self.calls: Dict[int, Dict[str, str]] = {}
+        self.finish_reason = None
+        self.usage = None
+
+    def feed(self, chunk: str) -> List[Dict[str, Any]]:
+        events = []
+        self.buffer += chunk
+        while "\n" in self.buffer and not self.done:
+            line, self.buffer = self.buffer.split("\n", 1)
+            line = line.strip()
+            if not line or not line.startswith("data: "):
+                continue
+            data = line[6:]
+            if data.strip() == "[DONE]":
+                self.done = True
+                break
+            try:
+                chunk_data = json.loads(data)
+            except ValueError as e:
+                logger.error(f"Error processing chunk: {e}")
+                continue
+            if chunk_data.get("usage"):
+                self.usage = chunk_data["usage"]
+            choices = chunk_data.get("choices") or []
+            if not choices:
+                continue
+            self.finish_reason = choices[0].get("finish_reason") or self.finish_reason
+            delta = choices[0].get("delta") or {}
+            if delta.get("reasoning_content"):
+                events.append({"type": "reasoning", "text": delta["reasoning_content"]})
+            if delta.get("content"):
+                events.append({"type": "content", "text": delta["content"]})
+            for part in delta.get("tool_calls") or []:
+                call = self.calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                function = part.get("function") or {}
+                call["id"] = part.get("id") or call["id"]
+                call["name"] += function.get("name") or ""
+                call["arguments"] += function.get("arguments") or ""
+        return events
+
+    def check_complete(self) -> None:
+        if not self.done and self.finish_reason is None:
+            # The connection closed cleanly, but the reply never finished.
+            raise DeepSeekAPIError("The connection to the DeepSeek API closed before the reply was complete")
+
+    def final_events(self) -> List[Dict[str, Any]]:
+        events = []
+        if self.usage:
+            events.append({"type": "usage", "prompt_tokens": int(self.usage.get("prompt_tokens") or 0),
+                           "completion_tokens": int(self.usage.get("completion_tokens") or 0)})
+        if self.finish_reason:
+            events.append({"type": "finish", "reason": self.finish_reason})
+        if self.calls:
+            ordered = [self.calls[i] for i in sorted(self.calls)]
+            for n, call in enumerate(ordered):
+                call["id"] = call["id"] or f"call_{n}"
+            events.append({"type": "tool_calls", "calls": ordered})
+        return events
 
 
 class DeepSeekClient:
@@ -321,6 +402,18 @@ class DeepSeekClient:
         }
         return f"{self.config.base_url}/{endpoint}", payload
 
+    @retry()
+    def chat_completion_full(self, messages: List[Dict[str, str]], **kwargs) -> "ChatResult":
+        """Like chat_completion, but return the reasoning, usage and finish reason too."""
+        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        return self._post(url, payload, "full")
+
+    @retry()
+    async def async_chat_completion_full(self, messages: List[Dict[str, str]], **kwargs) -> "ChatResult":
+        """Asynchronous chat_completion_full."""
+        url, payload = self._request("chat/completions", "messages", messages, 1024, kwargs)
+        return await self._apost(url, payload, "full")
+
     @staticmethod
     def _read_response(resp: httpx.Response, kind: str) -> Any:
         """Turn an HTTP response into the generated text, or raise DeepSeekAPIError."""
@@ -332,6 +425,13 @@ class DeepSeekClient:
             if "choices" not in data:
                 return data
             choice = data["choices"][0]
+            if kind == "full":
+                message = choice.get("message") or {}
+                return ChatResult(content=message.get("content") or "",
+                                  reasoning=message.get("reasoning_content"),
+                                  usage=data.get("usage"),
+                                  finish_reason=choice.get("finish_reason"),
+                                  raw=data)
             return choice["text"] if kind == "text" else choice["message"]["content"]
         except httpx.HTTPStatusError as e:
             raise _api_error_from_response(e.response) from e
@@ -537,24 +637,11 @@ class DeepSeekClient:
         ``{"type": "tool_calls", "calls": [{"id", "name", "arguments"}]}``
         where ``arguments`` is the raw JSON string from the model.
         """
-        payload = {
-            "model": kwargs.get("model", self.config.default_model),
-            "messages": messages,
-            "max_tokens": kwargs.get("max_tokens", 256),
-            "stream": True,  # Enable streaming
-            # Ask for token counts in a final chunk (yielded as a "usage" event).
-            "stream_options": {"include_usage": True},
-            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream", "tools")},
-        }
-        if tools:
-            payload["tools"] = tools
-        url = f"{self.config.base_url}/chat/completions"
+        url, payload = self._stream_request(messages, tools, kwargs)
         logger.debug("Streaming request: model=%s, %d messages, tools=%d",
                      payload["model"], len(messages), len(tools or []))
 
-        calls: Dict[int, Dict[str, str]] = {}
-        finish_reason = None
-        usage = None
+        parser = _StreamParser()
         try:
             async with self._async_client.stream('POST', url, json=payload, headers=self._headers) as resp:
                 if resp.status_code == 401:
@@ -563,46 +650,12 @@ class DeepSeekClient:
                 if resp.status_code >= 400:
                     await resp.aread()
                 resp.raise_for_status()
-                buffer = ""
-                done = False
                 async for chunk in resp.aiter_text():
-                    buffer += chunk
-                    while "\n" in buffer and not done:
-                        line, buffer = buffer.split("\n", 1)
-                        line = line.strip()
-                        if not line or not line.startswith("data: "):
-                            continue
-                        data = line[6:]
-                        if data.strip() == "[DONE]":
-                            done = True
-                            break
-                        try:
-                            chunk_data = json.loads(data)
-                        except ValueError as e:
-                            logger.error(f"Error processing chunk: {e}")
-                            continue
-                        if chunk_data.get("usage"):
-                            usage = chunk_data["usage"]
-                        choices = chunk_data.get("choices") or []
-                        if not choices:
-                            continue
-                        finish_reason = choices[0].get("finish_reason") or finish_reason
-                        delta = choices[0].get("delta") or {}
-                        if delta.get("reasoning_content"):
-                            yield {"type": "reasoning", "text": delta["reasoning_content"]}
-                        if delta.get("content"):
-                            yield {"type": "content", "text": delta["content"]}
-                        for part in delta.get("tool_calls") or []:
-                            call = calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
-                            function = part.get("function") or {}
-                            call["id"] = part.get("id") or call["id"]
-                            call["name"] += function.get("name") or ""
-                            call["arguments"] += function.get("arguments") or ""
-                    if done:
+                    for event in parser.feed(chunk):
+                        yield event
+                    if parser.done:
                         break
-                if not done and finish_reason is None:
-                    # The connection closed cleanly, but the reply never finished.
-                    raise DeepSeekAPIError("The connection to the DeepSeek API closed before the reply was complete")
+                parser.check_complete()
         except httpx.HTTPStatusError as e:
             raise _api_error_from_response(e.response) from e
         except DeepSeekAPIError:
@@ -610,16 +663,8 @@ class DeepSeekClient:
         except Exception as e:
             raise DeepSeekAPIError(self._transport_error_message(e)) from e
 
-        if usage:
-            yield {"type": "usage", "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                   "completion_tokens": int(usage.get("completion_tokens") or 0)}
-        if finish_reason:
-            yield {"type": "finish", "reason": finish_reason}
-        if calls:
-            ordered = [calls[i] for i in sorted(calls)]
-            for n, call in enumerate(ordered):
-                call["id"] = call["id"] or f"call_{n}"
-            yield {"type": "tool_calls", "calls": ordered}
+        for event in parser.final_events():
+            yield event
 
     async def async_chat_completion_stream_events(self, messages: List[Dict[str, Any]],
                                                   **kwargs) -> AsyncGenerator[Dict[str, Any], None]:
@@ -633,6 +678,71 @@ class DeepSeekClient:
         async for event in self._stream_events_with_retry(messages, **kwargs):
             if event["type"] != "tool_calls":
                 yield event
+
+    def _stream_request(self, messages, tools, kwargs):
+        payload = {
+            "model": kwargs.get("model", self.config.default_model),
+            "messages": messages,
+            "max_tokens": kwargs.get("max_tokens", 256),
+            "stream": True,  # Enable streaming
+            # Ask for token counts in a final chunk (yielded as a "usage" event).
+            "stream_options": {"include_usage": True},
+            **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream", "tools", "max_retries")},
+        }
+        if tools:
+            payload["tools"] = tools
+        return f"{self.config.base_url}/chat/completions", payload
+
+    def chat_completion_stream(self, messages: List[Dict[str, Any]], **kwargs) -> Iterator[Dict[str, Any]]:
+        """Synchronous streaming: yields the same events as async_chat_completion_stream_events.
+
+        ``content`` and ``reasoning`` events carry text; ``usage`` and
+        ``finish`` events come at the end. A failed request is retried only
+        while nothing has been yielded yet.
+        """
+        attempts = 0
+        max_attempts = max(1, int(kwargs.pop("max_retries", self.config.max_retries) or 1))
+        delay = 1.0
+        while True:
+            produced = False
+            try:
+                for event in self._sync_stream_events(messages, **kwargs):
+                    if event["type"] == "tool_calls":
+                        continue
+                    produced = True
+                    yield event
+                return
+            except Exception as e:
+                attempts += 1
+                if produced or not getattr(e, "retryable", True) or attempts >= max_attempts:
+                    raise
+                logger.warning(f"Attempt {attempts} failed: {describe_error(e)}. Retrying in {delay:.1f}s...")
+                time.sleep(delay)
+                delay *= 2.0
+
+    def _sync_stream_events(self, messages, **kwargs) -> Iterator[Dict[str, Any]]:
+        url, payload = self._stream_request(messages, None, kwargs)
+        parser = _StreamParser()
+        try:
+            with self._client.stream('POST', url, json=payload, headers=self._headers) as resp:
+                if resp.status_code == 401:
+                    raise DeepSeekAuthError("Invalid or missing API key.")
+                if resp.status_code >= 400:
+                    resp.read()
+                resp.raise_for_status()
+                for chunk in resp.iter_text():
+                    for event in parser.feed(chunk):
+                        yield event
+                    if parser.done:
+                        break
+                parser.check_complete()
+        except httpx.HTTPStatusError as e:
+            raise _api_error_from_response(e.response) from e
+        except DeepSeekAPIError:
+            raise
+        except Exception as e:
+            raise DeepSeekAPIError(self._transport_error_message(e)) from e
+        yield from parser.final_events()
 
     async def _stream_events_with_retry(self, messages: List[Dict[str, Any]],
                                         **kwargs) -> AsyncGenerator[Dict[str, Any], None]:

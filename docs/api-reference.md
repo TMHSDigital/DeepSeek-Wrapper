@@ -93,6 +93,31 @@ client = DeepSeekClient(config)
       print(chunk, end="", flush=True)
   ```
 
+- **chat_completion_full**(messages, **kwargs) -> ChatResult / **async_chat_completion_full**(...)
+
+  Like `chat_completion`, but returns a `ChatResult` with `content`, `reasoning` (the model's
+  `reasoning_content`, for thinking models), `usage` (token counts), `finish_reason` (`"length"`
+  means the reply was cut off) and `raw` (the whole API response).
+
+  ```python
+  from deepseek_wrapper import ChatResult
+  result = client.chat_completion_full(messages)
+  print(result.content, result.usage, result.finish_reason)
+  ```
+
+- **chat_completion_stream**(messages, **kwargs) -> Iterator[dict]
+
+  Synchronous streaming. Yields the same events as `async_chat_completion_stream_events`:
+  `{"type": "content", "text": ...}` and `{"type": "reasoning", "text": ...}` while the reply
+  arrives, then `{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}` and
+  `{"type": "finish", "reason": ...}`.
+
+  ```python
+  for event in client.chat_completion_stream(messages):
+      if event["type"] == "content":
+          print(event["text"], end="", flush=True)
+  ```
+
 - **chat_completion_with_tools**(messages, tools=None, tool_choice="auto", max_tools_to_use=3, **kwargs)
   
   Get a chat completion with tool use capability. Returns `(response, tool_usage)`:

@@ -143,3 +143,48 @@ def test_an_unreadable_response_raises_an_api_error(client):
     with patch.object(client._client, "post", return_value=bad):
         with pytest.raises(DeepSeekAPIError, match="Unreadable API response"):
             client.chat_completion([{"role": "user", "content": "hi"}])
+
+
+def test_chat_completion_full_returns_reasoning_usage_and_finish_reason(client):
+    from deepseek_wrapper import ChatResult
+    body = {"choices": [{"message": {"content": "4", "reasoning_content": "2+2"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+    with patch.object(client._client, "post", return_value=ok(body)):
+        result = client.chat_completion_full([{"role": "user", "content": "2+2?"}])
+    assert isinstance(result, ChatResult)
+    assert (result.content, result.reasoning, result.finish_reason) == ("4", "2+2", "stop")
+    assert result.usage == {"prompt_tokens": 5, "completion_tokens": 1} and result.raw == body
+
+
+def _sse(*chunks):
+    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+def test_sync_streaming_yields_the_same_events(client, monkeypatch):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return _sse({"choices": [{"delta": {"content": "Hel"}, "finish_reason": None}]},
+                    {"choices": [{"delta": {"content": "lo"}, "finish_reason": "stop"}]},
+                    {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2}})
+
+    client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    events = list(client.chat_completion_stream([{"role": "user", "content": "hi"}]))
+
+    assert [e["text"] for e in events if e["type"] == "content"] == ["Hel", "lo"]
+    assert {"type": "finish", "reason": "stop"} in events
+    assert {"type": "usage", "prompt_tokens": 3, "completion_tokens": 2} in events
+    assert sent[0]["stream"] is True
+
+
+def test_sync_streaming_retries_before_the_first_event(client, monkeypatch):
+    import time as _time
+    monkeypatch.setattr(_time, "sleep", lambda s: None)
+    responses = [httpx.Response(503, text="busy"),
+                 _sse({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]})]
+    client._client = httpx.Client(transport=httpx.MockTransport(lambda request: responses.pop(0)))
+    client.config.max_retries = 2
+    events = list(client.chat_completion_stream([{"role": "user", "content": "hi"}]))
+    assert [e["text"] for e in events if e["type"] == "content"] == ["ok"]
