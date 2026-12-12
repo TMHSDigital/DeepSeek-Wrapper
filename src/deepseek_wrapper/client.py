@@ -323,14 +323,18 @@ class DeepSeekClient:
 
     @staticmethod
     def _read_response(resp: httpx.Response, kind: str) -> Any:
-        """Turn an HTTP response into the generated text, or raise DeepSeekAPIError."""
+        """Read a model list or extract the first completion from a response."""
         try:
             if resp.status_code == 401:
                 raise DeepSeekAuthError("Invalid or missing API key.")
             resp.raise_for_status()
             data = resp.json()
-            if "choices" not in data:
+            if kind == "models":
                 return data
+            if not isinstance(data, dict) or not data.get("choices"):
+                raise DeepSeekAPIError(
+                    "Response had no choices", status_code=resp.status_code
+                )
             choice = data["choices"][0]
             return choice["text"] if kind == "text" else choice["message"]["content"]
         except httpx.HTTPStatusError as e:

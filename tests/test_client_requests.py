@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from deepseek_wrapper import DeepSeekClient
+from deepseek_wrapper.errors import DeepSeekAPIError
 from deepseek_wrapper.tools import CalculatorTool
 
 
@@ -39,6 +40,27 @@ async def test_async_chat_payload(client):
 
     assert post.call_args.args[0] == "https://api.example.invalid/v1/chat/completions"
     assert post.call_args.kwargs["json"] == {"model": "deepseek-reasoner", "messages": messages, "max_tokens": 50}
+
+
+def test_chat_completion_rejects_error_body_on_success(client):
+    reply = ok({"error": {"message": "model unavailable"}})
+    with patch.object(client._client, "post", return_value=reply) as post:
+        with pytest.raises(DeepSeekAPIError, match="no choices") as exc:
+            client.chat_completion([{"role": "user", "content": "hi"}])
+
+    assert exc.value.status_code == 200
+    post.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_async_generate_text_rejects_empty_choices(client):
+    post = AsyncMock(return_value=ok({"choices": []}))
+    with patch.object(client._async_client, "post", post):
+        with pytest.raises(DeepSeekAPIError, match="no choices") as exc:
+            await client.async_generate_text("Say hi")
+
+    assert exc.value.status_code == 200
+    post.assert_awaited_once()
 
 
 def test_sync_tool_round_trip(client):
