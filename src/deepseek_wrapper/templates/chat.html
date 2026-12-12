@@ -577,9 +577,23 @@
                         errorBanner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> ${escapeHtml(data.error)}`;
                         document.querySelector('.chat-container').appendChild(errorBanner); // Append to chat container
                         setTimeout(() => errorBanner.remove(), 5000); // Auto-remove after 5s
-                        
-                        endStream();
-                        focusInput();
+
+                        // Same clean-up as Stop: show the partial reply, end the
+                        // thinking state, then say what went wrong in the bubble.
+                        if (window.__activeStream) {
+                            window.__activeStream.stop();
+                        } else {
+                            endStream();
+                            focusInput();
+                        }
+                        if (assistantMsgElement) {
+                            const notes = assistantMsgElement.querySelectorAll('.stopped-note');
+                            const note = notes.length ? notes[notes.length - 1] : document.createElement('p');
+                            note.className = 'stopped-note';
+                            note.innerHTML = '<em></em>';
+                            note.firstChild.textContent = 'Error communicating with AI: ' + data.error;
+                            assistantMsgElement.appendChild(note);
+                        }
                         break;
                 }
             } catch (error) {

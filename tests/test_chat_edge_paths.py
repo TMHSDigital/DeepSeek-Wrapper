@@ -40,7 +40,19 @@ def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_
     assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == [e["text"] for e in before_error]
     history = _history(web_app)
     assert [m["role"] for m in history] == ["user", "assistant"]
-    assert history[-1]["content"] == "Error communicating with AI: upstream down"
+    reply = history[-1]
+    # The partial text is kept and the error is recorded beside it, not as the answer (#87).
+    assert reply["content"] == "".join(e["text"] for e in before_error)
+    assert reply["error"] == "upstream down" and reply["stopped"] is True
+    page = web_client.get("/").text
+    assert "Error communicating with AI: upstream down" in page
+
+
+def test_a_failed_reply_is_not_sent_back_to_the_model(web_app, web_client, model):
+    model["events"] = [DeepSeekAPIError("upstream down", status_code=503)]
+    web_client.get("/chat/stream", params={"user_message": "hi"})
+    messages = web_app.build_api_messages(_history(web_app))
+    assert [m["content"] for m in messages[1:]] == ["hi"]
 
 
 def test_edit_without_a_message_is_refused(web_app, web_client, model):
@@ -85,4 +97,5 @@ def test_post_chat_error_is_shown_and_stored(web_app, web_client, model):
 
     assert "upstream down" in page
     history = _history(web_app)
-    assert [m["content"] for m in history] == ["hello", "Error: upstream down"]
+    assert [m["content"] for m in history] == ["hello", ""]
+    assert history[-1]["error"] == "upstream down"

@@ -525,7 +525,10 @@ def render_history(history):
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
-            if msg.get("stopped"):
+            if msg.get("error"):
+                msg["content_html"] += ('<p class="stopped-note"><em>Error communicating with AI: '
+                                        f'{html.escape(msg["error"])}</em></p>')
+            elif msg.get("stopped"):
                 msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
@@ -550,6 +553,9 @@ def build_api_messages(history, system_prompt=None):
     messages = [{"role": "system", "content": system}]
     for msg in history:
         # File markers are for display; the extracted text is a separate user message.
+        # A reply that failed before any text arrived has nothing to send.
+        if msg.get("error") and not msg.get("content"):
+            continue
         if "role" in msg and "content" in msg and "file" not in msg:
             messages.append({"role": msg["role"], "content": msg["content"]})
     return messages
@@ -588,10 +594,12 @@ async def chat(request: Request, user_message: str = Form(...)):
         if get_config_value("extract_answer_only") and not reasoning:
             response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
-        response = f"Error: {e}"
+        response = ""
         error = str(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
     reply = {"role": "assistant", "content": response, "timestamp": now_str()}
+    if error:
+        reply.update(stopped=True, error=error)
     if reasoning:
         reply["reasoning"] = reasoning
     save_reply(request, user_msg["id"], reply)
@@ -826,7 +834,12 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             except Exception as e:
                 error_msg = str(e)
                 logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)
-                store_reply({"role": "assistant", "content": f"Error communicating with AI: {error_msg}", "timestamp": now_str()})
+                # Keep what arrived before the error; the error is shown, not sent to the model.
+                failed = {"role": "assistant", "content": ''.join(collected_content),
+                          "timestamp": now_str(), "stopped": True, "error": error_msg}
+                if collected_reasoning:
+                    failed["reasoning"] = ''.join(collected_reasoning)
+                store_reply(failed)
                 saved = True
                 yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
             finally:

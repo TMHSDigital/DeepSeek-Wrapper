@@ -188,3 +188,28 @@ def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatc
         browser.close()
 
     assert copied[-1].strip() == "print('hi')"
+
+
+def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web_app, monkeypatch):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+
+    async def reply_then_fail(messages, **kwargs):
+        yield {"type": "content", "text": "Partial answer"}
+        raise DeepSeekAPIError("upstream down", status_code=503)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_then_fail)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .stopped-note", timeout=15000)
+        bubble = pg.locator("#chat-history .msg-row").last
+        text = bubble.inner_text()
+        bars = bubble.locator(".thinking-bar").count()
+        browser.close()
+
+    assert "Partial answer" in text and "upstream down" in text
+    assert bars == 0
