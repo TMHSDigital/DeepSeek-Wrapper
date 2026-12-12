@@ -324,3 +324,21 @@ def test_settings_modal_can_save_every_tool_setting(web_client):
         assert f"apiKeys.{key} =" in script
     # The old per-tool switches only hid the input panel; they are gone.
     assert "tool-toggle" not in page and "tool-toggle" not in script
+
+
+def test_tool_settings_come_from_the_tool_classes(web_app):
+    import re
+    from pathlib import Path
+    assert web_app.TOOL_SETTINGS == {
+        "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY", "SEARCH_ENGINE_ID")),
+        "weather": ({"OPENWEATHERMAP_API_KEY"}, ("OPENWEATHERMAP_API_KEY",)),
+        "wolfram_alpha": ({"WOLFRAM_ALPHA_APP_ID"}, ("WOLFRAM_ALPHA_APP_ID",)),
+        "email": ({"EMAIL_SMTP_SERVER", "EMAIL_SMTP_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD"},
+                  ("EMAIL_USERNAME", "EMAIL_PASSWORD")),
+    }
+    assert web_app.SETTABLE_ENV_KEYS == set().union(*(r for r, _ in web_app.TOOL_SETTINGS.values()))
+    # Every setting a tool reads from the environment is declared on its class.
+    for cls in web_app.SETTINGS_TOOL_CLASSES.values():
+        source = Path(__import__(cls.__module__, fromlist=["x"]).__file__).read_text(encoding="utf-8")
+        read = set(re.findall(r'getenv\("((?:SEARCH|OPENWEATHERMAP|WOLFRAM|EMAIL_(?:SMTP|USER|PASS))[A-Z_]*)"', source))
+        assert read <= set(cls.settings), (cls.name, read - set(cls.settings))

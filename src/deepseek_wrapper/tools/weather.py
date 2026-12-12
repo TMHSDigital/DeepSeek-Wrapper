@@ -38,6 +38,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
     """Tool for fetching current weather and forecasts."""
     
     name = "weather"
+    settings = {"OPENWEATHERMAP_API_KEY": True}
     description = "Get current weather conditions or forecasts for a location"
     parameters = {
         "location": {

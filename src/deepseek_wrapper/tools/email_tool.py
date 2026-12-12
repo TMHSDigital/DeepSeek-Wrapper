@@ -35,6 +35,8 @@ class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""
     
     name = "email"
+    settings = {"EMAIL_SMTP_SERVER": False, "EMAIL_SMTP_PORT": False,
+                "EMAIL_USERNAME": True, "EMAIL_PASSWORD": True}
     description = "Send emails and manage email templates"
     parameters = {
         "action": {

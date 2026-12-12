@@ -269,6 +269,10 @@ class Tool(ABC, Generic[T]):
             
         return status
 
+    #: Settings (environment variables) the tool reads, mapped to whether it
+    #: needs them to work. The web UI derives its Settings handling from this.
+    settings: Dict[str, bool] = {}
+
     def is_configured(self) -> Optional[bool]:
         """Whether the tool has the settings it needs; None when it cannot tell.
 

@@ -13,6 +13,7 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
     """Tool for querying the Wolfram Alpha knowledge base for factual information."""
     
     name = "wolfram_alpha"
+    settings = {"WOLFRAM_ALPHA_APP_ID": True}
     description = "Query Wolfram Alpha for factual information, calculations, or data"
     parameters = {
         "query": {

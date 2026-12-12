@@ -192,24 +192,28 @@ def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-# Tools that need no settings (by tool name); always registered and ready.
-BUILTIN_TOOLS = {"date_time", "calculator"}
+# Each tool class declares the settings it reads (Tool.settings); everything
+# below is derived from those declarations.
+from deepseek_wrapper.tools import (  # noqa: E402
+    CalculatorTool, DateTimeTool, EmailTool, WeatherTool, WebSearchTool, WolframAlphaTool)
 
-# Tools that need settings: the settings each one reads, and when it is usable.
+BUILTIN_TOOL_CLASSES = (DateTimeTool, CalculatorTool)
+SETTINGS_TOOL_CLASSES = {cls.name: cls for cls in (WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool)}
+
+# Tools that need no settings (by tool name); always registered and ready.
+BUILTIN_TOOLS = {cls.name for cls in BUILTIN_TOOL_CLASSES}
+
+# Tools that need settings: the settings each one reads, and the ones it cannot work without.
 TOOL_SETTINGS = {
-    "web_search": ({"SEARCH_API_KEY", "SEARCH_ENGINE_ID"}, ("SEARCH_API_KEY", "SEARCH_ENGINE_ID")),
-    "weather": ({"OPENWEATHERMAP_API_KEY"}, ("OPENWEATHERMAP_API_KEY",)),
-    "wolfram_alpha": ({"WOLFRAM_ALPHA_APP_ID"}, ("WOLFRAM_ALPHA_APP_ID",)),
-    "email": ({"EMAIL_SMTP_SERVER", "EMAIL_SMTP_PORT", "EMAIL_USERNAME", "EMAIL_PASSWORD"},
-              ("EMAIL_USERNAME", "EMAIL_PASSWORD")),
+    name: (set(cls.settings), tuple(key for key, required in cls.settings.items() if required))
+    for name, cls in SETTINGS_TOOL_CLASSES.items()
 }
 
 
 def build_tool(kind):
-    from deepseek_wrapper.tools import WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool
     if kind == "email":
         return EmailTool(template_dir=os.path.abspath(os.getenv("EMAIL_TEMPLATE_DIR") or "./email_templates"))
-    return {"web_search": WebSearchTool, "weather": WeatherTool, "wolfram_alpha": WolframAlphaTool}[kind]()
+    return SETTINGS_TOOL_CLASSES[kind]()
 
 
 def register_configured_tools(client, changed=None):
@@ -249,12 +253,9 @@ try:
                 f"API Key={masked_api_key(client_config.api_key)}")
     client = DeepSeekClient(client_config)
     
-    # Register built-in tools
-    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool
-    
-    # Register core tools
-    client.register_tool(DateTimeTool())
-    client.register_tool(CalculatorTool())
+    # Register the tools that need no settings
+    for tool_class in BUILTIN_TOOL_CLASSES:
+        client.register_tool(tool_class())
     
     # Email runs in dry run mode by default for safety.
     # Set EMAIL_DRY_RUN=false to enable actual email sending
@@ -367,16 +368,7 @@ def new_upload_path(filename):
 ENV_FILE = env_file_path()
 
 # Settings the web UI may write to .env. Anything else is refused.
-SETTABLE_ENV_KEYS = {
-    "SEARCH_API_KEY",
-    "SEARCH_ENGINE_ID",
-    "OPENWEATHERMAP_API_KEY",
-    "EMAIL_SMTP_SERVER",
-    "EMAIL_SMTP_PORT",
-    "EMAIL_USERNAME",
-    "EMAIL_PASSWORD",
-    "WOLFRAM_ALPHA_APP_ID",
-}
+SETTABLE_ENV_KEYS = set().union(*(reads for reads, _ in TOOL_SETTINGS.values()))
 
 # Config keys the web UI may change through /api/set-config, with their type.
 SETTABLE_CONFIG_KEYS = {"extract_answer_only": bool}

@@ -13,6 +13,7 @@ class WebSearchTool(Tool[Dict[str, Any]]):
     """Tool for searching the web for information."""
     
     name = "web_search"
+    settings = {"SEARCH_API_KEY": True, "SEARCH_ENGINE_ID": True}
     description = "Search the web for real-time information on a given query"
     parameters = {
         "query": {
