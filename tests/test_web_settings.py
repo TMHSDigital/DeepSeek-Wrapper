@@ -370,3 +370,29 @@ def test_a_read_only_env_file_gives_a_clear_error_and_no_leftover(web_app, web_c
         assert not list(tmp_path.glob(".env.*.tmp"))
     finally:
         env.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_session_cookie_options(web_app, monkeypatch):
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+    monkeypatch.delenv("SESSION_MAX_AGE", raising=False)
+    assert web_app.session_cookie_options() == {"https_only": False, "max_age": 1209600}
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+    monkeypatch.setenv("SESSION_MAX_AGE", "3600")
+    assert web_app.session_cookie_options() == {"https_only": True, "max_age": 3600}
+    monkeypatch.setenv("SESSION_MAX_AGE", "soon")
+    assert web_app.session_cookie_options()["max_age"] == 1209600
+
+
+def test_secure_cookie_setting_marks_the_cookie_secure(monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    import deepseek_wrapper.web as web
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    reloaded = importlib.reload(web)
+    try:
+        resp = TestClient(reloaded.app, base_url="https://localhost").get("/")
+        assert "secure" in resp.headers.get("set-cookie", "").lower()
+    finally:
+        monkeypatch.delenv("SESSION_COOKIE_SECURE")
+        importlib.reload(web)

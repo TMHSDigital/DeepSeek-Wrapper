@@ -105,7 +105,18 @@ async def reject_cross_site_requests(request: Request, call_next):
     return response
 
 
-app.add_middleware(SessionMiddleware, secret_key=session_secret())
+def session_cookie_options():
+    """Cookie settings for HTTPS deployments: SESSION_COOKIE_SECURE and SESSION_MAX_AGE."""
+    secure = os.getenv("SESSION_COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        max_age = int(os.getenv("SESSION_MAX_AGE", str(14 * 24 * 3600)))
+    except ValueError:
+        logger.warning("SESSION_MAX_AGE is not a number of seconds; using 14 days")
+        max_age = 14 * 24 * 3600
+    return {"https_only": secure, "max_age": max(60, max_age)}
+
+
+app.add_middleware(SessionMiddleware, secret_key=session_secret(), **session_cookie_options())
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 

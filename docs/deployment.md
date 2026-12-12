@@ -91,6 +91,8 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `DEEPSEEK_CONFIG_FILE` | Path of the settings file the app reads and writes | `config.json` in the working directory |
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
+| `SESSION_COOKIE_SECURE` | Set to `true` when the app is served over HTTPS, so the session cookie is never sent over plain HTTP | false |
+| `SESSION_MAX_AGE` | How long the session cookie (and with it the conversation) lasts, in seconds | 1209600 (14 days) |
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `UPLOAD_DIR` | Directory where uploaded files are stored. Use a folder for uploads only: the app serves and deletes only the files it stored there | `uploads` in the working directory |
 | `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. New Chat also deletes that conversation's uploads | 30 |
