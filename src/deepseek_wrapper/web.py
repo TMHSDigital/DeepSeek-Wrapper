@@ -431,7 +431,8 @@ def write_file_atomically(path, lines):
     """Replace ``path`` with ``lines`` so that a crash never leaves it half written.
 
     The file keeps its permissions; a new file is readable by its owner only,
-    since .env holds passwords and keys.
+    since .env holds passwords and keys (on POSIX; Windows does not apply
+    these mode bits). The temporary file is always removed on failure.
     """
     path = os.path.realpath(path)
     try:
@@ -444,10 +445,12 @@ def write_file_atomically(path, lines):
             f.writelines(lines)
             f.flush()
             os.fsync(f.fileno())
-        os.chmod(tmp, mode)
+        # On Windows a copied read-only bit would make the temp file undeletable.
+        os.chmod(tmp, mode | stat.S_IWRITE if os.name == "nt" else mode)
         os.replace(tmp, path)
     except BaseException:
         try:
+            os.chmod(tmp, stat.S_IWRITE | stat.S_IREAD)
             os.remove(tmp)
         except OSError:
             pass
@@ -497,6 +500,10 @@ async def save_api_keys(request: Request):
             return JSONResponse({"success": True, "message": "API keys saved successfully"})
         else:
             return JSONResponse({"success": False, "error": "Failed to update .env file"}, status_code=500)
+    except PermissionError as e:
+        logger.error("Could not write the .env file: %s", e)
+        return JSONResponse({"success": False, "error": "Could not write the .env file: it is read-only "
+                             "or open in another program."}, status_code=409)
     except Exception as e:
         logger.error(f"Error saving API keys: {str(e)}", exc_info=True)
         return JSONResponse(

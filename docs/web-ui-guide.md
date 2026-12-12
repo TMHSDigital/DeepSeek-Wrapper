@@ -217,7 +217,7 @@ This approach provides several benefits:
 - Configuration is persistent across server restarts
 - No need to manually edit configuration files
 
-> **Note**: The API keys are stored in plaintext in your `.env` file. Ensure this file has appropriate permissions and is included in your `.gitignore` to prevent accidental exposure.
+> **Note**: The API keys are stored in plaintext in your `.env` file. On Linux and macOS a `.env` created by Settings is readable by its owner only; on Windows that permission is not applied, so restrict access to the folder yourself. Keep the file out of version control (it is in `.gitignore`).
 
 #### Using Tools in Conversations
 

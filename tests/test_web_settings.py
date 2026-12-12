@@ -354,3 +354,19 @@ def test_settings_modal_reports_failed_saves(web_client):
     save = script[script.index("window.saveSettingsModal"):script.index("// Save API keys")]
     assert "showToast('Not saved: '" in save
     assert save.index("if (errors.length)") < save.index("showToast('Settings saved successfully')")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-only attribute")
+def test_a_read_only_env_file_gives_a_clear_error_and_no_leftover(web_app, web_client, tmp_path, monkeypatch):
+    import stat
+    env = tmp_path / "locked.env"
+    env.write_text("OPENWEATHERMAP_API_KEY=old\n", encoding="utf-8")
+    env.chmod(stat.S_IREAD)
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+    try:
+        resp = web_client.post("/save_api_keys", json={"OPENWEATHERMAP_API_KEY": "new"})
+        assert resp.status_code == 409 and "read-only" in resp.json()["error"]
+        assert env.read_text(encoding="utf-8") == "OPENWEATHERMAP_API_KEY=old\n"
+        assert not list(tmp_path.glob(".env.*.tmp"))
+    finally:
+        env.chmod(stat.S_IREAD | stat.S_IWRITE)
