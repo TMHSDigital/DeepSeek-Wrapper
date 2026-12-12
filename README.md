@@ -6,7 +6,7 @@
 [![codecov](https://codecov.io/gh/TMHSDigital/DeepSeek-Wrapper/branch/main/graph/badge.svg)](https://codecov.io/gh/TMHSDigital/DeepSeek-Wrapper)
 [![License](https://img.shields.io/github/license/TMHSDigital/DeepSeek-Wrapper)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![pre-commit.ci status](https://results.pre-commit.ci/badge/github/TMHSDigital/DeepSeek-Wrapper/main.svg)](https://results.pre-commit.ci/latest/github/TMHSDigital/DeepSeek-Wrapper/main)
+[![pre-commit](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/pre-commit.yml)
 [![Latest Release](https://img.shields.io/github/v/release/TMHSDigital/DeepSeek-Wrapper?logo=github)](https://github.com/TMHSDigital/DeepSeek-Wrapper/releases)
 ![Tests](https://img.shields.io/github/actions/workflow/status/TMHSDigital/DeepSeek-Wrapper/ci.yml?branch=main&label=tests)
 ![Coverage](https://img.shields.io/codecov/c/gh/TMHSDigital/DeepSeek-Wrapper?label=coverage)
@@ -249,7 +249,8 @@ For a complete API reference and advanced usage, see the [API Reference](docs/ap
 
 ## Configuration
 - Set `DEEPSEEK_API_KEY` in your `.env` or environment
-- Optionally set `DEEPSEEK_BASE_URL`, `timeout`, `max_retries`
+- Optionally set `DEEPSEEK_BASE_URL` and `DEEPSEEK_DEFAULT_MODEL` in your environment
+- Set `timeout` and `max_retries` (total attempts) in `config.json` or via `DeepSeekConfig(...)` (not read from the environment)
 - See `.env.example`
 
 **Default model:** `deepseek-flash` (see [Models](#models))
