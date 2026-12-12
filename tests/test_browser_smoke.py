@@ -243,3 +243,31 @@ def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, 
 
     assert live == reloaded
     assert live["copy"] == 1
+
+
+def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkeypatch):
+    seeded = []
+    for day, count in ((8, 15), (9, 15), (10, 10)):
+        for i in range(count):
+            seeded.append({"role": "user" if i % 2 == 0 else "assistant", "content": f"day {day} msg {i}",
+                           "timestamp": f"2026-12-{day:02d}T12:{i:02d}:00Z"})
+    monkeypatch.setattr(web_app, "load_history", lambda request: [dict(m) for m in seeded])
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.add_init_script("localStorage.setItem('ds_history_window', '25')")  # hides all of day 8
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.wait_for_timeout(300)
+        empty = pg.evaluate("""() => [...document.querySelectorAll('#chat-history .date-separator')]
+            .filter(s => getComputedStyle(s).display !== 'none')
+            .filter(s => { let el = s.nextElementSibling;
+                while (el && !el.classList.contains('date-separator')) {
+                    if (el.classList.contains('msg-row') && el.style.display !== 'none') return false;
+                    el = el.nextElementSibling; }
+                return true; }).length""")
+        visible = pg.locator("#chat-history .date-separator:visible").count()
+        browser.close()
+
+    assert empty == 0
+    assert visible == 2  # the last two days still have visible messages

@@ -147,6 +147,19 @@
     }
     // Server-rendered messages: localize their times and add the date separators
     // that live messages get as they arrive.
+    // Hide a date label when every message under it is hidden (history window).
+    function syncDateSeparators(container){
+        if (!container) return;
+        container.querySelectorAll('.date-separator').forEach(sep => {
+            let el = sep.nextElementSibling, visible = false;
+            while (el && !el.classList.contains('date-separator')) {
+                if (el.classList.contains('msg-row') && el.style.display !== 'none') { visible = true; break; }
+                el = el.nextElementSibling;
+            }
+            sep.style.display = visible ? '' : 'none';
+        });
+    }
+
     function localizeRenderedMessages(container){
         let lastLabel = null;
         container.querySelectorAll('.msg-row[data-time]').forEach(function(row){
@@ -184,6 +197,7 @@
     }
     window.onload = function() {
         localizeRenderedMessages(document.getElementById('chat-history'));
+        syncDateSeparators(document.getElementById('chat-history'));
         // Replies rendered by the server get the same code-block controls.
         document.querySelectorAll('#chat-history .content').forEach(decorateCodeBlocks);
         highlightCodeBlocks();
@@ -1155,7 +1169,8 @@
             uploadProgress.style.display = 'none'; // Hide progress after completion/error
             if (xhr.status === 200) {
                 const data = JSON.parse(xhr.responseText);
-                uploadStatus.textContent = '✓ Uploaded: ' + data.filename.substring(0,25)+(data.filename.length > 25 ? '...' : '');
+                const nameChars = Array.from(data.filename);  // whole characters, so emoji are not split
+                uploadStatus.textContent = '✓ Uploaded: ' + nameChars.slice(0, 25).join('') + (nameChars.length > 25 ? '...' : '');
                 if (data.warning) uploadStatus.textContent += ' (' + data.warning + ')';
                 if (data.truncated) uploadStatus.textContent += ' (long file: only the beginning is sent to the model)';
                 if (data.content_type.startsWith('image/')) {
@@ -1417,7 +1432,9 @@
             const isUser = msg.classList.contains('user');
             const role = isUser ? 'User' : 'Assistant';
             const contentEl = msg.querySelector('.content');
-            const time = msg.querySelector('.timestamp').textContent;
+            const stamp = msg.querySelector('.timestamp');
+            // The ISO time (date, time and zone) when the server recorded it.
+            const time = (stamp && (stamp.getAttribute('data-time') || stamp.textContent)) || '';
             
             // Create a temporary div to get innerText without HTML tags from markdown
             const tempDiv = document.createElement('div');
@@ -1475,6 +1492,7 @@
             items.forEach((el, idx) => {
                 el.style.display = (idx < items.length - win) ? 'none' : '';
             });
+            syncDateSeparators(chat);
         }
 
         // Initial
@@ -1484,6 +1502,7 @@
         btn.addEventListener('click', () => {
             Array.from(chat.querySelectorAll('.msg-row')).forEach(el => el.style.display = '');
             btn.style.display = 'none';
+            syncDateSeparators(chat);
         });
 
         // Re-apply after new messages
