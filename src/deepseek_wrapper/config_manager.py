@@ -28,8 +28,14 @@ DEFAULT_CONFIG = {
     "default_model": "deepseek-flash",
     "timeout": 30.0,
     "max_retries": 3,
-    "extract_answer_only": False  # Added setting to control answer extraction
+    "extract_answer_only": False,  # Added setting to control answer extraction
+    # Web UI replies
+    "temperature": 0.7,
+    "max_tokens": 2048,
 }
+
+# Largest max_tokens the web UI accepts.
+MAX_TOKENS_LIMIT = 32768
 
 # Environment variables for each setting; the first one that is set wins.
 ENV_VARS = {
@@ -96,6 +102,8 @@ def _validated(config: Dict[str, Any]) -> Dict[str, Any]:
     checks = {
         "timeout": lambda v: float(v) > 0,
         "max_retries": lambda v: int(v) >= 0 and float(v) == int(v),
+        "temperature": lambda v: 0 <= float(v) <= 2,
+        "max_tokens": lambda v: 1 <= int(v) <= MAX_TOKENS_LIMIT and float(v) == int(v),
     }
     for key, ok in checks.items():
         value = config.get(key)

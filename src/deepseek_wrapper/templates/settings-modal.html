@@ -112,6 +112,15 @@
             
             <div class="model-options">
                 <div class="form-group">
+                    <label for="model-temperature">Temperature (0 to 2)</label>
+                    <input type="number" id="model-temperature" min="0" max="2" step="0.1" placeholder="0.7" />
+                    <small>Lower is more focused, higher more varied. Reasoning models ignore it.</small>
+                </div>
+                <div class="form-group">
+                    <label for="model-max-tokens">Maximum reply length (tokens)</label>
+                    <input type="number" id="model-max-tokens" min="1" max="32768" step="1" placeholder="2048" />
+                </div>
+                <div class="form-group">
                     <label class="checkbox-container">
                         <input type="checkbox" id="extract-answer-only">
                         <span class="checkbox-label">Show only final answers for reasoning models</span>

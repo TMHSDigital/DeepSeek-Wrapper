@@ -173,6 +173,24 @@ window.saveSettingsModal = async function() {
         console.error('Error saving extract_answer_only setting:', error);
     }
     
+    // Generation settings (left unchanged when the field is empty)
+    for (const [id, key, parse] of [['model-temperature', 'temperature', parseFloat],
+                                    ['model-max-tokens', 'max_tokens', v => parseInt(v, 10)]]) {
+        const field = document.getElementById(id);
+        if (!field || field.value === '') continue;
+        const value = parse(field.value);
+        if (Number.isNaN(value)) continue;
+        try {
+            await fetch('/api/set-config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({key: key, value: value})
+            });
+        } catch (error) {
+            console.error('Error saving ' + key + ':', error);
+        }
+    }
+
     // Also save API keys to server
     await saveApiKeys();
     
@@ -302,6 +320,10 @@ function loadSettings() {
                     // Also update localStorage to keep things in sync
                     localStorage.setItem('ds_extract_answer_only', config.extract_answer_only);
                 }
+                const temperatureField = document.getElementById('model-temperature');
+                if (temperatureField && config.temperature !== undefined) temperatureField.value = config.temperature;
+                const maxTokensField = document.getElementById('model-max-tokens');
+                if (maxTokensField && config.max_tokens !== undefined) maxTokensField.value = config.max_tokens;
             }
         })
         .catch(error => console.error('Error loading config settings:', error));

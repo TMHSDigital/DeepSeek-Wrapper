@@ -34,7 +34,7 @@ except ImportError:
     PdfReader = None
 from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
-from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
+from deepseek_wrapper.config_manager import MAX_TOKENS_LIMIT, get_config_value, update_config, load_config
 from dotenv import find_dotenv
 
 # Logging: the package logs at LOG_LEVEL (default INFO). Message content is never
@@ -370,8 +370,10 @@ ENV_FILE = env_file_path()
 # Settings the web UI may write to .env. Anything else is refused.
 SETTABLE_ENV_KEYS = set().union(*(reads for reads, _ in TOOL_SETTINGS.values()))
 
-# Config keys the web UI may change through /api/set-config, with their type.
-SETTABLE_CONFIG_KEYS = {"extract_answer_only": bool}
+# Config keys the web UI may change through /api/set-config: their types, and
+# the allowed range for numbers.
+SETTABLE_CONFIG_KEYS = {"extract_answer_only": (bool,), "temperature": (int, float), "max_tokens": (int,)}
+CONFIG_RANGES = {"temperature": (0, 2), "max_tokens": (1, MAX_TOKENS_LIMIT)}
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -833,7 +835,9 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
 
 async def stream_reply_events(messages):
     """Stream the model's reply as events, running registered tools when asked."""
-    options = {"model": client.get_default_model(), "temperature": 0.7, "max_tokens": 2048}
+    config = load_config()
+    options = {"model": client.get_default_model(),
+               "temperature": float(config["temperature"]), "max_tokens": int(config["max_tokens"])}
     if client.list_tools():
         async for event in client.async_chat_completion_stream_with_tools(messages, **options):
             yield event
@@ -1239,9 +1243,17 @@ async def set_config(request: Request):
                 {"success": False, "error": f"Setting '{key}' cannot be changed here"},
                 status_code=400
             )
-        if not isinstance(value, expected_type):
+        numeric = key in CONFIG_RANGES
+        if not isinstance(value, expected_type) or (numeric and isinstance(value, bool)):
+            kind = " or ".join(t.__name__ for t in expected_type)
             return JSONResponse(
-                {"success": False, "error": f"Setting '{key}' must be a {expected_type.__name__}"},
+                {"success": False, "error": f"Setting '{key}' must be a {kind}"},
+                status_code=400
+            )
+        if numeric and not CONFIG_RANGES[key][0] <= value <= CONFIG_RANGES[key][1]:
+            low, high = CONFIG_RANGES[key]
+            return JSONResponse(
+                {"success": False, "error": f"Setting '{key}' must be between {low} and {high}"},
                 status_code=400
             )
 

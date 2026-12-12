@@ -58,3 +58,32 @@ async def test_stream_parser_handles_lines_split_across_network_chunks(tmp_path,
     chunks = [c async for c in client.async_chat_completion_stream([{"role": "user", "content": "hi"}])]
 
     assert "".join(chunks) == "Hello"
+
+
+def test_generation_settings_are_saved_and_used(web_app, web_client, monkeypatch):
+    assert web_client.post("/api/set-config", json={"key": "temperature", "value": 0.2}).status_code == 200
+    assert web_client.post("/api/set-config", json={"key": "max_tokens", "value": 4000}).status_code == 200
+    seen = {}
+
+    async def fake_events(messages, **kwargs):
+        seen.update(kwargs)
+        yield {"type": "content", "text": "ok"}
+
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
+    web_client.get("/chat/stream", params={"user_message": "hi"})
+    assert seen["temperature"] == 0.2 and seen["max_tokens"] == 4000
+
+
+@pytest.mark.parametrize("key, value", [
+    ("temperature", 3), ("temperature", -0.1), ("temperature", "0.5"), ("temperature", True),
+    ("max_tokens", 0), ("max_tokens", 100000), ("max_tokens", 1.5),
+])
+def test_generation_settings_are_range_checked(web_client, key, value):
+    resp = web_client.post("/api/set-config", json={"key": key, "value": value})
+    assert resp.status_code == 400 and not resp.json()["success"]
+
+
+def test_settings_modal_has_generation_fields(web_client):
+    page = web_client.get("/").text
+    assert 'id="model-temperature"' in page and 'id="model-max-tokens"' in page
