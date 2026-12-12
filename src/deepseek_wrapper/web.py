@@ -543,10 +543,17 @@ def render_history(history):
                                         f'{html.escape(msg["error"])}</em></p>')
             elif msg.get("stopped"):
                 msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
+            elif msg.get("truncated"):
+                msg["content_html"] += f'<p class="stopped-note"><em>{TRUNCATED_NOTE}</em></p>'
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
     return rendered
+
+# finish_reason values that mean the reply was cut off rather than finished.
+TRUNCATED_REASONS = ("length", "content_filter")
+TRUNCATED_NOTE = "This reply was cut off before it finished."
+
 
 def is_upload_message(msg):
     """True for the messages /upload adds: the file itself and its extracted text."""
@@ -823,6 +830,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             saved = False
             try:
                 stopped = False
+                finish_reason = None
                 async for event in stream_reply_events(formatted_history):
                     # The browser closed the stream (Stop button, reload): stop asking
                     # the API for more and keep what has arrived so far.
@@ -835,6 +843,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     if event["type"] == "reasoning":
                         collected_reasoning.append(event["text"])
                         yield f"data: {json.dumps({'type': 'reasoning_chunk', 'chunk': event['text']})}\n\n"
+                        continue
+                    if event["type"] == "finish":
+                        finish_reason = event["reason"]
                         continue
                     if event["type"] != "content":
                         continue
@@ -862,6 +873,10 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     complete_msg["reasoning"] = reasoning
                 if stopped:
                     complete_msg["stopped"] = True
+                elif finish_reason in TRUNCATED_REASONS:
+                    # Cut off by the token limit or a content filter, not finished.
+                    complete_msg["truncated"] = finish_reason
+                    logger.info("chat_stream: reply cut off (finish_reason=%s)", finish_reason)
                 logger.debug("chat_stream: reply %s (%d chars, %d reasoning chars)",
                              "stopped" if stopped else "complete", len(complete_msg["content"]), len(reasoning))
                 store_reply(complete_msg)

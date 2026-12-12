@@ -524,7 +524,9 @@ class DeepSeekClient:
         """Stream one chat completion as typed events.
 
         Yields ``{"type": "content", "text": ...}`` for answer text,
-        ``{"type": "reasoning", "text": ...}`` for reasoning text, and, when
+        ``{"type": "reasoning", "text": ...}`` for reasoning text,
+        ``{"type": "finish", "reason": ...}`` with the API's finish_reason
+        (``"length"`` means the reply was cut off), and, when
         the model asks for tools, one final
         ``{"type": "tool_calls", "calls": [{"id", "name", "arguments"}]}``
         where ``arguments`` is the raw JSON string from the model.
@@ -543,6 +545,7 @@ class DeepSeekClient:
                      payload["model"], len(messages), len(tools or []))
 
         calls: Dict[int, Dict[str, str]] = {}
+        finish_reason = None
         try:
             async with self._async_client.stream('POST', url, json=payload, headers=self._headers) as resp:
                 if resp.status_code == 401:
@@ -572,6 +575,7 @@ class DeepSeekClient:
                         choices = chunk_data.get("choices") or []
                         if not choices:
                             continue
+                        finish_reason = choices[0].get("finish_reason") or finish_reason
                         delta = choices[0].get("delta") or {}
                         if delta.get("reasoning_content"):
                             yield {"type": "reasoning", "text": delta["reasoning_content"]}
@@ -585,6 +589,9 @@ class DeepSeekClient:
                             call["arguments"] += function.get("arguments") or ""
                     if done:
                         break
+                if not done and finish_reason is None:
+                    # The connection closed cleanly, but the reply never finished.
+                    raise DeepSeekAPIError("The connection to the DeepSeek API closed before the reply was complete")
         except httpx.HTTPStatusError as e:
             raise _api_error_from_response(e.response) from e
         except DeepSeekAPIError:
@@ -592,6 +599,8 @@ class DeepSeekClient:
         except Exception as e:
             raise DeepSeekAPIError(self._transport_error_message(e)) from e
 
+        if finish_reason:
+            yield {"type": "finish", "reason": finish_reason}
         if calls:
             ordered = [calls[i] for i in sorted(calls)]
             for n, call in enumerate(ordered):

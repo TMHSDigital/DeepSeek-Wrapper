@@ -542,6 +542,12 @@
                             }
                             assistantMsgElement.classList.remove('streaming-content');
                             delete assistantMsgElement.dataset.fullContent;
+                            if (data.message.truncated) {
+                                const note = document.createElement('p');
+                                note.className = 'stopped-note';
+                                note.innerHTML = '<em>This reply was cut off before it finished.</em>';
+                                assistantMsgElement.appendChild(note);
+                            }
                         }
                         if (currentAssistantBubble) {
                             const wrapper = currentAssistantBubble.querySelector('.thinking-wrapper');

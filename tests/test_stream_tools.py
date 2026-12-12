@@ -171,3 +171,21 @@ async def test_no_reasoning_field_without_reasoning(client):
 
     assistant = [m for m in requests[1]["messages"] if m["role"] == "assistant"]
     assert "reasoning_content" not in assistant[-1]
+
+
+@pytest.mark.asyncio
+async def test_finish_reason_is_reported(client):
+    use_transport(client, [sse(delta(content="Half a"),
+                               {"choices": [{"delta": {}, "finish_reason": "length"}]})])
+    events = await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+    assert {"type": "finish", "reason": "length"} in events
+
+
+@pytest.mark.asyncio
+async def test_a_stream_closed_before_it_finished_is_an_error(client):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    cut = httpx.Response(200, text=f"data: {json.dumps(delta(content='Half'))}\n\n",
+                         headers={"content-type": "text/event-stream"})
+    use_transport(client, [cut])
+    with pytest.raises(DeepSeekAPIError, match="closed before the reply was complete"):
+        await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))

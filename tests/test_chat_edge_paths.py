@@ -99,3 +99,12 @@ def test_post_chat_error_is_shown_and_stored(web_app, web_client, model):
     history = _history(web_app)
     assert [m["content"] for m in history] == ["hello", ""]
     assert history[-1]["error"] == "upstream down"
+
+
+def test_a_reply_cut_off_at_the_limit_is_marked(web_app, web_client, model):
+    model["events"] = [{"type": "content", "text": "Half an answer"}, {"type": "finish", "reason": "length"}]
+    events = _events(web_client.get("/chat/stream", params={"user_message": "write a lot"}))
+
+    assert events[-1]["type"] == "complete" and events[-1]["message"]["truncated"] == "length"
+    assert _history(web_app)[-1]["truncated"] == "length"
+    assert "cut off before it finished" in web_client.get("/").text
