@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request, Form, UploadFile, File, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -1032,6 +1032,42 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
     except Exception as e:
         logger.error("chat_stream: %s", e, exc_info=True)
         return JSONResponse({"error": str(e)}, status_code=500)
+
+def export_markdown(history):
+    """The conversation as Markdown: raw message text, reasoning, file names and ISO times."""
+    lines = [f"# DeepSeek Wrapper conversation ({now_str()})", ""]
+    for msg in history:
+        role = "User" if msg.get("role") == "user" else "Assistant"
+        if msg.get("upload_text"):
+            continue  # the file's text; the file itself is listed below
+        heading = f"## {role} ({msg.get('timestamp', '')})"
+        if msg.get("file"):
+            lines += [heading, "", f"[File: {msg['file'].get('filename', '')}]", "", "---", ""]
+            continue
+        lines += [heading, ""]
+        if msg.get("reasoning"):
+            lines += ["<details><summary>Reasoning</summary>", "", msg["reasoning"], "", "</details>", ""]
+        lines += [msg.get("content", ""), ""]
+        if msg.get("error"):
+            lines += [f"*Error: {msg['error']}*", ""]
+        lines += ["---", ""]
+    return "\n".join(lines)
+
+
+@app.get("/api/export")
+async def export_conversation(request: Request, format: str = Query("md")):
+    """Download this browser's conversation as Markdown (format=md) or JSON (format=json)."""
+    history = load_history(request)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H-%M-%S")
+    if format == "json":
+        body, media, ext = json.dumps(history, ensure_ascii=False, indent=2), "application/json", "json"
+    elif format == "md":
+        body, media, ext = export_markdown(history), "text/markdown; charset=utf-8", "md"
+    else:
+        return JSONResponse({"success": False, "error": "format must be md or json"}, status_code=400)
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="deepseek-wrapper-export-{stamp}.{ext}"'})
+
 
 @app.get("/api/key-status")
 async def get_api_key_status():

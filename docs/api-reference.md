@@ -443,6 +443,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | POST | `/api/set-model` |
 | ✓ | GET | `/api/config` |
 | ✓ | POST | `/api/set-config` |
+| ✓ | GET | `/api/export` (`?format=md` or `json`) |
 | X | POST | `/api/chat` |
 | X | POST | `/api/generate` |
 | X | GET | `/api/generate/stream` |

@@ -146,3 +146,18 @@ def test_no_fixed_delay_before_the_reply(web_app, web_client, model, monkeypatch
     model["events"] = [{"type": "content", "text": "hi"}]
     _events(web_client.get("/chat/stream", params={"user_message": "hello"}))
     assert all(d == 0 for d in delays)
+
+
+def test_export_from_server_history(web_app, web_client, model):
+    model["events"] = [{"type": "reasoning", "text": "thinking"},
+                       {"type": "content", "text": "```py\nprint(1)\n```"}]
+    web_client.get("/chat/stream", params={"user_message": "code?"})
+
+    md = web_client.get("/api/export?format=md")
+    assert md.status_code == 200 and "attachment" in md.headers["content-disposition"]
+    assert "```py\nprint(1)\n```" in md.text and "Reasoning" in md.text and "thinking" in md.text
+    assert "## User (20" in md.text  # ISO timestamp with the date
+
+    data = web_client.get("/api/export?format=json").json()
+    assert [m["role"] for m in data] == ["user", "assistant"]
+    assert web_client.get("/api/export?format=pdf").status_code == 400
