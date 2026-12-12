@@ -321,8 +321,7 @@ class DeepSeekClient:
         }
         return f"{self.config.base_url}/{endpoint}", payload
 
-    @staticmethod
-    def _read_response(resp: httpx.Response, kind: str) -> Any:
+    def _read_response(self, resp: httpx.Response, kind: str) -> Any:
         """Read a model list or extract the first completion."""
         try:
             if resp.status_code == 401:

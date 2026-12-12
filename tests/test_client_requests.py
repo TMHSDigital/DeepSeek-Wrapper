@@ -63,6 +63,16 @@ async def test_async_generate_text_rejects_empty_choices(client):
     post.assert_awaited_once()
 
 
+def test_malformed_chat_choice_raises_an_api_error(client):
+    client.config.max_retries = 1
+    reply = ok({"choices": [{}]})
+    with patch.object(client._client, "post", return_value=reply):
+        with pytest.raises(DeepSeekAPIError) as exc:
+            client.chat_completion([{"role": "user", "content": "hi"}])
+
+    assert isinstance(exc.value.__cause__, KeyError)
+
+
 def test_sync_tool_round_trip(client):
     client.register_tool(CalculatorTool())
     replies = ['calculator(expression="6*7")', "The answer is 42."]
