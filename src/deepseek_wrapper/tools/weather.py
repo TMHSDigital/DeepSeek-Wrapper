@@ -4,6 +4,7 @@ import logging
 import requests
 from typing import Dict, Any, List, Optional, Union
 import datetime
+import re
 
 from .base import Tool, ToolResult
 
@@ -16,6 +17,23 @@ def location_timezone(offset_seconds):
     return datetime.timezone(datetime.timedelta(seconds=int(offset_seconds)))
 
 
+_POSTCODE_WITH_COUNTRY = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9 -]{1,9})\s*,\s*([A-Za-z]{2})\s*$")
+
+
+def location_params(location):
+    """OpenWeatherMap query parameters for a location string (city name by default)."""
+    location = location.strip()
+    parts = [part.strip() for part in location.split(",")]
+    if len(parts) == 2 and all(p.replace(".", "", 1).lstrip("-").isdigit() for p in parts):
+        return {"lat": parts[0], "lon": parts[1]}
+    match = _POSTCODE_WITH_COUNTRY.match(location)
+    if match and any(ch.isdigit() for ch in match.group(1)):
+        return {"zip": f"{match.group(1).strip()},{match.group(2).upper()}"}
+    if location.isdigit() and len(location) == 5:
+        return {"zip": f"{location},US"}
+    return {"q": location}
+
+
 class WeatherTool(Tool[Dict[str, Any]]):
     """Tool for fetching current weather and forecasts."""
     
@@ -24,7 +42,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
     parameters = {
         "location": {
             "type": "string",
-            "description": "Location to get weather for (city name, zip/postal code, or coordinates)"
+            "description": "Location to get weather for: a city name, a postal code with its country code (for example '10115,DE'), or 'lat,lon' coordinates. A bare 5-digit number is read as a US ZIP code."
         },
         "forecast_days": {
             "type": "integer",
@@ -205,27 +223,11 @@ class WeatherTool(Tool[Dict[str, Any]]):
         base_url = "https://api.openweathermap.org/data/2.5/weather"
         
         params = {
-            "q": location,  # Try city name first
             "appid": self.api_key,
             "units": units
         }
         
-        # Detect if location is coordinates
-        if "," in location and all(part.replace(".", "").replace("-", "").isdigit() for part in location.split(",")):
-            lat, lon = location.split(",")
-            params = {
-                "lat": lat.strip(),
-                "lon": lon.strip(),
-                "appid": self.api_key,
-                "units": units
-            }
-        # Detect if it's a US zip code
-        elif location.strip().isdigit() and len(location.strip()) == 5:
-            params = {
-                "zip": location.strip(),
-                "appid": self.api_key,
-                "units": units
-            }
+        params.update(location_params(location))
         
         # Make request with retry logic
         response = None
@@ -364,27 +366,11 @@ class WeatherTool(Tool[Dict[str, Any]]):
         base_url = "https://api.openweathermap.org/data/2.5/forecast"
         
         params = {
-            "q": location,  # Try city name first
             "appid": self.api_key,
             "units": units
         }
         
-        # Detect if location is coordinates
-        if "," in location and all(part.replace(".", "").replace("-", "").isdigit() for part in location.split(",")):
-            lat, lon = location.split(",")
-            params = {
-                "lat": lat.strip(),
-                "lon": lon.strip(),
-                "appid": self.api_key,
-                "units": units
-            }
-        # Detect if it's a US zip code
-        elif location.strip().isdigit() and len(location.strip()) == 5:
-            params = {
-                "zip": location.strip(),
-                "appid": self.api_key,
-                "units": units
-            }
+        params.update(location_params(location))
         
         # Make request with retry logic
         response = None

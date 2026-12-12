@@ -79,7 +79,9 @@ def test_forecast_uses_imperial_labels():
 
 @pytest.mark.parametrize("location, expected", [
     ("48.85,2.35", {"lat": "48.85", "lon": "2.35"}),
-    ("94103", {"zip": "94103"}),
+    ("94103", {"zip": "94103,US"}),
+    ("10115,DE", {"zip": "10115,DE"}),
+    ("Paris,FR", {"q": "Paris,FR"}),
     ("Paris", {"q": "Paris"}),
 ])
 def test_forecast_location_forms(location, expected):
