@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded runs on pull requests only; every commit on main keeps its result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -42,7 +43,7 @@ jobs:
         run: pytest --cov=src/deepseek_wrapper --cov-report=xml
       - name: Upload coverage to Codecov
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7
         with:
           fail_ci_if_error: false
 
@@ -66,4 +67,6 @@ jobs:
           pip install -e ".[web,files,dev]" playwright==1.60.0
           python -m playwright install --with-deps chromium
       - name: Run browser tests
+        env:
+          REQUIRE_BROWSER: "1"  # fail instead of skipping when Playwright or Chromium is missing
         run: pytest tests/test_browser_smoke.py -rxXs

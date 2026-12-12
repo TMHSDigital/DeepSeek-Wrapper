@@ -9,13 +9,19 @@ They need Playwright and a browser: ``pip install playwright`` and
 ``python -m playwright install chromium``. Without them the tests are
 skipped. CI runs them in the "Browser smoke test" job.
 """
+import os
 import socket
 import threading
 import time
 
 import pytest
 
-sync_api = pytest.importorskip("playwright.sync_api")
+# CI sets REQUIRE_BROWSER so a broken browser install fails the job instead of skipping it.
+REQUIRE_BROWSER = bool(os.getenv("REQUIRE_BROWSER"))
+if REQUIRE_BROWSER:
+    from playwright import sync_api
+else:
+    sync_api = pytest.importorskip("playwright.sync_api")
 
 REPLY = "Smoke test reply"
 
@@ -31,6 +37,8 @@ def _launch(p):
             return p.chromium.launch(channel=channel)
         except Exception:
             continue
+    if REQUIRE_BROWSER:
+        pytest.fail("no browser available for Playwright (REQUIRE_BROWSER is set)")
     pytest.skip("no browser available for Playwright")
 
 
