@@ -139,3 +139,15 @@ def test_page_history_is_rendered_in_a_worker_thread(web_app, web_client, monkey
     monkeypatch.setattr(web_app.asyncio, "to_thread", recording_to_thread)
     assert web_client.get("/").status_code == 200
     assert "render_history" in calls
+
+
+def test_replies_cannot_set_element_ids():
+    html = render_markdown("Sure.\n{: #__activeStream}\n\n# Title {: #x }")
+    assert "id=" not in html
+
+
+def test_page_globals_are_declared_before_use(web_client):
+    page = web_client.get("/").text
+    assert "window.__activeStream = null;" in page
+    assert page.index("window.__activeStream = null;") < page.index("if (window.__activeStream)")
+    assert "FORBID_ATTR: ['id', 'name']" in page

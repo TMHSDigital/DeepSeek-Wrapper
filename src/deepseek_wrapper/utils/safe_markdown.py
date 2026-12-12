@@ -15,7 +15,8 @@ from markdown.treeprocessors import Treeprocessor
 from markdown.util import AMP_SUBSTITUTE
 
 ALLOWED_SCHEMES = {"http", "https", "mailto"}
-ALLOWED_ATTRIBUTES = {"href", "src", "alt", "title", "class", "id", "align", "colspan", "rowspan", "start"}
+# No "id": an element id from a reply would become a global on the page.
+ALLOWED_ATTRIBUTES = {"href", "src", "alt", "title", "class", "align", "colspan", "rowspan", "start"}
 _TEXT_ALIGN = re.compile(r"^\s*text-align:\s*(left|right|center)\s*;?\s*$", re.IGNORECASE)
 _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
 _IGNORED_IN_URL = re.compile(r"[\x00-\x20\x7f]+")

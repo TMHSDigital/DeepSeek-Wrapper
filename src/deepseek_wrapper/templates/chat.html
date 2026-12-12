@@ -30,7 +30,8 @@
     function sanitizeHtml(html) {
         if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
             const template = document.createElement('template');
-            template.innerHTML = window.DOMPurify.sanitize(html);
+            // No id or name: they would create page globals (DOM clobbering).
+            template.innerHTML = window.DOMPurify.sanitize(html, {FORBID_ATTR: ['id', 'name']});
             template.content.querySelectorAll('img').forEach(function(img) {
                 const src = img.getAttribute('src') || '';
                 let url = null;
@@ -76,6 +77,10 @@
     }
     </style>
     <script>
+    // Page state, declared up front so no element id can stand in for it.
+    window.__activeStream = null;
+    window.__pendingEdit = false;
+
     // Copy buttons on code blocks (rendered as HTML strings, so one
     // delegated listener serves them all).
     document.addEventListener('click', function copyCodeOnClick(event) {
