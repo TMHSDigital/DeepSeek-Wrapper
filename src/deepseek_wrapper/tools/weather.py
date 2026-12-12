@@ -156,34 +156,24 @@ class WeatherTool(Tool[Dict[str, Any]]):
         
         self.logger.info(f"Getting weather (forecast days: {forecast_days})")
         
-        try:
-            # Validate the key on first use or once the last check has expired
-            # (_test_api_key returns the cached result while it is fresh).
-            if not self.api_key or not self._test_api_key():
-                self.logger.warning("No valid OpenWeatherMap API key, using fallback response")
-                return self._generate_fallback_response(location, forecast_days, units)
-            
-            # Get current weather or forecast based on parameters
-            if forecast_days == 0:
-                result = self._get_current_weather(location, units)
-            else:
-                result = self._get_forecast(location, forecast_days, units)
-            
-            # Reset network error count on success
-            self.network_error_count = 0
-            self.last_network_error = None
-            
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"Weather API error: {str(e)}", exc_info=True)
-            return {
-                "location": location,
-                "success": False,
-                "error": str(e),
-                "forecast_days": forecast_days,
-                "units": units
-            }
+        # Errors propagate so Tool.run reports a failed, uncached result.
+        # Validate the key on first use or once the last check has expired
+        # (_test_api_key returns the cached result while it is fresh).
+        if not self.api_key or not self._test_api_key():
+            self.logger.warning("No valid OpenWeatherMap API key, using fallback response")
+            return self._generate_fallback_response(location, forecast_days, units)
+        
+        # Get current weather or forecast based on parameters
+        if forecast_days == 0:
+            result = self._get_current_weather(location, units)
+        else:
+            result = self._get_forecast(location, forecast_days, units)
+        
+        # Reset network error count on success
+        self.network_error_count = 0
+        self.last_network_error = None
+        
+        return result
     
     def _apply_rate_limit(self) -> None:
         """Apply rate limiting to prevent overuse."""

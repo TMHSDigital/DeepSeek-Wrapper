@@ -48,3 +48,15 @@ def test_rejected_key_is_marked_invalid():
         tool.run(location="Paris")
     assert tool.has_valid_api_key is False
     assert get.call_count == 1  # no weather request with a rejected key
+
+
+def test_api_errors_are_failed_results_and_not_cached():
+    import requests
+    tool = WeatherTool(api_key="a" * 32, use_cache=True, retry_attempts=0)
+    tool.has_valid_api_key = True
+    tool.last_api_validation = 10**12  # validation already done
+    with patch(GET, side_effect=requests.exceptions.ConnectionError("down")) as get:
+        first = tool.run(location="X")
+        second = tool.run(location="X")
+    assert first.success is False and second.success is False
+    assert get.call_count == 2  # the failure was not served from the cache (#76)
