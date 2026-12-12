@@ -1,11 +1,16 @@
 import json
 import logging
+import threading
 import time
 import datetime
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Union, Callable, TypeVar, Generic
 
 logger = logging.getLogger(__name__)
+
+# Guards every tool's request_timestamps list.
+_RATE_LIMIT_LOCK = threading.Lock()
+
 
 class ToolResult:
     """Represents the result of running a tool."""
@@ -268,6 +273,26 @@ class Tool(ABC, Generic[T]):
             status["configured"] = configured
             
         return status
+
+    def _apply_rate_limit(self) -> None:
+        """Wait if this tool made ``self.rate_limit`` requests in the last minute.
+
+        Tools that call rate-limited APIs set ``rate_limit`` and
+        ``request_timestamps``; calls from several worker threads are safe.
+        """
+        limit = getattr(self, "rate_limit", None)
+        if not limit:
+            return
+        with _RATE_LIMIT_LOCK:
+            now = time.time()
+            recent = [t for t in getattr(self, "request_timestamps", []) if now - t < 60]
+            wait = 60 - (now - min(recent)) if len(recent) >= limit else 0
+            # Reserve the slot now so concurrent callers count it.
+            recent.append(now + max(wait, 0))
+            self.request_timestamps = recent
+        if wait > 0:
+            self.logger.warning(f"Rate limit hit, sleeping for {wait:.2f} seconds")
+            time.sleep(wait)
 
     #: Settings (environment variables) the tool reads, mapped to whether it
     #: needs them to work. The web UI derives its Settings handling from this.

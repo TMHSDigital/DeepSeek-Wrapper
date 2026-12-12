@@ -172,3 +172,23 @@ def test_clear_caches_refuses_cross_site_requests(tools_client):
 
     assert resp.status_code == 403
     assert tool.cache != {}
+
+
+def test_shared_rate_limit_waits_once_the_limit_is_reached(monkeypatch):
+    from deepseek_wrapper.tools import base
+    slept = []
+    monkeypatch.setattr(base.time, "sleep", slept.append)
+    tool = _Counter()
+    tool.rate_limit, tool.request_timestamps = 2, []
+    for _ in range(3):
+        tool._apply_rate_limit()
+    assert len(slept) == 1 and 0 < slept[0] <= 60
+    assert len(tool.request_timestamps) == 3
+
+
+def test_tools_without_a_rate_limit_never_wait(monkeypatch):
+    from deepseek_wrapper.tools import base
+    monkeypatch.setattr(base.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError("slept")))
+    tool = _Counter()
+    for _ in range(100):
+        tool._apply_rate_limit()

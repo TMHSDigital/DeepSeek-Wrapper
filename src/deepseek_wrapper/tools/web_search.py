@@ -198,24 +198,6 @@ class WebSearchTool(Tool[Dict[str, Any]]):
             "timestamp": time.time()
         }
 
-    def _apply_rate_limit(self) -> None:
-        """Apply rate limiting to prevent overuse."""
-        current_time = time.time()
-        
-        # Remove timestamps older than 1 minute
-        self.request_timestamps = [t for t in self.request_timestamps if current_time - t < 60]
-        
-        # If we've hit the rate limit, sleep until we can make another request
-        if len(self.request_timestamps) >= self.rate_limit:
-            oldest_timestamp = min(self.request_timestamps)
-            sleep_time = 60 - (current_time - oldest_timestamp)
-            if sleep_time > 0:
-                self.logger.warning(f"Rate limit hit, sleeping for {sleep_time:.2f} seconds")
-                time.sleep(sleep_time)
-        
-        # Add current request timestamp
-        self.request_timestamps.append(time.time())
-    
     def _perform_real_search(self, query: str, num_results: int, safe_search: bool) -> List[Dict[str, str]]:
         """Perform a real search using an external API."""
         # Google Custom Search API example

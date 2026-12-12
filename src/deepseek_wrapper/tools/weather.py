@@ -201,35 +201,8 @@ class WeatherTool(Tool[Dict[str, Any]]):
         
         return result
     
-    def _apply_rate_limit(self) -> None:
-        """Apply rate limiting to prevent overuse."""
-        current_time = time.time()
-        
-        # Remove timestamps older than 1 minute
-        self.request_timestamps = [t for t in self.request_timestamps if current_time - t < 60]
-        
-        # If we've hit the rate limit, sleep until we can make another request
-        if len(self.request_timestamps) >= self.rate_limit:
-            oldest_timestamp = min(self.request_timestamps)
-            sleep_time = 60 - (current_time - oldest_timestamp)
-            if sleep_time > 0:
-                self.logger.warning(f"Rate limit hit, sleeping for {sleep_time:.2f} seconds")
-                time.sleep(sleep_time)
-        
-        # Add current request timestamp
-        self.request_timestamps.append(time.time())
-    
-    def _get_current_weather(self, location: str, units: str) -> Dict[str, Any]:
-        """Get current weather for a location using OpenWeatherMap API."""
-        base_url = "https://api.openweathermap.org/data/2.5/weather"
-        
-        params = {
-            "appid": self.api_key,
-            "units": units
-        }
-        
-        params.update(location_params(location))
-        
+    def _fetch_json(self, base_url: str, params: Dict[str, Any], location: str, what: str) -> Dict[str, Any]:
+        """GET an OpenWeatherMap endpoint with retries; return the parsed JSON or raise."""
         # Make request with retry logic
         response = None
         last_error = None
@@ -304,12 +277,25 @@ class WeatherTool(Tool[Dict[str, Any]]):
         if not response or response.status_code != 200:
             if last_error:
                 raise Exception(last_error)
-            raise Exception(f"Failed to get weather data for {location}")
+            raise Exception(f"Failed to get {what} for {location}")
         
         try:
-            data = response.json()
+            return response.json()
         except ValueError:
             raise Exception("Invalid JSON response from weather service")
+    
+    def _get_current_weather(self, location: str, units: str) -> Dict[str, Any]:
+        """Get current weather for a location using OpenWeatherMap API."""
+        base_url = "https://api.openweathermap.org/data/2.5/weather"
+        
+        params = {
+            "appid": self.api_key,
+            "units": units
+        }
+        
+        params.update(location_params(location))
+        
+        data = self._fetch_json(base_url, params, location, "weather data")
         
         # Format temperature and time data
         main = data.get("main", {})
@@ -373,86 +359,7 @@ class WeatherTool(Tool[Dict[str, Any]]):
         
         params.update(location_params(location))
         
-        # Make request with retry logic
-        response = None
-        last_error = None
-        
-        for attempt in range(self.retry_attempts + 1):
-            try:
-                response = requests.get(base_url, params=params, timeout=10)
-                
-                if response.status_code == 200:
-                    break
-                
-                elif response.status_code == 401:
-                    self.has_valid_api_key = False
-                    self.logger.error("Invalid API key for OpenWeatherMap")
-                    self.last_api_validation = time.time()  # Update last validation time
-                    raise Exception("Invalid API key for weather service")
-                
-                elif response.status_code == 404:
-                    raise Exception(f"Location '{location}' not found")
-                
-                elif response.status_code == 429:
-                    self.logger.warning("Rate limit exceeded for OpenWeatherMap API")
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.info(f"Retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        continue
-                    raise Exception("Rate limit exceeded for weather service")
-                
-                else:
-                    error_msg = f"Weather API returned status code {response.status_code}"
-                    try:
-                        error_data = response.json()
-                        if "message" in error_data:
-                            error_msg += f": {error_data['message']}"
-                    except:
-                        error_msg += f": {response.text}"
-                        
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.warning(f"{error_msg}. Retrying in {sleep_time}s (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        last_error = error_msg
-                        continue
-                    
-                    raise Exception(error_msg)
-            
-            except requests.exceptions.Timeout:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Request timed out, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Weather API request timed out"
-                    continue
-                raise Exception("Weather API request timed out after multiple attempts")
-            
-            except requests.exceptions.ConnectionError:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Connection error, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Connection error when accessing weather service"
-                    continue
-                raise Exception("Connection error when accessing weather service after multiple attempts")
-        
-        if not response or response.status_code != 200:
-            if last_error:
-                raise Exception(last_error)
-            raise Exception(f"Failed to get forecast data for {location}")
-        
-        try:
-            data = response.json()
-        except ValueError:
-            raise Exception("Invalid JSON response from weather service")
+        data = self._fetch_json(base_url, params, location, "forecast data")
         
         # Determine units labels
         temp_unit = "°C" if units == "metric" else "°F"
