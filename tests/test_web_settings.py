@@ -396,3 +396,22 @@ def test_secure_cookie_setting_marks_the_cookie_secure(monkeypatch):
     finally:
         monkeypatch.delenv("SESSION_COOKIE_SECURE")
         importlib.reload(web)
+
+
+def test_settings_refuse_variable_references(web_client):
+    resp = web_client.post("/save_api_keys", json={"EMAIL_USERNAME": "${DEEPSEEK_API_KEY}"})
+    assert resp.status_code == 400 and "${" in resp.json()["error"]
+
+
+def test_dollar_signs_are_kept_literally(web_app, web_client, tmp_path, monkeypatch):
+    from dotenv import dotenv_values
+    env = tmp_path / "dollar.env"
+    monkeypatch.setattr(web_app, "ENV_FILE", str(env))
+    assert web_client.post("/save_api_keys", json={"EMAIL_PASSWORD": "pa$$word"}).status_code == 200
+    assert dotenv_values(str(env))["EMAIL_PASSWORD"] == "pa$$word"
+
+
+def test_the_app_loads_env_without_interpolation():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src" / "deepseek_wrapper" / "config.py").read_text(encoding="utf-8")
+    assert "interpolate=False" in source

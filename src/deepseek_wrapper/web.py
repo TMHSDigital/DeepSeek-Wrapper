@@ -493,6 +493,9 @@ async def save_api_keys(request: Request):
                 value = value.strip()
                 if _CONTROL_CHARS.search(value):
                     return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
+                if "${" in value:
+                    # dotenv readers expand ${NAME}, which would copy another setting into this one.
+                    return JSONResponse({"success": False, "error": f"{key} cannot contain '${{'"}, status_code=400)
                 if key == "EMAIL_SMTP_PORT" and not is_valid_port(value):
                     return JSONResponse({"success": False, "error": "EMAIL_SMTP_PORT must be a number from 1 to 65535"},
                                         status_code=400)

@@ -5,7 +5,8 @@ from .config_manager import DEFAULT_CONFIG, load_config, update_config
 
 # Read .env from the working directory (or the nearest parent), not from
 # wherever the package is installed.
-load_dotenv(find_dotenv(usecwd=True))
+# Values are taken literally: "${...}" in a saved setting is never expanded.
+load_dotenv(find_dotenv(usecwd=True), interpolate=False)
 
 logger = logging.getLogger(__name__)
 
