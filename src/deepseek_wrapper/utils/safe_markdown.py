@@ -22,12 +22,20 @@ _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):")
 _IGNORED_IN_URL = re.compile(r"[\x00-\x20\x7f]+")
 
 
+# The only images a reply may show: files uploaded to this app.
+_UPLOADED_IMAGE = re.compile(r"/uploads/[0-9a-f]{32}\.(?:png|jpe?g|gif|bmp|webp)", re.IGNORECASE)
+
+
 def is_same_site_path(url: str) -> bool:
-    """True for a path on this site ("/uploads/x.png", "img.png"), not another host."""
+    """True only for an image uploaded to this app ("/uploads/<stored name>"), with no query.
+
+    Any other address, on this site or another, becomes a link instead, so
+    rendering a reply never makes the browser request anything else.
+    """
     decoded = _IGNORED_IN_URL.sub("", html.unescape((url or "").replace(AMP_SUBSTITUTE, "&")))
     # Browsers read "\\" as "/", so "/\\host" is "//host" (another site).
     normalized = decoded.replace("\\", "/")
-    return bool(decoded) and not _SCHEME.match(decoded) and not normalized.startswith("//")
+    return bool(_UPLOADED_IMAGE.fullmatch(normalized))
 
 
 def _image_to_link(element) -> None:

@@ -111,8 +111,26 @@ def test_images_from_other_sites_are_shown_as_links(source, link):
     assert link in out
 
 
-def test_images_from_this_site_still_display():
-    assert '<img alt="plot" src="/uploads/abc.png" />' in render_markdown("![plot](/uploads/abc.png)")
+def test_uploaded_images_still_display():
+    name = "a" * 32 + ".png"
+    assert f'<img alt="plot" src="/uploads/{name}" />' in render_markdown(f"![plot](/uploads/{name})")
+
+
+@pytest.mark.parametrize("source", [
+    "![x](/chat/stream?user_message=hi&edit=true)",
+    "![x](/api/clear-caches)",
+    "![x](/uploads/" + "a" * 32 + ".png?x=1)",
+    "![x](img.png)",
+])
+def test_other_same_site_addresses_are_not_images(source):
+    assert "<img" not in render_markdown(source)
+
+
+def test_chat_stream_refuses_non_eventsource_requests(web_client):
+    for dest in ("image", "document", "iframe"):
+        resp = web_client.get("/chat/stream", params={"user_message": "x"},
+                              headers={"sec-fetch-dest": dest, "sec-fetch-site": "same-origin"})
+        assert resp.status_code == 403
 
 
 def test_pages_limit_image_sources(web_client):
