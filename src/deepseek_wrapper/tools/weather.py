@@ -6,7 +6,7 @@ from typing import Dict, Any, Optional
 import datetime
 import re
 
-from .base import Tool
+from .base import RetryableError, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -204,90 +204,37 @@ class WeatherTool(Tool[Dict[str, Any]]):
     
     def _fetch_json(self, base_url: str, params: Dict[str, Any], location: str, what: str) -> Dict[str, Any]:
         """GET an OpenWeatherMap endpoint with retries; return the parsed JSON or raise."""
-        # Make request with retry logic
-        response = None
-        last_error = None
-        
-        for attempt in range(self.retry_attempts + 1):
+        def check(response):
+            status = response.status_code
+            if status == 200:
+                return
+            if status == 401:
+                self.has_valid_api_key = False
+                self.logger.error("Invalid API key for OpenWeatherMap")
+                self.last_api_validation = time.time()
+                raise Exception("Invalid API key for weather service")
+            if status == 404:
+                raise Exception(f"Location '{location}' not found")
+            if status == 429:
+                self.logger.warning("Rate limit exceeded for OpenWeatherMap API")
+                raise RetryableError("Rate limit exceeded for weather service")
+            error_msg = f"Weather API returned status code {status}"
             try:
-                response = requests.get(base_url, params=params, timeout=10)
-                
-                if response.status_code == 200:
-                    break
-                
-                elif response.status_code == 401:
-                    self.has_valid_api_key = False
-                    self.logger.error("Invalid API key for OpenWeatherMap")
-                    self.last_api_validation = time.time()  # Update last validation time
-                    raise Exception("Invalid API key for weather service")
-                
-                elif response.status_code == 404:
-                    raise Exception(f"Location '{location}' not found")
-                
-                elif response.status_code == 429:
-                    self.logger.warning("Rate limit exceeded for OpenWeatherMap API")
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.info(f"Retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        continue
-                    raise Exception("Rate limit exceeded for weather service")
-                
-                else:
-                    error_msg = f"Weather API returned status code {response.status_code}"
-                    try:
-                        error_data = response.json()
-                        if "message" in error_data:
-                            error_msg += f": {error_data['message']}"
-                    except:
-                        error_msg += f": {response.text}"
-                        
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.warning(f"{error_msg}. Retrying in {sleep_time}s (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        last_error = error_msg
-                        continue
-                    
-                    raise Exception(error_msg)
-            
-            except requests.exceptions.Timeout:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Request timed out, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Weather API request timed out"
-                    continue
-                raise Exception("Weather API request timed out after multiple attempts") from None
-            
-            except requests.exceptions.ConnectionError:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Connection error, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Connection error when accessing weather service"
-                    continue
-                raise Exception("Connection error when accessing weather service after multiple attempts") from None
-            except requests.exceptions.RequestException as e:
-                # Other request failures; their text holds the URL with the API key.
-                raise Exception(f"Weather service request failed ({type(e).__name__})") from None
-        
-        if not response or response.status_code != 200:
-            if last_error:
-                raise Exception(last_error)
-            raise Exception(f"Failed to get {what} for {location}")
-        
+                message = response.json().get("message")
+            except Exception:
+                message = None
+            if message:
+                error_msg += f": {message}"
+            if status >= 500:
+                raise RetryableError(error_msg)
+            raise Exception(error_msg)
+
+        response = self._get_with_retries(base_url, params, "weather service", check)
         try:
             return response.json()
         except ValueError:
-            raise Exception("Invalid JSON response from weather service")
-    
+            raise Exception(f"Invalid JSON response from weather service ({what})") from None
+
     def _get_current_weather(self, location: str, units: str) -> Dict[str, Any]:
         """Get current weather for a location using OpenWeatherMap API."""
         base_url = "https://api.openweathermap.org/data/2.5/weather"

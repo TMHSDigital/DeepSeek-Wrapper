@@ -1,10 +1,9 @@
 import logging
 import os
-import requests
 import xml.etree.ElementTree as ET
 from typing import Dict, Any
 
-from .base import Tool
+from .base import RetryableError, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +52,10 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         # Rate limiting
         self.rate_limit = kwargs.get("rate_limit", 5)  # requests per minute
         self.request_timestamps = []
+        # One retry for timeouts, connection errors and server errors.
+        self.retry_attempts = kwargs.get("retry_attempts", 1)
+        self.retry_delay = kwargs.get("retry_delay", 1)  # seconds
+        self.retry_backoff = kwargs.get("retry_backoff", 2)
     
     def _run(self, query: str, units: str = "metric", timeout: int = 10) -> Dict[str, Any]:
         """Query Wolfram Alpha for information.
@@ -95,14 +98,15 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
             "formattimeout": "4"  # Formatting timeout
         }
         
-        try:
-            response = requests.get(base_url, params=params, timeout=timeout)
-        except requests.exceptions.RequestException as e:
-            # The error text holds the request URL, App ID included; do not pass it on.
-            raise Exception(f"Could not reach Wolfram Alpha ({type(e).__name__})") from None
-        
-        if response.status_code != 200:
-            raise Exception(f"Wolfram Alpha API returned status code {response.status_code}")
+        def check(response):
+            if response.status_code == 200:
+                return
+            error = f"Wolfram Alpha API returned status code {response.status_code}"
+            if response.status_code >= 500 or response.status_code == 429:
+                raise RetryableError(error)
+            raise Exception(error)
+
+        response = self._get_with_retries(base_url, params, "Wolfram Alpha", check, timeout=timeout)
         
         # Parse XML response
         # The XML comes from the Wolfram Alpha API over HTTPS; Python's expat parser

@@ -5,7 +5,9 @@ import threading
 import time
 import datetime
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, TypeVar, Generic
+from typing import Any, Callable, Dict, List, Optional, TypeVar, Generic
+
+import requests
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,10 @@ def redact_secrets(text: str) -> str:
 
 # Guards every tool's request_timestamps list.
 _RATE_LIMIT_LOCK = threading.Lock()
+
+
+class RetryableError(Exception):
+    """Raised by a response check in ``Tool._get_with_retries`` to ask for another attempt."""
 
 
 class ToolResult:
@@ -287,10 +293,12 @@ class Tool(ABC, Generic[T]):
         return status
 
     def _apply_rate_limit(self) -> None:
-        """Wait if this tool made ``self.rate_limit`` requests in the last minute.
+        """Refuse the call if this tool made ``self.rate_limit`` requests in the last minute.
 
         Tools that call rate-limited APIs set ``rate_limit`` and
         ``request_timestamps``; calls from several worker threads are safe.
+        Raises ``RuntimeError`` (which ``run`` reports as a failed result)
+        instead of holding the request open until a slot frees up.
         """
         limit = getattr(self, "rate_limit", None)
         if not limit:
@@ -298,13 +306,65 @@ class Tool(ABC, Generic[T]):
         with _RATE_LIMIT_LOCK:
             now = time.time()
             recent = [t for t in getattr(self, "request_timestamps", []) if now - t < 60]
-            wait = 60 - (now - min(recent)) if len(recent) >= limit else 0
-            # Reserve the slot now so concurrent callers count it.
-            recent.append(now + max(wait, 0))
+            if len(recent) >= limit:
+                self.request_timestamps = recent
+                wait = 60 - (now - min(recent))
+                raise RuntimeError(
+                    f"{self.name} is limited to {limit} requests per minute; "
+                    f"try again in {max(1, round(wait))} seconds"
+                )
+            recent.append(now)
             self.request_timestamps = recent
-        if wait > 0:
-            self.logger.warning(f"Rate limit hit, sleeping for {wait:.2f} seconds")
-            time.sleep(wait)
+
+    def _note_network_error(self) -> None:
+        self.network_error_count = getattr(self, "network_error_count", 0) + 1
+        self.last_network_error = time.time()
+
+    def _get_with_retries(
+        self,
+        url: str,
+        params: Dict[str, Any],
+        service: str,
+        check: Callable[[Any], None],
+        timeout: float = 10,
+    ):
+        """GET ``url`` with retries and exponential backoff; return the response.
+
+        ``check(response)`` returns normally to accept the response, raises
+        ``RetryableError`` to try again, or raises any other exception to stop.
+        Timeouts and connection errors are retried. Other request errors stop
+        at once, with only their type in the message: their text holds the URL,
+        API key included. Uses ``retry_attempts``, ``retry_delay`` and
+        ``retry_backoff`` from the tool (0, 1 s and 2 when unset).
+        """
+        attempts = max(0, int(getattr(self, "retry_attempts", 0))) + 1
+        delay = getattr(self, "retry_delay", 1)
+        backoff = getattr(self, "retry_backoff", 2)
+        last_error = f"Could not reach {service}"
+        for attempt in range(attempts):
+            try:
+                response = requests.get(url, params=params, timeout=timeout)
+            except requests.exceptions.Timeout:
+                self._note_network_error()
+                last_error = f"{service} request timed out"
+            except requests.exceptions.ConnectionError:
+                self._note_network_error()
+                last_error = f"Connection error when accessing {service}"
+            except requests.exceptions.RequestException as e:
+                raise Exception(f"{service} request failed ({type(e).__name__})") from None
+            else:
+                try:
+                    check(response)
+                    return response
+                except RetryableError as e:
+                    last_error = str(e)
+            if attempt + 1 < attempts:
+                wait = delay * (backoff ** attempt)
+                self.logger.info(f"{last_error}; retrying in {wait}s (attempt {attempt + 2}/{attempts})")
+                time.sleep(wait)
+        if attempts > 1:
+            last_error += " after multiple attempts"
+        raise Exception(last_error)
 
     #: Settings (environment variables) the tool reads, mapped to whether it
     #: needs them to work. The web UI derives its Settings handling from this.

@@ -18,10 +18,10 @@ def _error(kind=requests.exceptions.ConnectionError):
 
 @pytest.mark.parametrize("kind", [requests.exceptions.ConnectionError, requests.exceptions.InvalidURL,
                                   requests.exceptions.ChunkedEncodingError])
-def test_wolfram_errors_hide_the_app_id(kind, caplog, monkeypatch):
+def test_wolfram_errors_hide_the_app_id(kind, caplog, monkeypatch, no_sleep):
     caplog.set_level(logging.DEBUG)
     monkeypatch.delenv("WOLFRAM_ALPHA_APP_ID", raising=False)
-    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get", side_effect=_error(kind)):
+    with patch("deepseek_wrapper.tools.base.requests.get", side_effect=_error(kind)):
         result = WolframAlphaTool(app_id=KEY, use_cache=False).run(query="2+2")
     assert not result.success
     assert KEY not in result.error and KEY not in caplog.text

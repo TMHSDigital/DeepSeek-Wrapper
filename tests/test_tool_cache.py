@@ -174,16 +174,17 @@ def test_clear_caches_refuses_cross_site_requests(tools_client):
     assert tool.cache != {}
 
 
-def test_shared_rate_limit_waits_once_the_limit_is_reached(monkeypatch):
+def test_shared_rate_limit_fails_fast_once_the_limit_is_reached(monkeypatch):
+    """#105: a tool over its per-minute limit reports a failure instead of sleeping."""
     from deepseek_wrapper.tools import base
-    slept = []
-    monkeypatch.setattr(base.time, "sleep", slept.append)
+    monkeypatch.setattr(base.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError("slept")))
     tool = _Counter()
     tool.rate_limit, tool.request_timestamps = 2, []
-    for _ in range(3):
+    tool._apply_rate_limit()
+    tool._apply_rate_limit()
+    with pytest.raises(RuntimeError, match="2 requests per minute; try again in"):
         tool._apply_rate_limit()
-    assert len(slept) == 1 and 0 < slept[0] <= 60
-    assert len(tool.request_timestamps) == 3
+    assert len(tool.request_timestamps) == 2
 
 
 def test_tools_without_a_rate_limit_never_wait(monkeypatch):

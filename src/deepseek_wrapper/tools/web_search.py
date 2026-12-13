@@ -4,7 +4,7 @@ import requests
 from typing import Dict, Any, List
 import os
 
-from .base import Tool
+from .base import RetryableError, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -227,117 +227,50 @@ class WebSearchTool(Tool[Dict[str, Any]]):
             "safe": "active" if safe_search else "off"
         }
         
-        response = None
-        last_error = None
-        
-        for attempt in range(self.retry_attempts + 1):
-            try:
-                response = requests.get(url, params=params, timeout=10)
-                
-                # Log rate limit information if available in headers
-                if 'X-RateLimit-Limit' in response.headers:
-                    self.logger.info(f"Search API rate limits - "
-                                    f"Limit: {response.headers.get('X-RateLimit-Limit')}, "
-                                    f"Remaining: {response.headers.get('X-RateLimit-Remaining')}")
-                
-                if response.status_code == 200:
-                    break
-                
-                elif response.status_code == 400:
-                    error_data = response.json()
-                    if 'error' in error_data:
-                        error_reason = error_data['error'].get('message', 'Unknown error')
-                        self.logger.error(f"Search API error (400): {error_reason}")
-                        # Check for invalid API key
-                        if 'API key' in error_reason:
-                            self.has_valid_credentials = False
-                            self.logger.error("Invalid API key detected, disabling real search")
-                    last_error = f"Search API error: {error_reason if 'error_reason' in locals() else 'Bad Request'}"
-                    break  # Don't retry on invalid key or bad request
-                
-                elif response.status_code == 403 and is_quota_error(response):
-                    self.logger.warning("Search API quota exceeded (403)")
-                    last_error = "Search quota exceeded; try again later"
-                    break  # Retrying now would hit the same quota
-                    
-                elif response.status_code == 403:
-                    self.logger.error("Search API error (403): Forbidden - likely API key restrictions")
+        def check(response):
+            # Log rate limit information if available in headers
+            if 'X-RateLimit-Limit' in response.headers:
+                self.logger.info(f"Search API rate limits - "
+                                 f"Limit: {response.headers.get('X-RateLimit-Limit')}, "
+                                 f"Remaining: {response.headers.get('X-RateLimit-Remaining')}")
+            status = response.status_code
+            if status == 200:
+                return
+            if status == 400:
+                try:
+                    reason = response.json().get('error', {}).get('message') or 'Bad Request'
+                except Exception:
+                    reason = 'Bad Request'
+                self.logger.error(f"Search API error (400): {reason}")
+                if 'API key' in reason:
                     self.has_valid_credentials = False
-                    last_error = "Search API access forbidden (restricted or invalid key)"
-                    break  # Don't retry on forbidden
-                    
-                elif response.status_code == 429:
-                    # Rate limit hit - always retry with backoff
-                    self.logger.warning("Search API rate limit hit (429)")
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.info(f"Retrying in {sleep_time}s (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        continue
-                    last_error = "Search API rate limit exceeded"
-                    break
-                
-                else:
-                    # Other error - retry with backoff
-                    error_msg = f"Search API returned status code {response.status_code}"
-                    try:
-                        error_data = response.json()
-                        if 'error' in error_data and 'message' in error_data['error']:
-                            error_msg += f": {error_data['error']['message']}"
-                    except:
-                        if response.text:
-                            error_msg += f": {response.text}"
-                    
-                    if attempt < self.retry_attempts:
-                        sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                        self.logger.warning(f"{error_msg}. Retrying in {sleep_time}s (attempt {attempt+1}/{self.retry_attempts})")
-                        time.sleep(sleep_time)
-                        last_error = error_msg
-                        continue
-                    last_error = error_msg
-                    break
-                
-            except requests.exceptions.Timeout:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Request timed out, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Search request timed out, please try again"
-                    continue
-                last_error = "Search request timed out after multiple attempts"
-                break
-            
-            except requests.exceptions.ConnectionError:
-                self.network_error_count += 1
-                self.last_network_error = time.time()
-                
-                if attempt < self.retry_attempts:
-                    sleep_time = self.retry_delay * (self.retry_backoff ** attempt)
-                    self.logger.info(f"Connection error, retrying in {sleep_time} seconds (attempt {attempt+1}/{self.retry_attempts})")
-                    time.sleep(sleep_time)
-                    last_error = "Connection error when accessing search service"
-                    continue
-                last_error = "Connection error when accessing search service after multiple attempts"
-                break
-            except requests.exceptions.RequestException as e:
-                # Other request failures; their text holds the URL with the API key.
-                last_error = f"Search request failed ({type(e).__name__})"
-                break
-        
-        # Handle errors after all retries
-        if not response or response.status_code != 200:
-            if last_error:
-                raise Exception(last_error)
-            raise Exception("Failed to get search results")
-        
+                    self.logger.error("Invalid API key detected, disabling real search")
+                raise Exception(f"Search API error: {reason}")
+            if status == 403 and is_quota_error(response):
+                self.logger.warning("Search API quota exceeded (403)")
+                raise Exception("Search quota exceeded; try again later")
+            if status == 403:
+                self.logger.error("Search API error (403): Forbidden - likely API key restrictions")
+                self.has_valid_credentials = False
+                raise Exception("Search API access forbidden (restricted or invalid key)")
+            if status == 429:
+                self.logger.warning("Search API rate limit hit (429)")
+                raise RetryableError("Search API rate limit exceeded")
+            error_msg = f"Search API returned status code {status}"
+            try:
+                message = response.json().get('error', {}).get('message')
+            except Exception:
+                message = None
+            if message:
+                error_msg += f": {message}"
+            raise RetryableError(error_msg)
+
+        response = self._get_with_retries(url, params, "search service", check)
         try:
             data = response.json()
         except ValueError:
-            raise Exception("Invalid JSON response from search service")
-        
+            raise Exception("Invalid JSON response from search service") from None
+
         results = []
         
         if "items" in data:

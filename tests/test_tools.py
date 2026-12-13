@@ -105,7 +105,7 @@ def test_wolfram_without_app_id_is_a_failure(monkeypatch):
     from deepseek_wrapper.tools import WolframAlphaTool
 
     monkeypatch.delenv("WOLFRAM_ALPHA_APP_ID", raising=False)
-    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get") as get:
+    with patch("deepseek_wrapper.tools.base.requests.get") as get:
         result = WolframAlphaTool(use_cache=False).run(query="2+2")
     assert not result.success
     assert "WOLFRAM_ALPHA_APP_ID" in result.error
@@ -116,7 +116,7 @@ def test_wolfram_api_error_is_a_failure():
     from deepseek_wrapper.tools import WolframAlphaTool
 
     response = MagicMock(status_code=500)
-    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get", return_value=response):
+    with patch("deepseek_wrapper.tools.base.requests.get", return_value=response):
         result = WolframAlphaTool(app_id="test-app", use_cache=False).run(query="2+2")
     assert not result.success
     assert "500" in result.error
@@ -128,7 +128,7 @@ def test_wolfram_parses_pods():
     xml = (b'<queryresult success="true" error="false"><pod title="Result"><subpod title="">'
            b'<plaintext>4</plaintext></subpod></pod></queryresult>')
     response = MagicMock(status_code=200, content=xml)
-    with patch("deepseek_wrapper.tools.wolfram_alpha.requests.get", return_value=response):
+    with patch("deepseek_wrapper.tools.base.requests.get", return_value=response):
         result = WolframAlphaTool(app_id="test-app", use_cache=False).run(query="2+2")
     assert result.success
     assert result.content["texts"] == ["Result: 4"]
