@@ -437,6 +437,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | POST | `/save_api_keys` |
 | ✓ | POST | `/api/save-api-keys` |
 | ✓ | GET | `/api/key-status` |
+| ✓ | POST | `/api/deepseek-key` |
 | ✓ | GET | `/api/tool-status` |
 | ✓ | POST | `/api/clear-caches` |
 | ✓ | GET | `/api/models` |
@@ -487,6 +488,8 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
 
 - `POST /save_api_keys` (alias `/api/save-api-keys`): `{"SEARCH_API_KEY": "...", ...}`. Only the tool settings
   listed in Settings are accepted; values must be text.
+- `POST /api/deepseek-key`: `{"api_key": "..."}`. Only while no DeepSeek key is set (409 otherwise): saves it as
+  `DEEPSEEK_API_KEY` in `.env` and starts the client. Without a key the app still starts, and the page asks for one.
 - `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.
 - `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2) or
   `max_tokens` (1 to 32768).

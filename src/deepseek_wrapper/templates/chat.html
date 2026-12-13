@@ -33,6 +33,22 @@
         opacity: 1;
         pointer-events: auto;
     }
+    .api-key-banner {
+        margin: 0.75em 1em;
+        padding: 0.75em 1em;
+        border: 1px solid #d97706;
+        border-radius: 8px;
+        background: rgba(217, 119, 6, 0.1);
+    }
+    .api-key-banner form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5em;
+        align-items: center;
+    }
+    .api-key-banner label { flex-basis: 100%; font-weight: 600; }
+    .api-key-banner input { flex: 1 1 18em; padding: 0.4em 0.6em; }
+    .api-key-banner small { display: block; margin-top: 0.4em; opacity: 0.8; }
     </style>
     <script src="{{ static_url('chat-page.js') }}"></script>
 </head>
@@ -68,6 +84,18 @@
                 </button>
             </div>
         </header>
+        {% if needs_api_key %}
+        <div class="api-key-banner" id="api-key-banner" role="region" aria-label="DeepSeek API key">
+            <form id="api-key-form">
+                <label for="deepseek-api-key">No DeepSeek API key is set. Enter your key to start chatting.</label>
+                <input type="password" id="deepseek-api-key" name="api_key" autocomplete="off" spellcheck="false" required>
+                <button type="submit">Save key</button>
+                <span id="api-key-status" role="status" aria-live="polite"></span>
+            </form>
+            <small>The key is saved as DEEPSEEK_API_KEY in the .env file this app reads. Get one at platform.deepseek.com.</small>
+        </div>
+        <script src="{{ static_url('api-key.js') }}"></script>
+        {% endif %}
         
         <main class="chat-container">
         <div id="chat-history" class="chat-history">

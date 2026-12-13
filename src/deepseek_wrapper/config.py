@@ -10,6 +10,11 @@ load_dotenv(find_dotenv(usecwd=True), interpolate=False)
 
 logger = logging.getLogger(__name__)
 
+
+class MissingAPIKeyError(ValueError):
+    """No DeepSeek API key was given or found in DEEPSEEK_API_KEY."""
+
+
 class DeepSeekConfig:
     """Configuration for DeepSeek API client."""
     
@@ -60,7 +65,7 @@ class DeepSeekConfig:
             self.default_model = self.DEFAULT_MODEL
 
         if not self.api_key:
-            raise ValueError("DeepSeek API key must be set via argument or DEEPSEEK_API_KEY env var.")
+            raise MissingAPIKeyError("DeepSeek API key must be set via argument or DEEPSEEK_API_KEY env var.")
 
     def get_available_models(self) -> List[str]:
         """Return the built-in list of current models (used when the API list is unavailable)."""

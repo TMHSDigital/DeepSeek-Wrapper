@@ -779,7 +779,8 @@
                 indicator.setAttribute('aria-live', 'polite');
                 indicator.setAttribute('title', `Current model: ${data.current_model}`);
             } else {
-                document.getElementById('current-model-indicator').textContent = 'Error';
+                document.getElementById('current-model-indicator').textContent =
+                    data.needs_api_key ? 'No API key' : 'Error';
             }
         } catch (error) {
             console.error('Error loading model info:', error);

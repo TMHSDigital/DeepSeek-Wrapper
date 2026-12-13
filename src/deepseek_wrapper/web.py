@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
+from deepseek_wrapper.config import MissingAPIKeyError
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
@@ -285,26 +286,33 @@ def masked_api_key(key):
     return "****" + key[-4:] if key and len(key) >= 16 else "****"
 
 
-# Initialize client with config validation
-client = None
-try:
+NO_API_KEY_MESSAGE = ("No DeepSeek API key is set. Enter it in the box at the top of the page, "
+                      "or set DEEPSEEK_API_KEY and restart.")
+
+# Email runs in dry run mode by default for safety.
+# Set EMAIL_DRY_RUN=false to enable actual email sending
+os.environ.setdefault("EMAIL_DRY_RUN", "true")
+
+
+def init_client():
+    """Create the DeepSeek client from the current settings and register its tools.
+
+    Raises MissingAPIKeyError when no API key is set.
+    """
+    global client
     client_config = DeepSeekConfig()
     # Log the API configuration (masked for security)
     logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, "
                 f"API Key={masked_api_key(client_config.api_key)}")
-    client = DeepSeekClient(client_config)
-    
+    new_client = DeepSeekClient(client_config)
+
     # Register the tools that need no settings
     for tool_class in BUILTIN_TOOL_CLASSES:
-        client.register_tool(tool_class())
-    
-    # Email runs in dry run mode by default for safety.
-    # Set EMAIL_DRY_RUN=false to enable actual email sending
-    os.environ.setdefault("EMAIL_DRY_RUN", "true")
+        new_client.register_tool(tool_class())
 
     # Register tools that require API keys (if configured)
-    register_configured_tools(client)
-    email_tool = client._tool_registry.get_tool("email")
+    register_configured_tools(new_client)
+    email_tool = new_client._tool_registry.get_tool("email")
     if email_tool:
         logger.info(f"Email tool registered with template directory: {email_tool.template_dir}")
         from deepseek_wrapper.tools.email_tool import is_dry_run
@@ -312,9 +320,19 @@ try:
         logger.info(f"Available email templates: {list(email_tool.templates.keys())}")
     else:
         logger.info("Email tool not registered - missing EMAIL_USERNAME or EMAIL_PASSWORD")
-    
-    # Log registered tools
-    logger.info(f"Registered tools: {client.list_tools()}")
+
+    logger.info(f"Registered tools: {new_client.list_tools()}")
+    client = new_client
+    return client
+
+
+# Initialize client with config validation. Without an API key the app still
+# starts, and the page asks for the key (see /api/deepseek-key).
+client = None
+try:
+    init_client()
+except MissingAPIKeyError:
+    logger.warning(NO_API_KEY_MESSAGE)
 except Exception as e:
     logger.error(f"Failed to initialize DeepSeek client: {e}")
     raise
@@ -538,9 +556,9 @@ async def save_api_keys(request: Request):
                 os.environ[key] = value
                 
             # Recreate the tools whose settings changed, so they use the new values
-            register_configured_tools(client, changed=set(api_keys))
-            
-            logger.info(f"Updated API keys and registered tools: {client.list_tools()}")
+            if client:
+                register_configured_tools(client, changed=set(api_keys))
+                logger.info(f"Updated API keys and registered tools: {client.list_tools()}")
             return JSONResponse({"success": True, "message": "API keys saved successfully"})
         else:
             return JSONResponse({"success": False, "error": "Failed to update .env file"}, status_code=500)
@@ -710,7 +728,8 @@ async def collect_reply(messages):
 async def home(request: Request):
     history = load_history(request)
     rendered = await asyncio.to_thread(render_history, history)
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False})
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False,
+                                                             "needs_api_key": client is None})
 
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
@@ -738,7 +757,8 @@ async def chat(request: Request, user_message: str = Form(...)):
         reply["reasoning"] = reasoning
     save_reply(request, user_msg["id"], reply)
     rendered = await asyncio.to_thread(render_history, load_history(request))
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading,
+                                                             "needs_api_key": client is None})
 
 def delete_uploads(history):
     """Delete the stored files that this conversation's upload messages point to."""
@@ -914,6 +934,8 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
 
 async def stream_reply_events(messages):
     """Stream the model's reply as events, running registered tools when asked."""
+    if client is None:
+        raise RuntimeError(NO_API_KEY_MESSAGE)
     config = load_config()
     options = {"model": client.get_default_model(),
                "temperature": float(config["temperature"]), "max_tokens": int(config["max_tokens"])}
@@ -1111,11 +1133,55 @@ async def export_conversation(request: Request, format: str = Query("md")):
         "Content-Disposition": f'attachment; filename="deepseek-wrapper-export-{stamp}.{ext}"'})
 
 
+def no_api_key_response():
+    """The answer of routes that need the DeepSeek client while no API key is set."""
+    return JSONResponse({"success": False, "error": NO_API_KEY_MESSAGE, "needs_api_key": True}, status_code=503)
+
+
+@app.post("/api/deepseek-key")
+async def set_deepseek_key(request: Request):
+    """Save the DeepSeek API key to .env and start the client, when none is set yet.
+
+    A key that is already set is changed in .env (then restart), not here.
+    """
+    if client is not None:
+        return JSONResponse({"success": False, "error": "A DeepSeek API key is already set. "
+                             "To change it, edit DEEPSEEK_API_KEY in .env and restart."}, status_code=409)
+    if not is_json_request(request):
+        return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
+    try:
+        data = await request.json()
+    except ValueError:
+        return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
+    key = data.get("api_key") if isinstance(data, dict) else None
+    if not isinstance(key, str) or not key.strip():
+        return JSONResponse({"success": False, "error": "Enter an API key"}, status_code=400)
+    key = key.strip()
+    if len(key) > 512 or _CONTROL_CHARS.search(key) or any(c.isspace() for c in key) or "${" in key:
+        return JSONResponse({"success": False, "error": "That does not look like an API key"}, status_code=400)
+    try:
+        update_env_file({"DEEPSEEK_API_KEY": key})
+    except PermissionError as e:
+        logger.error("Could not write the .env file: %s", e)
+        return JSONResponse({"success": False, "error": "Could not write the .env file: it is read-only "
+                             "or open in another program."}, status_code=409)
+    os.environ["DEEPSEEK_API_KEY"] = key
+    try:
+        await asyncio.to_thread(init_client)
+    except Exception as e:
+        logger.error("Could not start the DeepSeek client with the new key: %s", type(e).__name__)
+        return JSONResponse({"success": False, "error": "The key was saved, but the client could not start; "
+                             "see the server log."}, status_code=500)
+    logger.info("DeepSeek API key saved from the web UI (%s)", masked_api_key(key))
+    return JSONResponse({"success": True})
+
+
 @app.get("/api/key-status")
 async def get_api_key_status():
     """Check which API keys are set in the environment variables."""
     status = {
         # Just check if keys exist, don't return the actual values
+        "DEEPSEEK_API_KEY": client is not None,
         "SEARCH_API_KEY": bool(os.getenv("SEARCH_API_KEY")),
         "OPENWEATHERMAP_API_KEY": bool(os.getenv("OPENWEATHERMAP_API_KEY")),
         "EMAIL_SMTP_SERVER": os.getenv("EMAIL_SMTP_SERVER", ""),
@@ -1135,7 +1201,7 @@ async def get_tool_status():
         - For each tool: cache size, last used, etc.
     """
     if not client:
-        return JSONResponse({"success": False, "error": "DeepSeek client not initialized"}, status_code=500)
+        return no_api_key_response()
     
     try:
         # Get detailed status for each tool using the new get_status method
@@ -1220,7 +1286,7 @@ async def clear_tool_caches(request: Request, tool_name: Optional[str] = None):
         JSON response indicating success and which tools were affected
     """
     if not client:
-        return JSONResponse({"success": False, "error": "DeepSeek client not initialized"}, status_code=500)
+        return no_api_key_response()
     
     try:
         if tool_name:
@@ -1256,10 +1322,7 @@ async def clear_tool_caches(request: Request, tool_name: Optional[str] = None):
 async def get_models():
     """Get available models and current default model."""
     if not client:
-        return JSONResponse(
-            {"success": False, "error": "DeepSeek client not initialized"},
-            status_code=500
-        )
+        return no_api_key_response()
     
     try:
         # Asks the API for its model list; keep that request off the event loop.
@@ -1282,10 +1345,7 @@ async def get_models():
 async def set_model(request: Request):
     """Set the default model."""
     if not client:
-        return JSONResponse(
-            {"success": False, "error": "DeepSeek client not initialized"},
-            status_code=500
-        )
+        return no_api_key_response()
     
     try:
         if not is_json_request(request):
