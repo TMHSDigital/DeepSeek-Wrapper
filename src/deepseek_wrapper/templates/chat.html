@@ -9,6 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ static_url('style.css') }}">
     <link rel="stylesheet" href="{{ static_url('settings-modal.css') }}">
+    <link rel="stylesheet" href="{{ static_url('prompts.css') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github.min.css" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous">
     <script id="hljs-script" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js" integrity="sha384-xO6FYFT5Zh6MXtZK1iEEBcCI5JKyFTmqxOLkPzJ5ct4phatQoti5yn1dRpsgVwTx" crossorigin="anonymous"></script>
@@ -71,6 +72,10 @@
                 </span>
             </div>
             <div class="top-actions">
+                <label class="prompt-picker" title="System prompt for the next message">
+                    <span>Prompt</span>
+                    <select id="prompt-picker" aria-label="System prompt for the next message"></select>
+                </label>
                 <button id="export-btn" class="export-btn" title="Export conversation (Alt+E)" aria-label="Export conversation" tabindex="0">
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                     <span>Export</span>
@@ -214,5 +219,6 @@
 
     <!-- Function to handle message grouping -->
     <script src="{{ static_url('message-grouping.js') }}"></script>
+    <script src="{{ static_url('prompts.js') }}"></script>
 </body>
 </html> 

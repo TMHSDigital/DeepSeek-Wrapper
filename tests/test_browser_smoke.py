@@ -362,3 +362,63 @@ def test_reply_says_when_older_messages_were_not_sent(live_server, web_app, monk
 
     assert "oldest messages in this chat were not sent to the model" in note
     assert errors == []
+
+
+def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_app, monkeypatch):
+    """#150"""
+    seen = []
+
+    async def record(messages, **kwargs):
+        seen.append(messages[0]["content"])
+        yield {"type": "content", "text": REPLY}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", record)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        errors = []
+        pg.on("pageerror", lambda exc: errors.append(str(exc)))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+
+        # The built-in examples are offered; "Default" is selected.
+        options = pg.locator("#prompt-picker option").all_inner_texts()
+        assert options[0] == "Default" and "Code reviewer" in options
+        assert pg.input_value("#prompt-picker") == ""
+
+        # Save a new prompt in Settings.
+        pg.click("#settings-btn")
+        pg.wait_for_selector("#settings-modal.show", timeout=5000)
+        pg.fill("#settings-system-prompt", "Answer like a pirate.")
+        pg.fill("#preset-name", "Pirate")
+        pg.click("#preset-save")
+        assert "Pirate" in pg.locator("#preset-list option").all_inner_texts()
+        pg.evaluate("() => window.closeSettingsModal && window.closeSettingsModal()")
+
+        # Pick it from the top bar and send: the server gets it as the system prompt.
+        pg.select_option("#prompt-picker", label="Pirate")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_function("t => document.getElementById('chat-history').innerText.includes(t)",
+                             arg=REPLY, timeout=15000)
+        assert seen[-1].startswith("Answer like a pirate.")
+
+        # Back to Default: no custom prompt is sent.
+        pg.select_option("#prompt-picker", label="Default")
+        assert pg.evaluate("() => localStorage.getItem('ds_system_prompt')") is None
+
+        # Rename and delete in Settings; the changes survive a reload.
+        pg.click("#settings-btn")
+        pg.wait_for_selector("#settings-modal.show", timeout=5000)
+        pg.select_option("#preset-list", label="Pirate")
+        pg.fill("#preset-name", "Sea captain")
+        pg.click("#preset-rename")
+        pg.select_option("#preset-list", label="Translator")
+        pg.click("#preset-delete")
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        names = pg.locator("#prompt-picker option").all_inner_texts()
+        browser.close()
+
+    assert "Sea captain" in names and "Pirate" not in names and "Translator" not in names
+    assert errors == []

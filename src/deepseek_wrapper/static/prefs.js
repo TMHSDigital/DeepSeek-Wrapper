@@ -14,6 +14,12 @@ const PREFERENCES = {
     ds_auto_scroll: { type: 'bool', default: false },
     ds_details_default: { type: 'bool', default: false },
     ds_help_seen: { type: 'bool', default: false },
+    // Saved system prompts: a list of {name, prompt}. The examples can be deleted.
+    ds_prompt_presets: { type: 'json', default: () => [
+        { name: 'Code reviewer', prompt: 'You are a careful senior code reviewer. Point out bugs, risky edge cases and unclear code first, then smaller style issues. Quote the lines you mean and suggest concrete fixes.' },
+        { name: 'Translator', prompt: 'You are a translator. Translate the user\'s text into English, or into the language they ask for, keeping meaning, tone and formatting. Reply with the translation only.' },
+        { name: 'Concise answers', prompt: 'Answer as briefly as possible: a sentence or a short list. Expand only when asked.' },
+    ] },
 };
 
 function prefDefault(key) {
@@ -33,6 +39,9 @@ function getPref(key) {
         const n = parseInt(raw, 10);
         return Number.isNaN(n) ? prefDefault(key) : n;
     }
+    if (pref.type === 'json') {
+        try { return JSON.parse(raw); } catch (e) { return prefDefault(key); }
+    }
     return raw;
 }
 
@@ -41,6 +50,7 @@ function setPref(key, value) {
     if (!pref) throw new Error('Unknown preference: ' + key);
     let stored;
     if (pref.type === 'bool') stored = value ? 'true' : 'false';
+    else if (pref.type === 'json') stored = JSON.stringify(value);
     else if (pref.type === 'int') {
         const n = parseInt(value, 10);
         stored = Number.isNaN(n) ? null : String(n);

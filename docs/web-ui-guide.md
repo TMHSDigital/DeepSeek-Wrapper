@@ -158,6 +158,18 @@ The theme (light or dark) is switched with the button in the header or Alt+T.
 1. Open Settings and enter your prompt in **System Prompt**
 2. Save; the next message uses it
 
+#### Saved prompts
+
+Keep several prompts and switch between them from the **Prompt** menu in the top bar. **Default** uses the built-in assistant prompt; **Custom** appears when the current prompt is not one of the saved ones. Three examples (Code reviewer, Translator, Concise answers) are included and can be deleted.
+
+To manage them, open Settings → General:
+
+- **Save**: stores the text in System Prompt under the name you enter (an existing name is updated)
+- **Load**: copies a saved prompt into System Prompt, to edit or to use after Save
+- **Rename** and **Delete**: act on the prompt chosen in the list
+
+Saved prompts are kept in this browser only.
+
 #### Custom System Prompt Tips
 
 For best results with custom system prompts:

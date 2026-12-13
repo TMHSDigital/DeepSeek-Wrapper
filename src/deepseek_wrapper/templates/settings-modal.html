@@ -23,7 +23,22 @@
             
             <div class="form-group">
                 <label for="settings-system-prompt">System Prompt</label>
-                <textarea id="settings-system-prompt" placeholder="Enter system prompt for the AI assistant"></textarea>
+                <textarea id="settings-system-prompt" placeholder="Leave empty to use the default prompt"></textarea>
+            </div>
+
+            <div class="form-group prompt-presets">
+                <label for="preset-list">Saved prompts</label>
+                <div class="preset-row">
+                    <select id="preset-list" aria-label="Saved prompts"></select>
+                    <button type="button" id="preset-load">Load</button>
+                    <button type="button" id="preset-delete">Delete</button>
+                </div>
+                <div class="preset-row">
+                    <input id="preset-name" maxlength="60" placeholder="Name for the prompt above" aria-label="Prompt name" />
+                    <button type="button" id="preset-save">Save</button>
+                    <button type="button" id="preset-rename">Rename</button>
+                </div>
+                <small id="preset-status" role="status" aria-live="polite">Save the text above under a name to switch to it later from the Prompt menu at the top.</small>
             </div>
         </div>
 

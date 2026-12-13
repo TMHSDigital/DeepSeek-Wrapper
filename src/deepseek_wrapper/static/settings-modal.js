@@ -201,6 +201,7 @@ window.saveSettingsModal = async function() {
     
     // Update UI with new settings
     updateUIWithSettings();
+    document.dispatchEvent(new Event('ds:settings-saved'));
 }
 
 // Update UI with new settings
@@ -236,6 +237,7 @@ function loadSettings() {
     // Update form fields
     document.getElementById('settings-avatar').value = avatar;
     document.getElementById('settings-system-prompt').value = systemPrompt;
+    document.dispatchEvent(new Event('ds:settings-loaded'));
     
     // Update extract answer only checkbox if it exists
     const extractAnswerOnlyCheckbox = document.getElementById('extract-answer-only');

@@ -1,0 +1,40 @@
+/* Saved system prompts (#150): the top-bar Prompt menu and the Settings controls. */
+.prompt-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    font-size: 0.85em;
+    opacity: 0.9;
+}
+
+.prompt-picker select {
+    max-width: 11em;
+    padding: 0.2em 0.4em;
+    border-radius: 6px;
+    border: 1px solid rgba(127, 127, 127, 0.4);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.prompt-presets .preset-row {
+    display: flex;
+    gap: 0.5em;
+    margin-bottom: 0.5em;
+}
+
+.prompt-presets select,
+.prompt-presets input {
+    flex: 1;
+    min-width: 0;
+}
+
+.prompt-presets button {
+    flex: none;
+}
+
+@media (max-width: 600px) {
+    .prompt-picker span {
+        display: none;
+    }
+}
