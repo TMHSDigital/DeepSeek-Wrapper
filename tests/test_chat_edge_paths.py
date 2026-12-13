@@ -161,3 +161,22 @@ def test_export_from_server_history(web_app, web_client, model):
     data = web_client.get("/api/export?format=json").json()
     assert [m["role"] for m in data] == ["user", "assistant"]
     assert web_client.get("/api/export?format=pdf").status_code == 400
+
+
+def test_export_markdown_with_upload(web_client):
+    resp = web_client.post("/upload", files={"file": ("notes.txt", b"secret file text", "text/plain")})
+    assert resp.status_code == 200
+
+    md = web_client.get("/api/export?format=md")
+    assert md.status_code == 200
+    assert "[File: notes.txt]" in md.text
+    assert "secret file text" not in md.text
+
+
+def test_export_markdown_with_failed_reply(web_client, model):
+    model["events"] = [DeepSeekAPIError("upstream down", status_code=503)]
+    web_client.get("/chat/stream", params={"user_message": "hi"})
+
+    md = web_client.get("/api/export?format=md")
+    assert md.status_code == 200
+    assert "*Error: upstream down*" in md.text
