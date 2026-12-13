@@ -9,6 +9,7 @@ from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
 import codecs
+import hashlib
 import html
 import json
 import asyncio
@@ -106,6 +107,9 @@ async def reject_cross_site_requests(request: Request, call_next):
         return JSONResponse({"error": "Request refused"}, status_code=403)
     response = await call_next(request)
     response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    if request.url.path.startswith("/static/"):
+        # Revalidate on every load, so an updated script is never mixed with a stale one.
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -204,6 +208,30 @@ def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+_static_versions = {}
+
+
+def static_url(name):
+    """URL of a file in static/, with a version taken from its content.
+
+    The version changes whenever the file does, so a browser that cached an
+    older copy (from before an update) fetches the new one.
+    """
+    path = os.path.join(STATIC_DIR, name)
+    try:
+        mtime = os.stat(path).st_mtime_ns
+    except OSError:
+        return f"/static/{name}"
+    cached = _static_versions.get(name)
+    if not cached or cached[0] != mtime:
+        with open(path, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()[:12]
+        cached = _static_versions[name] = (mtime, digest)
+    return f"/static/{name}?v={cached[1]}"
+
+
+templates.env.globals["static_url"] = static_url
 
 # Each tool class declares the settings it reads (Tool.settings); everything
 # below is derived from those declarations.

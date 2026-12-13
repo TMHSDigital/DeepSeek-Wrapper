@@ -62,3 +62,29 @@ def test_preferences_are_read_only_through_prefs_js():
     readers = [p.name for p in static.glob("*.js")
                if p.name != "prefs.js" and "localStorage.getItem(" in p.read_text(encoding="utf-8")]
     assert readers == []
+
+
+def test_static_files_are_versioned_by_content(web_client):
+    """#31: a browser that cached a script before an update must not keep running it."""
+    import re
+
+    html = web_client.get("/").text
+    urls = re.findall(r'(?:src|href)="(/static/[^"]+)"', html)
+    assert urls and all(re.search(r"\?v=[0-9a-f]{12}$", u) for u in urls), urls
+    resp = web_client.get(urls[0])
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-cache"
+
+
+def test_static_version_changes_with_the_file(web_app, tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(web_app, "STATIC_DIR", str(tmp_path))
+    monkeypatch.setattr(web_app, "_static_versions", {})
+    script = tmp_path / "app.js"
+    script.write_text("one")
+    first = web_app.static_url("app.js")
+    script.write_text("two")
+    os.utime(script, ns=(1, 1))
+    assert web_app.static_url("app.js") != first
+    assert web_app.static_url("missing.js") == "/static/missing.js"
