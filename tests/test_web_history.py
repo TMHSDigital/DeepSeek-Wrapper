@@ -112,7 +112,7 @@ def test_custom_system_prompt_is_sent_first(web_app, web_client, monkeypatch):
 def test_chat_page_sends_the_saved_system_prompt(web_client):
     page = web_client.page()
 
-    assert "localStorage.getItem('ds_system_prompt')" in page
+    assert "getPref('ds_system_prompt')" in page
     assert "${promptParam}" in page
 
 

@@ -147,11 +147,11 @@
         autoResizeTextarea(document.getElementById('user_message'));
 
         // First-run inline help visibility
-        const helpSeen = localStorage.getItem('ds_help_seen') === 'true';
+        const helpSeen = getPref('ds_help_seen');
         const help = document.getElementById('first-run-help');
         if (help && !helpSeen) help.hidden = false;
         document.getElementById('dismiss-help')?.addEventListener('click', function(){
-            localStorage.setItem('ds_help_seen','true');
+            setPref('ds_help_seen', true);
             help.hidden = true;
         });
     });
@@ -248,14 +248,14 @@
     const lightIcon = themeToggle.querySelector('.light-icon');
     const darkIcon = themeToggle.querySelector('.dark-icon');
     
-    const savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const savedTheme = getPref('theme');
     setTheme(savedTheme);
     
     themeToggle.addEventListener('click', function() {
         const currentTheme = htmlElement.getAttribute('data-theme');
         const newTheme = currentTheme === 'light' ? 'dark' : 'light';
         setTheme(newTheme);
-        localStorage.setItem('theme', newTheme);
+        setPref('theme', newTheme);
     });
     
     function setTheme(theme) {
@@ -357,7 +357,7 @@
 
         function applyWindow(){
             const items = Array.from(chat.querySelectorAll('.msg-row'));
-            const win = parseInt(localStorage.getItem('ds_history_window') || '50', 10);
+            const win = getPref('ds_history_window');
             if (items.length <= win) {
                 btn.style.display = 'none';
                 items.forEach(el => el.style.display = '');

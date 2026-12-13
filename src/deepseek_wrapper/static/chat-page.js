@@ -293,7 +293,7 @@
         const encodedUserMessage = encodeURIComponent(userMessageValue);
 
         // Send the custom system prompt from Settings, if one is set
-        const systemPrompt = (localStorage.getItem('ds_system_prompt') || '').trim();
+        const systemPrompt = getPref('ds_system_prompt').trim();
         const promptParam = systemPrompt ? `&system_prompt=${encodeURIComponent(systemPrompt)}` : '';
         const modeParam = regenerate ? '&regenerate=true' : (editing ? '&edit=true' : '');
 
@@ -438,7 +438,7 @@
                             const title = currentAssistantBubble.querySelector('.thinking-title span');
                             if (title && title.textContent === 'Thinking…') title.textContent = 'Reasoning…';
                             if (reasoningEl) reasoningEl.textContent += data.chunk;
-                            if (localStorage.getItem('ds_details_default') === 'true' || sessionStorage.getItem('ds_thinking_expanded') === 'true') {
+                            if (getPref('ds_details_default') || sessionStorage.getItem('ds_thinking_expanded') === 'true') {
                                 setThinkingExpanded(currentAssistantBubble, true);
                             }
                         }
@@ -465,7 +465,7 @@
                             }
                             // Auto-scroll behavior if enabled
                             try {
-                                if (localStorage.getItem('ds_auto_scroll') === 'true') {
+                                if (getPref('ds_auto_scroll')) {
                                     const chatHistoryElem = document.getElementById('chat-history');
                                     chatHistoryElem.scrollTop = chatHistoryElem.scrollHeight;
                                 } else {

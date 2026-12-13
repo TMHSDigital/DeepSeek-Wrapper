@@ -52,3 +52,13 @@ def test_page_has_no_inline_script_blocks(web_client):
     assert scripts and all("src=" in attrs for attrs in scripts), scripts
     for src in re.findall(r'<script src="(/static/[^"]+)"', html):
         assert web_client.get(src).status_code == 200, src
+
+
+def test_preferences_are_read_only_through_prefs_js():
+    """#107: one table in prefs.js holds every preference default."""
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "src" / "deepseek_wrapper" / "static"
+    readers = [p.name for p in static.glob("*.js")
+               if p.name != "prefs.js" and "localStorage.getItem(" in p.read_text(encoding="utf-8")]
+    assert readers == []

@@ -127,8 +127,8 @@ window.saveSettingsModal = async function() {
     // Handle model selection
     const modelSaved = await saveModelSelection();
     
-    const avatar = document.getElementById('settings-avatar').value || 'U';
-    const systemPrompt = document.getElementById('settings-system-prompt').value || 'You are a helpful AI assistant.';
+    const avatar = document.getElementById('settings-avatar').value;
+    const systemPrompt = document.getElementById('settings-system-prompt').value;
     
     // Get extract answer only setting
     const extractAnswerOnlyCheckbox = document.getElementById('extract-answer-only');
@@ -138,7 +138,7 @@ window.saveSettingsModal = async function() {
     const compact = document.getElementById('appearance-compact-density')?.checked || false;
     const timestamps = document.getElementById('appearance-show-timestamps')?.checked || false;
     const reducedMotion = document.getElementById('appearance-reduced-motion')?.checked || false;
-    const historyWindow = parseInt(document.getElementById('appearance-history-window')?.value || '50', 10);
+    const historyWindow = document.getElementById('appearance-history-window')?.value;
 
     // Behavior
     const autoScroll = document.getElementById('behavior-auto-scroll')?.checked || false;
@@ -146,15 +146,15 @@ window.saveSettingsModal = async function() {
 
     // Store in localStorage
     localStorage.removeItem('ds_username');  // the name setting was never used
-    localStorage.setItem('ds_avatar', avatar);
-    localStorage.setItem('ds_system_prompt', systemPrompt);
-    localStorage.setItem('ds_extract_answer_only', extractAnswerOnly);
-    localStorage.setItem('ds_compact_density', compact);
-    localStorage.setItem('ds_show_timestamps', timestamps);
-    localStorage.setItem('ds_reduced_motion', reducedMotion);
-    localStorage.setItem('ds_history_window', isNaN(historyWindow) ? 50 : historyWindow);
-    localStorage.setItem('ds_auto_scroll', autoScroll);
-    localStorage.setItem('ds_details_default', detailsDefault);
+    setPref('ds_avatar', avatar);
+    setPref('ds_system_prompt', systemPrompt);
+    setPref('ds_extract_answer_only', extractAnswerOnly);
+    setPref('ds_compact_density', compact);
+    setPref('ds_show_timestamps', timestamps);
+    setPref('ds_reduced_motion', reducedMotion);
+    setPref('ds_history_window', historyWindow);
+    setPref('ds_auto_scroll', autoScroll);
+    setPref('ds_details_default', detailsDefault);
     
     // Server-side settings: collect any error so the user is told what was not saved.
     const errors = modelSaved === false ? ['Could not save the model'] : [];
@@ -207,21 +207,21 @@ window.saveSettingsModal = async function() {
 function updateUIWithSettings() {
     // Update user avatars
     document.querySelectorAll('.user .avatar-letter').forEach(el => {
-        el.textContent = localStorage.getItem('ds_avatar') || 'U';
+        el.textContent = getPref('ds_avatar');
     });
     
     // Apply appearance prefs
-    const compact = localStorage.getItem('ds_compact_density') === 'true';
+    const compact = getPref('ds_compact_density');
     document.documentElement.toggleAttribute('data-density-compact', compact);
 
-    const showTimestamps = localStorage.getItem('ds_show_timestamps') === 'true';
+    const showTimestamps = getPref('ds_show_timestamps');
     document.documentElement.toggleAttribute('data-show-timestamps', showTimestamps);
 
-    const reducedMotion = localStorage.getItem('ds_reduced_motion') === 'true';
+    const reducedMotion = getPref('ds_reduced_motion');
     document.documentElement.toggleAttribute('data-reduced-motion', reducedMotion);
 
     // Behavior defaults
-    const detailsDefault = localStorage.getItem('ds_details_default') === 'true';
+    const detailsDefault = getPref('ds_details_default');
     if (detailsDefault) sessionStorage.setItem('ds_thinking_expanded','true');
 
 }
@@ -229,9 +229,9 @@ function updateUIWithSettings() {
 // Load stored settings
 function loadSettings() {
     // Get stored values with defaults
-    const avatar = localStorage.getItem('ds_avatar') || '';
-    const systemPrompt = localStorage.getItem('ds_system_prompt') || 'You are a helpful AI assistant.';
-    const extractAnswerOnly = localStorage.getItem('ds_extract_answer_only') === 'true';
+    const avatar = getPref('ds_avatar');
+    const systemPrompt = getPref('ds_system_prompt');
+    const extractAnswerOnly = getPref('ds_extract_answer_only');
     
     // Update form fields
     document.getElementById('settings-avatar').value = avatar;
@@ -244,13 +244,12 @@ function loadSettings() {
     }
 
     // Appearance + Behavior fields
-    const compact = localStorage.getItem('ds_compact_density') === 'true';
-    const timestamps = localStorage.getItem('ds_show_timestamps') === 'true';
-    const reducedMotion = localStorage.getItem('ds_reduced_motion') === 'true';
-    const autoScroll = localStorage.getItem('ds_auto_scroll') === 'true';
-    const detailsDefault = localStorage.getItem('ds_details_default') === 'true';
-    const storedHistoryWindow = parseInt(localStorage.getItem('ds_history_window') || '50', 10);
-    const historyWindow = Number.isNaN(storedHistoryWindow) ? 50 : storedHistoryWindow;
+    const compact = getPref('ds_compact_density');
+    const timestamps = getPref('ds_show_timestamps');
+    const reducedMotion = getPref('ds_reduced_motion');
+    const autoScroll = getPref('ds_auto_scroll');
+    const detailsDefault = getPref('ds_details_default');
+    const historyWindow = getPref('ds_history_window');
 
     const compactEl = document.getElementById('appearance-compact-density');
     const tsEl = document.getElementById('appearance-show-timestamps');
@@ -308,7 +307,7 @@ function loadSettings() {
                 if (extractAnswerOnlyCheckbox && config.hasOwnProperty('extract_answer_only')) {
                     extractAnswerOnlyCheckbox.checked = config.extract_answer_only;
                     // Also update localStorage to keep things in sync
-                    localStorage.setItem('ds_extract_answer_only', config.extract_answer_only);
+                    setPref('ds_extract_answer_only', config.extract_answer_only);
                 }
                 const temperatureField = document.getElementById('model-temperature');
                 if (temperatureField && config.temperature !== undefined) temperatureField.value = config.temperature;

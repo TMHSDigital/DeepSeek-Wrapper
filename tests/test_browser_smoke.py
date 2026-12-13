@@ -129,6 +129,27 @@ def test_settings_modal_shows_saved_preferences(page):
     assert page.errors == []
 
 
+def test_preferences_share_one_set_of_defaults(page):
+    """#107: an empty system prompt is not saved, so the server's default prompt applies."""
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-modal.show", timeout=5000)
+    assert page.input_value("#settings-system-prompt") == ""
+    page.fill("#settings-avatar", "")
+    page.evaluate("() => window.saveSettingsModal()")
+    page.wait_for_timeout(300)
+
+    stored = page.evaluate("""() => ({
+        prompt: localStorage.getItem('ds_system_prompt'),
+        avatar: localStorage.getItem('ds_avatar'),
+        window: localStorage.getItem('ds_history_window'),
+        defaults: [getPref('ds_system_prompt'), getPref('ds_avatar'), getPref('ds_history_window')],
+    })""")
+    assert stored["prompt"] is None and stored["avatar"] is None
+    assert stored["window"] == "50"
+    assert stored["defaults"] == ["", "U", 50]
+    assert page.errors == []
+
+
 def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monkeypatch):
     async def reply_with_image(messages, **kwargs):
         yield {"type": "content", "text": "See ![chart](https://img.example/chart.png) here"}
