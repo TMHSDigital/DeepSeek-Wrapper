@@ -4,25 +4,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
 
-### Changes
+### Breaking changes
 
-- The email tool sends real email only when `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; unset, empty or unknown values are a dry run, also when the tool is used as a library. (#88)
-- Every client method defaults to `max_tokens=1024` (streaming and `generate_text` used 256). (#120)
-- Web search needs both `SEARCH_API_KEY` and `SEARCH_ENGINE_ID` to be registered. (#85)
-- The email tool's `save_draft` action and the unused `user_name`/`user_avatar` parameters of `/chat/stream` are removed. (#120)
+- The email tool sends real email only when `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; unset, empty or unknown values are a dry run, also when the tool is used as a library. To send from library code, set `EMAIL_DRY_RUN=false`. (#88)
+- Every client method defaults to `max_tokens=1024` (streaming and `generate_text` used 256). Pass `max_tokens=` to keep the old limit. (#120)
 - `chat_completion` and `generate_text` raise `DeepSeekAPIError` for a response without choices instead of returning it. (#117)
-- Only files the app stored in `UPLOAD_DIR` are served or cleaned up. (#89)
-- Message timestamps are ISO 8601 in UTC and shown in the reader's time zone. (#69)
+- The email tool's `save_draft` action and the unused `user_name`/`user_avatar` parameters of `/chat/stream` are removed. (#120)
+- Web search is registered only when both `SEARCH_API_KEY` and `SEARCH_ENGINE_ID` are set. (#85)
+- Settings refuses values that contain `${`, and `.env` values are read literally (no `${VAR}` expansion). (51b6723)
+- Minimum versions: `python-multipart` 0.0.31, `starlette` 1.3.1 (now listed in the `web` extra), `markdown` 3.8.1, `requests` 2.33.0. (9c36490)
 
-### Added
+### Features
 
-- `chat_completion_full` / `async_chat_completion_full` (reasoning, usage, finish reason) and synchronous `chat_completion_stream`. (#112)
+- `deepseek-wrapper web [--host] [--port] [--open]` starts the web UI (also `python -m deepseek_wrapper web`). (#135)
+- `chat_completion_full` / `async_chat_completion_full` return the reasoning, token usage and finish reason; `chat_completion_stream` streams synchronously. (#112)
 - Replies show the tools they used and their token usage, and are marked when cut off by the length limit. (#109, #111, #92)
 - Settings: temperature and maximum reply length; fields for the search engine ID, Wolfram Alpha App ID and SMTP port. (#110, #85)
 - Uploads accept Markdown, CSV, JSON, YAML, logs and code files; image uploads say the model cannot read them. (#113)
+- Export downloads the conversation from the server as Markdown or JSON, with reasoning, file names and dates. (#136)
+- The model is told the reader's date and time zone. (#137)
 - `MAX_CONTEXT_TOKENS` limits how much history is sent with each message. (#96)
+- `SESSION_COOKIE_SECURE` and `SESSION_MAX_AGE` for HTTPS deployments. (#133)
 - `Dockerfile`, `docker-compose.yml` and `Procfile`. (#99)
 - `DeepSeekAPIError` and `DeepSeekAuthError` are exported from the package. (#68)
 
@@ -37,8 +41,28 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - A failed reply keeps its partial text and is not sent back to the model as an answer. (#87)
 - Clear messages for timeouts, failed uploads, quota errors and failed Settings saves. (#91, #93, #118, #114)
 - Tools passed as `tools=[...]` are run. (#86)
-- Text uploads in UTF-16 or Windows-1252 are read correctly; large PDFs are parsed off the event loop. (#90, #95)
-- Other fixes: #84, #94, #100, #103, #115, #116, #119, #121, #122, and others since v0.2.1 (#66, #67, #70, #71, #73).
+- Text uploads in UTF-16 or Windows-1252 are read correctly. (#90)
+- Only files the app stored in `UPLOAD_DIR` are served or cleaned up. (#89)
+- Message timestamps are ISO 8601 in UTC and shown in the reader's time zone. (#69)
+- Other fixes: #66, #67, #70, #71, #73, #84, #100, #103, #115, #116, #119, #121, #122.
+
+### Performance
+
+- Chat history is rendered once per reply and off the event loop; uploads are parsed off the event loop, and long PDFs are read only as far as needed. (#94, #95)
+- No fixed delay before a reply starts streaming. (#122)
+
+### Security
+
+- Security hardening: replies show images only when they were uploaded to the app, and other image addresses appear as links; rendered replies no longer carry element ids; the chat stream answers only the page's own stream requests; tool errors no longer include request details. (7a8ea59, 5140c0e, b48a3f5)
+
+### Documentation
+
+- README, API reference, web UI guide, deployment guide and FAQ corrected against the code. (#97, #98, #101, #123, #124, #125)
+
+### Internal
+
+- flake8 matches black and CI fails on unused imports; CI keeps every result on main; the browser job fails when the browser is missing; marked 18.4.1 and highlight.js 11.12.0. (#127, #128, #130)
+- New tests for tool errors and key checks, stream cancellation and other gaps. (#102, #103, #126)
 
 ## [0.2.1] - 2026-12-11
 
@@ -131,6 +155,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.3.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.3.0
 [0.2.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.1
 [0.2.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.0
 [0.1.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.1.1
