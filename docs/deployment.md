@@ -96,7 +96,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `UPLOAD_DIR` | Directory where uploaded files are stored. Use a folder for uploads only: the app serves and deletes only the files it stored there | `uploads` in the working directory |
 | `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. New Chat also deletes that conversation's uploads | 30 |
-| `MAX_CONTEXT_TOKENS` | Rough token budget for the history sent with each message; the oldest messages are left out beyond it | 64000 |
+| `MAX_CONTEXT_TOKENS` | Rough token budget for the history sent with each message; the oldest messages are left out beyond it, and the reply says how many | 64000 |
 | `UPLOAD_MAX_CHARS` | Most characters of an uploaded file's text sent to the model; longer files are cut and labeled as truncated | 20000 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
 | `SEARCH_ENGINE_ID` | Search engine ID for the Web Search tool |  |

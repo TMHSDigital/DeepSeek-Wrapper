@@ -306,6 +306,7 @@
         });
         
         let assistantMsgElement = null;
+        let contextNote = '';  // set when older messages were not sent to the model
         let currentAssistantBubble = null;
 
         function endStream() {
@@ -380,6 +381,10 @@
                         scrollChat();
                         break;
                         
+                    case 'context_trimmed':
+                        contextNote = data.note || '';
+                        break;
+
                     case 'assistant_msg_start':
                         maybeInsertDateSeparator(chatHistory, Date.now());
                         const thinkingId = `thinking-details-${Date.now()}-${Math.floor(Math.random()*1e6)}`;
@@ -522,6 +527,14 @@
                                 const note = document.createElement('p');
                                 note.className = 'stopped-note';
                                 note.innerHTML = '<em>This reply was cut off before it finished.</em>';
+                                assistantMsgElement.appendChild(note);
+                            }
+                            if (contextNote) {
+                                const note = document.createElement('p');
+                                note.className = 'stopped-note context-note';
+                                const em = document.createElement('em');
+                                em.textContent = contextNote;
+                                note.appendChild(em);
                                 assistantMsgElement.appendChild(note);
                             }
                         }

@@ -619,6 +619,9 @@ def render_history(history):
                 msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
             elif msg.get("truncated"):
                 msg["content_html"] += f'<p class="stopped-note"><em>{TRUNCATED_NOTE}</em></p>'
+            if msg.get("left_out"):
+                msg["content_html"] += (f'<p class="stopped-note context-note"><em>'
+                                        f'{html.escape(context_note(msg["left_out"]))}</em></p>')
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
@@ -683,6 +686,11 @@ def build_api_messages(history, system_prompt=None, budget=None, user_tz=None):
     Only the newest messages that fit in the token budget (MAX_CONTEXT_TOKENS)
     are sent, so a long conversation does not outgrow the model's context.
     """
+    return build_api_messages_counted(history, system_prompt, budget, user_tz)[0]
+
+
+def build_api_messages_counted(history, system_prompt=None, budget=None, user_tz=None):
+    """Like build_api_messages, but also return how many older messages were left out."""
     date_context = get_date_context(user_tz=user_tz) if user_tz else get_date_context()
     if system_prompt:
         system = f"{system_prompt}\n\n{date_context}"
@@ -707,10 +715,19 @@ def build_api_messages(history, system_prompt=None, budget=None, user_tz=None):
         if remaining < 0:
             break
         kept += 1
-    if kept < len(messages):
-        logger.info("Leaving out the %d oldest messages to stay within MAX_CONTEXT_TOKENS",
-                    len(messages) - kept)
-    return [{"role": "system", "content": system}] + messages[len(messages) - kept:]
+    left_out = len(messages) - kept
+    if left_out:
+        logger.info("Leaving out the %d oldest messages to stay within MAX_CONTEXT_TOKENS", left_out)
+    return [{"role": "system", "content": system}] + messages[left_out:], left_out
+
+
+def context_note(left_out):
+    """What the page says when older messages were not sent to the model."""
+    if left_out == 1:
+        return ("The oldest message in this chat was not sent to the model, to stay within its "
+                "context limit (MAX_CONTEXT_TOKENS). Start a new chat to begin fresh.")
+    return (f"The {left_out:,} oldest messages in this chat were not sent to the model, to stay within "
+            "its context limit (MAX_CONTEXT_TOKENS). Start a new chat to begin fresh.")
 
 
 async def collect_reply(messages):
@@ -740,10 +757,11 @@ async def chat(request: Request, user_message: str = Form(...)):
     error = None
     loading = False
     reasoning = ""
+    left_out = 0
     try:
         # Same messages and model call as /chat/stream, without streaming.
-        response, reasoning = await collect_reply(build_api_messages(history[:-1]) + [
-            {"role": "user", "content": user_message}])
+        api_messages, left_out = build_api_messages_counted(history[:-1])
+        response, reasoning = await collect_reply(api_messages + [{"role": "user", "content": user_message}])
         if get_config_value("extract_answer_only") and not reasoning:
             response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
@@ -751,6 +769,8 @@ async def chat(request: Request, user_message: str = Form(...)):
         error = str(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
     reply = {"role": "assistant", "content": response, "timestamp": now_str()}
+    if left_out:
+        reply["left_out"] = left_out
     if error:
         reply.update(stopped=True, error=error)
     if reasoning:
@@ -978,7 +998,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
-        formatted_history = build_api_messages(history, system_prompt, user_tz=valid_time_zone(tz))
+        formatted_history, left_out = build_api_messages_counted(history, system_prompt,
+                                                                  user_tz=valid_time_zone(tz))
         logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
         user_msg = new_user_message(user_message)
@@ -994,6 +1015,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
+            if left_out:
+                trimmed = {'type': 'context_trimmed', 'left_out': left_out, 'note': context_note(left_out)}
+                yield f"data: {json.dumps(trimmed)}\n\n"
             collected_content = []
             collected_reasoning = []
             saved = False
@@ -1059,6 +1083,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                     complete_msg["tools"] = tools_used
                 if usage:
                     complete_msg["usage"] = usage
+                if left_out:
+                    complete_msg["left_out"] = left_out
                 if stopped:
                     complete_msg["stopped"] = True
                 elif finish_reason in TRUNCATED_REASONS:
@@ -1079,6 +1105,8 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 # Keep what arrived before the error; the error is shown, not sent to the model.
                 failed = {"role": "assistant", "content": ''.join(collected_content),
                           "timestamp": now_str(), "stopped": True, "error": error_msg}
+                if left_out:
+                    failed["left_out"] = left_out
                 if collected_reasoning:
                     failed["reasoning"] = ''.join(collected_reasoning)
                 store_reply(failed)

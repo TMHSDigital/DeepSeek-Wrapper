@@ -339,3 +339,26 @@ def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkey
 
     assert empty == 0
     assert visible == 2  # the last two days still have visible messages
+
+
+def test_reply_says_when_older_messages_were_not_sent(live_server, web_app, monkeypatch):
+    """#148"""
+    seeded = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"old {i} " + "x" * 800,
+               "timestamp": f"2026-12-10T12:{i:02d}:00Z"} for i in range(10)]
+    monkeypatch.setattr(web_app, "load_history", lambda request: [dict(m) for m in seeded])
+    monkeypatch.setenv("MAX_CONTEXT_TOKENS", "1000")
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        errors = []
+        pg.on("pageerror", lambda exc: errors.append(str(exc)))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "new question")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .context-note", timeout=15000)
+        note = pg.inner_text("#chat-history .context-note")
+        browser.close()
+
+    assert "oldest messages in this chat were not sent to the model" in note
+    assert errors == []

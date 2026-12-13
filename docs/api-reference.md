@@ -459,6 +459,7 @@ Server-Sent Events stream of assistant output. Message types:
 ```json
 { "type": "user_msg_received", "message": {"role":"user","content":"...","id":"...","timestamp":"2026-12-12T10:00:00Z"} }
 { "type": "assistant_msg_start", "message": {"role":"assistant","content":"","timestamp":"..."} }
+{ "type": "context_trimmed", "left_out": 12, "note": "The 12 oldest messages in this chat were not sent ..." }
 { "type": "reasoning_chunk", "chunk": "thinking text (reasoning models)" }
 { "type": "tool_call", "name": "weather" }
 { "type": "content_chunk", "chunk": "partial text" }
@@ -468,7 +469,9 @@ Server-Sent Events stream of assistant output. Message types:
 ```
 
 The `complete` message can also carry `reasoning`, `tools` (`[{name, arguments, success}]`), `usage`
-(`{prompt_tokens, completion_tokens}`) and `truncated` (`"length"` or `"content_filter"`). Timestamps are ISO 8601 in
+(`{prompt_tokens, completion_tokens}`), `truncated` (`"length"` or `"content_filter"`) and `left_out` (how many
+of the oldest messages were not sent to the model because of `MAX_CONTEXT_TOKENS`; `context_trimmed` announces the
+same before the reply). Timestamps are ISO 8601 in
 UTC. When the client closes the stream (Stop), no `complete` is sent and the partial reply is saved with
 `stopped: true`; after an `error` event the partial reply is saved with `stopped: true` and `error`.
 
