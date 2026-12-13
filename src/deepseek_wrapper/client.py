@@ -27,6 +27,9 @@ def _api_error_from_response(response: httpx.Response) -> DeepSeekAPIError:
         return DeepSeekAuthError(f"Invalid or missing API key: {detail}")
     return DeepSeekAPIError(f"API request failed ({response.status_code}): {detail}", status_code=response.status_code)
 
+# Usage fields DeepSeek adds for its context cache; kept when present.
+CACHE_USAGE_FIELDS = ("prompt_cache_hit_tokens", "prompt_cache_miss_tokens")
+
 # Text tool-call parsing. Each pattern is written so that a match attempt
 # cannot backtrack over the rest of the input.
 MAX_TOOL_PARSE_CHARS = 100_000
@@ -146,8 +149,13 @@ class _StreamParser:
     def final_events(self) -> List[Dict[str, Any]]:
         events = []
         if self.usage:
-            events.append({"type": "usage", "prompt_tokens": int(self.usage.get("prompt_tokens") or 0),
-                           "completion_tokens": int(self.usage.get("completion_tokens") or 0)})
+            event = {"type": "usage", "prompt_tokens": int(self.usage.get("prompt_tokens") or 0),
+                     "completion_tokens": int(self.usage.get("completion_tokens") or 0)}
+            # DeepSeek reports prompt tokens served from its context cache (billed lower).
+            for field in CACHE_USAGE_FIELDS:
+                if self.usage.get(field) is not None:
+                    event[field] = int(self.usage[field] or 0)
+            events.append(event)
         if self.finish_reason:
             events.append({"type": "finish", "reason": self.finish_reason})
         if self.calls:
@@ -630,7 +638,8 @@ class DeepSeekClient:
 
         Yields ``{"type": "content", "text": ...}`` for answer text,
         ``{"type": "reasoning", "text": ...}`` for reasoning text,
-        ``{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}``,
+        ``{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}`` (plus
+        ``prompt_cache_hit_tokens`` and ``prompt_cache_miss_tokens`` when the API reports them),
         ``{"type": "finish", "reason": ...}`` with the API's finish_reason
         (``"length"`` means the reply was cut off), and, when
         the model asks for tools, one final

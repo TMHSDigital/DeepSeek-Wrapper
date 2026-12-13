@@ -519,8 +519,10 @@
                                 const note = document.createElement('p');
                                 note.className = 'usage-note';
                                 note.style.cssText = 'font-size:0.8em;opacity:0.6;margin-top:0.25em';
+                                const cached = u.prompt_cache_hit_tokens || 0;
+                                const fromCache = cached ? `, ${cached.toLocaleString('en-US')} from cache` : '';
                                 note.textContent = `${(prompt + completion).toLocaleString('en-US')} tokens ` +
-                                    `(${prompt.toLocaleString('en-US')} in, ${completion.toLocaleString('en-US')} out)`;
+                                    `(${prompt.toLocaleString('en-US')} in${fromCache}, ${completion.toLocaleString('en-US')} out)`;
                                 assistantMsgElement.appendChild(note);
                             }
                             if (data.message.truncated) {

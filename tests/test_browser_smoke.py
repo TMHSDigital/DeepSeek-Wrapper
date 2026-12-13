@@ -438,3 +438,24 @@ def test_import_button_replaces_the_conversation(page):
     text = page.inner_text("#chat-history")
     assert "imported question" in text and "imported answer" in text
     assert page.errors == []
+
+
+def test_streamed_reply_shows_cache_hits(live_server, web_app, monkeypatch):
+    """#153"""
+    async def reply(messages, **kwargs):
+        yield {"type": "content", "text": REPLY}
+        yield {"type": "usage", "prompt_tokens": 1300, "completion_tokens": 45, "prompt_cache_hit_tokens": 1100}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .usage-note", timeout=15000)
+        note = pg.inner_text("#chat-history .usage-note")
+        browser.close()
+
+    assert note == "1,345 tokens (1,300 in, 1,100 from cache, 45 out)"

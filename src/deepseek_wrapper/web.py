@@ -6,6 +6,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.config import MissingAPIKeyError
+from deepseek_wrapper.client import CACHE_USAGE_FIELDS
 from deepseek_wrapper.errors import DeepSeekAuthError
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
@@ -647,7 +648,9 @@ def tools_used_html(tools):
 
 def usage_text(usage):
     prompt, completion = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-    return f"{prompt + completion:,} tokens ({prompt:,} in, {completion:,} out)"
+    cached = usage.get("prompt_cache_hit_tokens")
+    from_cache = f", {cached:,} from cache" if cached else ""
+    return f"{prompt + completion:,} tokens ({prompt:,} in{from_cache}, {completion:,} out)"
 
 
 def usage_html(usage):
@@ -1054,8 +1057,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                         continue
                     if event["type"] == "usage":
                         # Summed over tool rounds: each round is a separate request.
-                        for field in ("prompt_tokens", "completion_tokens"):
-                            usage[field] = usage.get(field, 0) + event.get(field, 0)
+                        for field in ("prompt_tokens", "completion_tokens", *CACHE_USAGE_FIELDS):
+                            if field in event:
+                                usage[field] = usage.get(field, 0) + event[field]
                         continue
                     if event["type"] != "content":
                         continue
@@ -1216,6 +1220,9 @@ def clean_imported_message(raw, index):
         if not isinstance(usage, dict):
             raise ConversationImportError(f"{where}: usage must be an object")
         msg["usage"] = {k: _count(usage.get(k, 0), f"{where} {k}") for k in ("prompt_tokens", "completion_tokens")}
+        for k in CACHE_USAGE_FIELDS:
+            if usage.get(k) is not None:
+                msg["usage"][k] = _count(usage[k], f"{where} {k}")
     if raw.get("tools") is not None:
         tools = raw["tools"]
         if not isinstance(tools, list) or len(tools) > 50:

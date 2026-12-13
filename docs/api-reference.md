@@ -109,7 +109,8 @@ client = DeepSeekClient(config)
 
   Synchronous streaming. Yields the same events as `async_chat_completion_stream_events`:
   `{"type": "content", "text": ...}` and `{"type": "reasoning", "text": ...}` while the reply
-  arrives, then `{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}` and
+  arrives, then `{"type": "usage", "prompt_tokens": ..., "completion_tokens": ...}` (with
+  `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` when the API reports them) and
   `{"type": "finish", "reason": ...}`.
 
   ```python
@@ -471,7 +472,8 @@ Server-Sent Events stream of assistant output. Message types:
 ```
 
 The `complete` message can also carry `reasoning`, `tools` (`[{name, arguments, success}]`), `usage`
-(`{prompt_tokens, completion_tokens}`), `truncated` (`"length"` or `"content_filter"`) and `left_out` (how many
+(`{prompt_tokens, completion_tokens}`, plus `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens` when
+DeepSeek reports how much of the prompt came from its context cache, which is billed lower), `truncated` (`"length"` or `"content_filter"`) and `left_out` (how many
 of the oldest messages were not sent to the model because of `MAX_CONTEXT_TOKENS`; `context_trimmed` announces the
 same before the reply). Timestamps are ISO 8601 in
 UTC. When the client closes the stream (Stop), no `complete` is sent and the partial reply is saved with
