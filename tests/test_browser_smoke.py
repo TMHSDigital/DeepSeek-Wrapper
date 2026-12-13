@@ -113,6 +113,27 @@ def test_settings_modal_opens_and_lists_models(page):
     assert page.errors == []
 
 
+def test_choosing_a_model_in_settings_switches_the_model(page, web_app):
+    """#1: the model picked in Settings is used and shown in the header."""
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-modal.show", timeout=5000)
+    page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
+    names = page.locator("#model-selection-container .model-option").evaluate_all(
+        "els => els.map(e => e.dataset.model)"
+    )
+    other = next(n for n in names if n != web_app.client.config.default_model)
+    page.click(".modal-tab-btn[data-tab='model']")
+    page.locator(f"#model-selection-container .model-option[data-model='{other}']").click()
+    page.evaluate("() => window.saveSettingsModal()")
+
+    page.wait_for_function(
+        "name => document.getElementById('current-model-indicator').textContent.includes(name)",
+        arg=other, timeout=5000,
+    )
+    assert web_app.client.config.default_model == other
+    assert page.errors == []
+
+
 def test_settings_modal_shows_saved_preferences(page):
     """#31: opening Settings threw before the saved preferences were filled in."""
     page.evaluate(
