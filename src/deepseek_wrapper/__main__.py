@@ -1,9 +1,14 @@
-"""Command line: ``deepseek-wrapper web`` (or ``python -m deepseek_wrapper web``) starts the web UI."""
+"""Command line (``deepseek-wrapper`` or ``python -m deepseek_wrapper``).
+
+``web`` starts the web UI; ``ask`` answers one prompt; ``chat`` is an interactive chat in the terminal.
+"""
 import argparse
 import ipaddress
 import sys
 import threading
 import webbrowser
+
+from .cli_chat import add_model_options, run_ask, run_chat
 
 
 def build_parser():
@@ -13,6 +18,17 @@ def build_parser():
     web.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
     web.add_argument("--port", type=int, default=8000, help="port to listen on (default: 8000)")
     web.add_argument("--open", action="store_true", help="open the chat in the default browser")
+
+    ask = commands.add_parser("ask", help="answer one prompt (text piped to stdin is included)",
+                              description="Answer one prompt. Text piped to stdin is sent before the prompt.")
+    ask.add_argument("prompt", nargs="?", help="the question or instruction")
+    add_model_options(ask)
+    ask.add_argument("--no-stream", action="store_true", help="print the reply when it is complete")
+    ask.add_argument("--json", action="store_true",
+                     help="print content, reasoning, usage and finish_reason as one JSON object")
+
+    chat = commands.add_parser("chat", help="chat interactively in the terminal")
+    add_model_options(chat)
     return parser
 
 
@@ -41,6 +57,10 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "web":
         run_web(args.host, args.port, args.open)
+    elif args.command == "ask":
+        sys.exit(run_ask(args))
+    elif args.command == "chat":
+        sys.exit(run_chat(args))
 
 
 if __name__ == "__main__":

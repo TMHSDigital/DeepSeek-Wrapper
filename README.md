@@ -172,6 +172,23 @@ deepseek-wrapper web --open
 
 For detailed installation instructions, see the [Getting Started Guide](docs/getting-started.md).
 
+## Terminal
+
+Ask one question, or chat, without starting the web UI (the core package is enough):
+
+```bash
+deepseek-wrapper ask "Explain Python's GIL in two sentences"
+git diff | deepseek-wrapper ask "Review this change"     # piped text is sent before the prompt
+deepseek-wrapper ask "Summarise" --json < notes.txt      # {"content", "reasoning", "usage", "finish_reason"}
+deepseek-wrapper chat --system "You are a patient tutor."
+```
+
+The reply goes to stdout and the model's reasoning to stderr (hide it with `--no-reasoning`), so output can be piped
+or redirected. Both commands take `--model`, `--system`, `--max-tokens` and `--temperature`; `ask` also has
+`--no-stream` and `--json`. In `chat`, `/reset` starts over, `/exit` or Ctrl+D quits, and Ctrl+C stops the current
+reply but keeps the session. Errors print one line and exit with 1 (API or network), 2 (usage) or 3 (missing or
+refused API key).
+
 ## Usage (Python)
 
 ```python
