@@ -161,3 +161,23 @@ def test_export_from_server_history(web_app, web_client, model):
     data = web_client.get("/api/export?format=json").json()
     assert [m["role"] for m in data] == ["user", "assistant"]
     assert web_client.get("/api/export?format=pdf").status_code == 400
+
+
+def test_export_lists_uploads_by_name_without_their_text(web_client):
+    """#146"""
+    resp = web_client.post("/upload", files={"file": ("notes.txt", b"uploaded file body text", "text/plain")})
+    assert resp.status_code == 200
+
+    md = web_client.get("/api/export?format=md").text
+    assert "[File: notes.txt]" in md
+    assert "uploaded file body text" not in md
+
+
+def test_export_keeps_the_error_of_a_failed_reply(web_client, model):
+    """#146"""
+    model["events"] = [{"type": "content", "text": "partial "}, RuntimeError("upstream timed out")]
+    web_client.get("/chat/stream", params={"user_message": "hi"})
+
+    md = web_client.get("/api/export?format=md").text
+    assert "partial" in md
+    assert "*Error: upstream timed out*" in md
