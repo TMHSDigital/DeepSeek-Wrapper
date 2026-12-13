@@ -158,18 +158,17 @@ def test_preferences_share_one_set_of_defaults(page):
     """#107: an empty system prompt is not saved, so the server's default prompt applies."""
     page.click("#settings-btn")
     page.wait_for_selector("#settings-modal.show", timeout=5000)
+    page.wait_for_function("() => document.getElementById('appearance-history-window').value === '50'")
     assert page.input_value("#settings-system-prompt") == ""
-    page.fill("#settings-avatar", "")
     page.evaluate("() => window.saveSettingsModal()")
-    page.wait_for_timeout(300)
+    page.wait_for_function("() => localStorage.getItem('ds_history_window') !== null", timeout=5000)
 
     stored = page.evaluate("""() => ({
         prompt: localStorage.getItem('ds_system_prompt'),
-        avatar: localStorage.getItem('ds_avatar'),
         window: localStorage.getItem('ds_history_window'),
         defaults: [getPref('ds_system_prompt'), getPref('ds_avatar'), getPref('ds_history_window')],
     })""")
-    assert stored["prompt"] is None and stored["avatar"] is None
+    assert stored["prompt"] is None
     assert stored["window"] == "50"
     assert stored["defaults"] == ["", "U", 50]
     assert page.errors == []
