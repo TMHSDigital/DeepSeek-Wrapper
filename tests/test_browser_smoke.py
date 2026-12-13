@@ -121,17 +121,21 @@ def test_choosing_a_model_in_settings_switches_the_model(page, web_app):
     names = page.locator("#model-selection-container .model-option").evaluate_all(
         "els => els.map(e => e.dataset.model)"
     )
-    other = next(n for n in names if n != web_app.client.config.default_model)
-    page.click(".modal-tab-btn[data-tab='model']")
-    page.locator(f"#model-selection-container .model-option[data-model='{other}']").click()
-    page.evaluate("() => window.saveSettingsModal()")
+    original = web_app.client.get_default_model()
+    other = next(n for n in names if n != original)
+    try:
+        page.click(".modal-tab-btn[data-tab='model']")
+        page.locator(f"#model-selection-container .model-option[data-model='{other}']").click()
+        page.evaluate("() => window.saveSettingsModal()")
 
-    page.wait_for_function(
-        "name => document.getElementById('current-model-indicator').textContent.includes(name)",
-        arg=other, timeout=5000,
-    )
-    assert web_app.client.config.default_model == other
-    assert page.errors == []
+        page.wait_for_function(
+            "name => document.getElementById('current-model-indicator').textContent.includes(name)",
+            arg=other, timeout=5000,
+        )
+        assert web_app.client.get_default_model() == other
+        assert page.errors == []
+    finally:
+        web_app.client.set_default_model(original)
 
 
 def test_settings_modal_shows_saved_preferences(page):
