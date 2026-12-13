@@ -1,26 +1,47 @@
+import datetime
 import os
 import smtplib
 import re
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.mime.application import MIMEApplication
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
+
+
+_SEND_VALUES = ("0", "false", "no", "off")
+_DRY_RUN_VALUES = ("1", "true", "yes", "on")
+
+
+def is_dry_run() -> bool:
+    """False only when EMAIL_DRY_RUN is explicitly off (false, 0, no or off, in any case).
+
+    Unset, empty or unrecognized values keep the dry run, so a typo or a
+    stray comment never turns on real sending.
+    """
+    value = os.getenv("EMAIL_DRY_RUN", "").strip().lower()
+    if value in _SEND_VALUES:
+        return False
+    if value and value not in _DRY_RUN_VALUES:
+        logger.warning("EMAIL_DRY_RUN=%r is not true or false; staying in dry run mode "
+                       "(set EMAIL_DRY_RUN=false to send email)", value)
+    return True
 
 class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""
     
     name = "email"
+    settings = {"EMAIL_SMTP_SERVER": False, "EMAIL_SMTP_PORT": False,
+                "EMAIL_USERNAME": True, "EMAIL_PASSWORD": True}
     description = "Send emails and manage email templates"
     parameters = {
         "action": {
             "type": "string",
-            "description": "The email action to perform ('send_email', 'send_template_email', 'get_template', 'save_draft')",
-            "enum": ["send_email", "send_template_email", "get_template", "save_draft"]
+            "description": "The email action to perform ('send_email', 'send_template_email', 'get_template')",
+            "enum": ["send_email", "send_template_email", "get_template"]
         },
         "to": {
             "type": "string",
@@ -54,18 +75,13 @@ class EmailTool(Tool[Dict[str, Any]]):
         "template_vars": {
             "type": "object",
             "description": "Variables to substitute in the template"
-        },
-        "draft_id": {
-            "type": "string",
-            "description": "Identifier for an email draft"
-        },
-        "draft_data": {
-            "type": "object",
-            "description": "Email draft data to store"
         }
     }
     required_params = ["action"]
     
+    def is_configured(self):
+        return bool(self.username and self.password)
+
     def __init__(self, **kwargs):
         """Initialize the email tool with optional configuration.
         
@@ -78,14 +94,28 @@ class EmailTool(Tool[Dict[str, Any]]):
             template_dir: Directory for email templates
             rate_limit: Maximum number of emails per day
         """
+        # Sending is an action, not a lookup: never answer a repeated send
+        # from the result cache.
+        kwargs.setdefault("use_cache", False)
         super().__init__(**kwargs)
         
         # Get credentials from environment or config
         self.smtp_server = kwargs.get("smtp_server") or os.getenv("EMAIL_SMTP_SERVER", "smtp.gmail.com")
         self.smtp_port = int(kwargs.get("smtp_port") or os.getenv("EMAIL_SMTP_PORT", "587"))
+        self.smtp_timeout = float(kwargs.get("smtp_timeout") or 30)
         self.username = kwargs.get("username") or os.getenv("EMAIL_USERNAME")
         self.password = kwargs.get("password") or os.getenv("EMAIL_PASSWORD")
         self.default_sender = kwargs.get("default_sender") or self.username
+        # Who mail may go to: addresses or "@domain" entries. Defaults to the
+        # account's own address, so messages are not sent to anyone else
+        # unless the operator lists them.
+        allowed = kwargs.get("allowed_recipients")
+        if allowed is None:
+            allowed = os.getenv("EMAIL_ALLOWED_RECIPIENTS", "")
+        if isinstance(allowed, str):
+            allowed = [a for a in (x.strip() for x in allowed.split(",")) if a]
+        self.allowed_recipients = [a.lower() for a in allowed] or (
+            [self.default_sender.lower()] if self.default_sender else [])
         
         # Template directory
         self.template_dir = kwargs.get("template_dir") or os.getenv("EMAIL_TEMPLATE_DIR", "./email_templates")
@@ -93,9 +123,8 @@ class EmailTool(Tool[Dict[str, Any]]):
         # Rate limiting
         self.rate_limit = kwargs.get("rate_limit", 50)  # Default 50 emails per day
         self.sent_count = 0
-        
-        # Draft storage (in-memory for simplicity)
-        self.drafts = {}
+        self.sent_date = datetime.date.today()  # the day sent_count counts
+
         
         # Load templates
         self.templates = {}
@@ -108,7 +137,7 @@ class EmailTool(Tool[Dict[str, Any]]):
                 for filename in os.listdir(self.template_dir):
                     if filename.endswith('.html') or filename.endswith('.txt'):
                         name = os.path.splitext(filename)[0]
-                        with open(os.path.join(self.template_dir, filename), 'r') as f:
+                        with open(os.path.join(self.template_dir, filename), 'r', encoding='utf-8') as f:
                             self.templates[name] = f.read()
                 logger.info(f"Loaded {len(self.templates)} email templates from {self.template_dir}")
             except Exception as e:
@@ -117,6 +146,12 @@ class EmailTool(Tool[Dict[str, Any]]):
             if self.template_dir:
                 logger.warning(f"Email template directory not found: {self.template_dir}")
     
+    def is_allowed_recipient(self, email: str) -> bool:
+        """True if the address is listed in allowed_recipients, or its @domain is."""
+        email = email.strip().lower()
+        domain = "@" + email.rsplit("@", 1)[-1]
+        return email in self.allowed_recipients or domain in self.allowed_recipients
+
     def validate_email(self, email: str) -> bool:
         """Validate email address format."""
         pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
@@ -134,18 +169,17 @@ class EmailTool(Tool[Dict[str, Any]]):
         action = kwargs.pop('action', 'send_email')
         
         if action == 'send_email':
-            return self._send_email(**kwargs)
+            result = self._send_email(**kwargs)
         elif action == 'send_template_email':
-            return self._send_template_email(**kwargs)
+            result = self._send_template_email(**kwargs)
         elif action == 'get_template':
-            return self._get_template(**kwargs)
-        elif action == 'save_draft':
-            return self._save_draft(**kwargs)
+            result = self._get_template(**kwargs)
         else:
-            return {
-                "status": "error", 
-                "message": f"Unknown action: {action}"
-            }
+            result = {"status": "error", "message": f"Unknown action: {action}"}
+        # Report failures as failures, so Tool.run returns success=False.
+        if isinstance(result, dict) and result.get("status") == "error":
+            raise RuntimeError(result.get("message") or "Email tool failed")
+        return result
     
     def _send_email(self, 
                    to: str, 
@@ -175,7 +209,11 @@ class EmailTool(Tool[Dict[str, Any]]):
                 "message": "Email credentials not configured. Please set EMAIL_USERNAME and EMAIL_PASSWORD environment variables."
             }
         
-        # Check rate limit
+        # Check rate limit (per day: start counting again on a new day)
+        today = datetime.date.today()
+        if today != self.sent_date:
+            self.sent_date = today
+            self.sent_count = 0
         if self.sent_count >= self.rate_limit:
             return {"status": "error", "message": "Daily email limit reached"}
         
@@ -189,6 +227,10 @@ class EmailTool(Tool[Dict[str, Any]]):
         for email in all_recipients:
             if not self.validate_email(email):
                 return {"status": "error", "message": f"Invalid email address: {email}"}
+            if not self.is_allowed_recipient(email):
+                return {"status": "error",
+                        "message": f"Recipient not allowed: {email}. "
+                                   "Add it to EMAIL_ALLOWED_RECIPIENTS to send to it."}
         
         # Prepare message
         msg = MIMEMultipart()
@@ -216,7 +258,7 @@ class EmailTool(Tool[Dict[str, Any]]):
             
             # For safety in development/testing, log but don't actually send
             # REMOVE THIS CONDITION FOR PRODUCTION USE
-            if os.getenv("EMAIL_DRY_RUN") == "true":
+            if is_dry_run():
                 self.logger.info(f"DRY RUN MODE: email to {len(recipients)} recipients not sent")
                 return {
                     "status": "success", 
@@ -225,10 +267,17 @@ class EmailTool(Tool[Dict[str, Any]]):
                     "subject": subject
                 }
             
-            with smtplib.SMTP(self.smtp_server, self.smtp_port) as server:
-                server.starttls()
+            # Port 465 uses implicit TLS; other ports upgrade with STARTTLS.
+            if int(self.smtp_port) == 465:
+                connection = smtplib.SMTP_SSL(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout)
+            else:
+                connection = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout)
+            with connection as server:
+                if int(self.smtp_port) != 465:
+                    server.starttls()
                 server.login(self.username, self.password)
-                server.send_message(msg)
+                # Pass the envelope explicitly: Bcc recipients have no header.
+                server.send_message(msg, from_addr=self.default_sender, to_addrs=recipients)
                 self.sent_count += 1
                 
                 self.logger.info(f"Email sent successfully to {len(recipients)} recipients")
@@ -240,7 +289,9 @@ class EmailTool(Tool[Dict[str, Any]]):
                 }
                 
         except Exception as e:
-            self.logger.error(f"Error sending email: {str(e)}", exc_info=True)
+            # Recipient addresses can be part of the SMTP error text; keep them out of the log.
+            self.logger.error("Error sending email (%s, SMTP code %s)", type(e).__name__,
+                              getattr(e, "smtp_code", "n/a"))
             return {"status": "error", "message": f"Failed to send email: {str(e)}"}
     
     def _get_template(self, template_name: str) -> Dict[str, Any]:
@@ -309,22 +360,3 @@ class EmailTool(Tool[Dict[str, Any]]):
             bcc=bcc,
             is_html=is_html
         )
-    
-    def _save_draft(self, draft_id: str, draft_data: Dict[str, Any] = None) -> Dict[str, Any]:
-        """Save an email draft for later use."""
-        if not draft_id:
-            return {"status": "error", "message": "Draft ID is required"}
-        
-        if not draft_data:
-            return {"status": "error", "message": "No draft data provided"}
-        
-        try:
-            self.drafts[draft_id] = draft_data
-            return {
-                "status": "success", 
-                "message": f"Draft '{draft_id}' saved successfully",
-                "draft_id": draft_id
-            }
-        except Exception as e:
-            self.logger.error(f"Error saving draft: {str(e)}", exc_info=True)
-            return {"status": "error", "message": f"Failed to save draft: {str(e)}"} 

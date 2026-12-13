@@ -15,7 +15,7 @@ import os
 import sys
 import logging
 import json
-from typing import List, Dict, Any
+from typing import Dict, Any
 import datetime
 
 # Add the parent directory to the path so we can import the package
@@ -156,7 +156,7 @@ def example_custom_tool() -> None:
     logger.info("\n=== Example: Custom Tool ===")
     
     # Import the base Tool class
-    from deepseek_wrapper.tools import Tool, ToolResult
+    from deepseek_wrapper.tools import Tool
     
     # Create a custom tool
     class CountdownTool(Tool[Dict[str, Any]]):

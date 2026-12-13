@@ -14,8 +14,9 @@ The interface consists of several key components:
 - **Input Box**: Where you type your messages
 - **Settings Button**: Access to customize your experience
 - **File Upload**: Button to upload documents for context
-- **Conversation History**: List of your previous conversations
- - **Command Palette**: Press Ctrl+K to access quick actions
+- **Reset**: The icon next to Send starts a new conversation (the current one is discarded)
+- **Export**: Downloads the conversation as Markdown (Alt+E)
+- **Command Palette**: Press Ctrl+K to access quick actions
 
 ## Starting a New Chat
 
@@ -23,6 +24,8 @@ The interface consists of several key components:
 2. Type your message in the input box at the bottom of the screen
 3. Press Enter or click the send button to submit your message
 4. The AI will respond in the chat area
+5. While it answers, the Send button becomes **Stop** (or press Esc); the partial reply is kept
+6. Hover the last reply for **Regenerate**, or your last message for **Edit & resend**
 
 ## Chat Features
 
@@ -86,11 +89,18 @@ To provide context from a document:
 
 #### Supported File Types
 
-| File Type | Extensions | Max Size | Notes |
-|-----------|------------|----------|-------|
-| PDF Documents | .pdf | 10 MB | Text extraction from all pages |
-| Microsoft Word | .docx, .doc | 10 MB | Text extraction with basic formatting preserved |
-| Plain Text | .txt, .md | 5 MB | Direct inclusion of text content |
+Every upload can be up to 20 MB.
+
+| File Type | Extensions | What the model receives |
+|-----------|------------|-------------------------|
+| PDF Documents | .pdf | The text of the pages (scanned PDFs without a text layer give no text, and you are told so) |
+| Microsoft Word | .docx | The text of the paragraphs |
+| Text and data | .txt, .md, .csv, .tsv, .json, .yaml, .yml, .log, .py, .ini, .toml, .sql | The text (UTF-8, UTF-16 or Windows-1252) |
+| Older Word files | .doc | Stored, but no text is read; save as .docx or PDF |
+| Images | .png, .jpg, .jpeg, .gif, .bmp, .webp | Shown in the chat; the model cannot read images, and the upload says so |
+
+Only the first `UPLOAD_MAX_CHARS` characters of a file's text (20,000 by default) are sent to the model, with a note
+when the file was longer.
 
 #### Using Document Context
 
@@ -106,12 +116,11 @@ After uploading a document, you can reference it in your messages in various way
 
 The document content is automatically analyzed and included in the context for the AI model, making it accessible for the conversation without needing to copy and paste the text manually.
 
-#### Security Notes
+#### Where uploads are kept
 
-- Documents are processed on the server but are not permanently stored
-- Content is extracted and used only for the current session
-- X Malware/sensitive content scanning (planned)
-- X Automatic expiry after 24 hours (planned)
+- Files are stored on the server in `UPLOAD_DIR` and served back to the page
+- They are deleted when you start a new conversation, or after `UPLOAD_RETENTION_DAYS` (30 by default)
+- The extracted text is part of the conversation and is sent to DeepSeek with your messages
 
 ## Customizing Your Experience
 
@@ -119,8 +128,7 @@ The document content is automatically analyzed and included in the context for t
 
 1. Click the settings icon in the top right corner
 2. In the modal, you can:
-   - Set your display name
-   - Choose or upload an avatar
+   - Choose an avatar (a letter or emoji)
    - Configure system prompts
    - Adjust UI preferences
 
@@ -129,36 +137,24 @@ The document content is automatically analyzed and included in the context for t
   <div style="font-size: 0.95em; color: #666; margin-top: 0.5em;"><i>General settings modal for profile, avatar, and system prompt configuration.</i></div>
 </div>
 
-#### User Profile Options
+#### Settings → General and Appearance
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Display Name | Name shown in the chat interface | "User" |
-| Avatar | Profile picture shown with your messages | Default avatar |
-| Theme | Light, Dark, or System-based | System |
-| Message Density | Compact or Comfortable view | Comfortable |
-| Code Font Size | Size of text in code blocks | Medium |
-| Save History | Whether to save conversation history | Enabled |
+| Avatar | A letter or emoji shown with your messages | first letter |
+| System Prompt | Instructions sent with every message | empty (built-in assistant prompt) |
+| Compact density | Smaller spacing | off |
+| Show timestamps | Always show message times | off |
+| Prefer reduced motion | Minimal animations | off |
+| Visible messages in history | 30, 50 or 100 before "Load older messages" | 50 |
+| Auto-scroll during streaming | Keep the newest text in view | on |
+
+The theme (light or dark) is switched with the button in the header or Alt+T.
 
 ### System Prompts
 
-System prompts help guide the AI's behavior:
-
-1. Access system prompt settings via the settings modal
-2. Enter your custom system prompt or select from templates
-3. Save your changes
-4. New conversations will use your custom system prompt
-
-#### System Prompt Templates
-
-The DeepSeek Wrapper includes several pre-built system prompt templates for common use cases:
-
-- **Default Assistant**: General-purpose AI assistant
-- **Code Helper**: Specialized for programming assistance
-- **Writing Assistant**: Optimized for content creation and editing
-- **Data Analyst**: Focused on data analysis and interpretation
-- **Teacher**: Designed for educational explanations
-- **Brainstorming Partner**: Optimized for creative ideation
+1. Open Settings and enter your prompt in **System Prompt**
+2. Save; the next message uses it
 
 #### Custom System Prompt Tips
 
@@ -184,22 +180,24 @@ The DeepSeek Wrapper includes several AI tools that can be configured through th
 
 1. Click the settings icon in the top right corner
 2. Switch to the "Tools" tab
-3. Configure the available tools:
-   - Enable or disable specific tools using the toggle switches
-   - Enter API keys for tools that require external services
-   - Configure additional settings for each tool (e.g., SMTP server for email)
+3. Enter the settings for the tools you want; a tool is available to the model once its settings are filled in:
+   - Web Search: API key and Search Engine ID
+   - Weather: OpenWeatherMap API key
+   - Wolfram Alpha: App ID
+   - Email: SMTP server, port, username and password
 
 <div align="center">
   <img src="images/tools-config.png" alt="Tools configuration tab in settings modal" width="600"/>
-  <div style="font-size: 0.95em; color: #666; margin-top: 0.5em;"><i>Tools tab in the settings modal, with toggles and API key fields for each tool.</i></div>
+  <div style="font-size: 0.95em; color: #666; margin-top: 0.5em;"><i>Tools tab in the settings modal, with the settings fields for each tool.</i></div>
 </div>
 
 #### Available Tools
 
 | Tool | Description | API Key Required |
 |------|-------------|------------------|
-| Web Search | Search the web for real-time information | Yes (SEARCH_API_KEY) |
+| Web Search | Search the web for real-time information | Yes (SEARCH_API_KEY and SEARCH_ENGINE_ID) |
 | Weather | Get current weather and forecasts | Yes (OPENWEATHERMAP_API_KEY) |
+| Wolfram Alpha | Computations, math and factual data | Yes (WOLFRAM_ALPHA_APP_ID) |
 | Email | Compose and send emails | Yes (SMTP credentials) |
 | Calculator | Perform calculations | No |
 | Date & Time | Get current date and time information | No |
@@ -216,9 +214,8 @@ This approach provides several benefits:
 - API keys are stored securely on your server, not in the browser
 - Configuration is persistent across server restarts
 - No need to manually edit configuration files
-- Tools can be easily enabled or disabled as needed
 
-> **Note**: The API keys are stored in plaintext in your `.env` file. Ensure this file has appropriate permissions and is included in your `.gitignore` to prevent accidental exposure.
+> **Note**: The API keys are stored in plaintext in your `.env` file. On Linux and macOS a `.env` created by Settings is readable by its owner only; on Windows that permission is not applied, so restrict access to the folder yourself. Keep the file out of version control (it is in `.gitignore`).
 
 #### Using Tools in Conversations
 
@@ -282,69 +279,31 @@ The caching system uses these default settings:
 
 These settings provide an optimal balance between performance and freshness of information for most use cases.
 
-#### Model Selection (Coming Soon)
+#### Model Selection
 
-<div align="center">
-  <div style="font-size: 0.95em; color: #666; margin-top: 0.5em;"><i>⚠️ The model selection feature is currently under development and is not functional yet. ⚠️</i></div>
-</div>
+The Model tab in Settings lists the models the DeepSeek API offers (`GET /models`). Pick one and save; the header shows the active model, and the next reply uses it. If the API's list cannot be fetched, the tab shows the built-in list: `deepseek-flash` (default) and `deepseek-v4-pro`.
 
-The DeepSeek Wrapper will soon support model selection, allowing you to choose from various DeepSeek models with different capabilities:
-
-1. **Supported Models**: The system will support switching between:
-   - deepseek-chat: General-purpose chat model (default)
-   - deepseek-coder: Specialized for code generation and programming tasks
-   - deepseek-llm-67b-chat: Larger model with enhanced capabilities
-   - deepseek-llm-7b-chat: Smaller, faster model for simpler tasks
-   - deepseek-reasoner: Model with enhanced reasoning capabilities
-
-2. **Model Settings Panel**: A dedicated tab in the settings modal will offer:
-   - Simple model selection UI
-   - Model-specific configuration options
-   - Performance and capability comparisons
-
-3. **Model-Specific Features**: Special features tailored to each model:
-   - For reasoning models: Option to show only final answers after processing
-   - For code models: Enhanced syntax highlighting and code explanations
-   - For larger models: Warning about potential longer response times
-
-4. **Model Indicator**: A visual indicator in the UI will show which model is currently active
-
-<div align="center">
-  <div style="font-size: 0.95em; color: #FF6B6B; margin-top: 0.5em;"><i>Note: Configuration changes made in the Model tab will not affect the application until this feature is fully implemented.</i></div>
-</div>
+DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved choice of a retired model is replaced by `deepseek-flash`.
 
 ### Conversation Management
 
-- **Starting a new conversation**: Click the "New Chat" button
-- **Viewing history**: See previous conversations in the sidebar
-- **Continuing a conversation**: Click on any previous conversation to resume it
+- **Starting a new conversation**: Click the reset icon next to Send, or choose "Reset Conversation" in the command palette
+- **Saving a conversation**: Export it as Markdown (Alt+E); conversations are kept in the server's memory only, until you reset or the server restarts
 
 ## Keyboard Shortcuts
 
-The DeepSeek Wrapper UI supports a range of keyboard shortcuts to improve productivity:
-
-| Shortcut | Action | Description |
-|----------|--------|-------------|
-| `Enter` | Submit message | Send your message (when input isn't multi-line) |
-| `Ctrl+Enter` / `Cmd+Enter` | Submit message | Send your message (always works) |
-| `Shift+Enter` | New line | Add a line break in the input area |
-| `Esc` | Cancel | Cancel current input or close modals |
-| `Up Arrow` | Edit last message | Recall and edit your last message |
-| `Ctrl+K` / `Cmd+K` | Quick actions | Open quick action menu |
-| `Ctrl+/` / `Cmd+/` | Keyboard help | Show keyboard shortcut help |
-| `Ctrl+N` / `Cmd+N` | New conversation | Start a new chat |
-| `Ctrl+S` / `Cmd+S` | Save conversation | Save current conversation (if changed) |
-| `Ctrl+F` / `Cmd+F` | Search | Search within the current conversation |
-| `Ctrl+Backspace` / `Cmd+Backspace` | Delete word | Delete the word before cursor |
-| `Alt+Left` / `Alt+Right` | Navigate history | Navigate between conversation history |
-| `Tab` | Auto-complete | When typing code, attempts to auto-complete |
-| `Ctrl+Z` / `Cmd+Z` | Undo | Undo last edit in input box |
-| `Ctrl+Shift+Z` / `Cmd+Shift+Z` | Redo | Redo last undone edit |
-
-These shortcuts can significantly enhance your workflow, especially when engaging in extended conversations or coding sessions.
+| Shortcut | Action |
+|----------|--------|
+| `Enter` | Send your message |
+| `Shift+Enter` | New line in the input |
+| `Esc` | Stop the reply being generated, or close the upload area or command palette |
+| `Ctrl+K` | Open the command palette |
+| `Alt+T` | Switch between light and dark theme |
+| `Alt+E` | Export the conversation as Markdown |
+| `Alt+U` | Upload a file |
+| `Alt+S` | Focus the message input |
 
 ## Mobile Usage
 
 The interface is fully responsive and works on mobile devices:
-- Swipe from the left edge to access conversation history on small screens
 - All features are accessible through touch-friendly controls 

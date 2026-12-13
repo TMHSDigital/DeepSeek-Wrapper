@@ -1,19 +1,18 @@
 # Documentation Images
 
-This directory contains images used in the DeepSeek Wrapper documentation.
+Screenshots used in the documentation:
 
-## Required Images
+- `ui-overview.png` - the main chat interface
+- `file-upload.png` - uploading a file
+- `settings-modal.png` - the Settings dialog
+- `tools-config.png` - the Tools tab of the Settings dialog
+- `tool-status-panel.png` - tool status and caches
 
-The following images should be added to this directory:
-
-- `ui-overview.png` - Screenshot of the main chat interface with labeled components
-- `file-upload.png` - Screenshot showing the file upload process
-- `settings-modal.png` - Screenshot of the settings modal dialog
-- `code-highlighting.png` - Example of code syntax highlighting in the chat
+When the interface changes, retake the affected screenshot.
 
 ## Image Guidelines
 
 - Use PNG format for screenshots
 - Keep file sizes reasonable (optimize images when possible)
 - Use consistent dimensions for similar types of images
-- Include appropriate annotation where needed for clarity 
+- Include appropriate annotation where needed for clarity

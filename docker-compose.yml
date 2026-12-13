@@ -1,0 +1,16 @@
+services:
+  deepseek-wrapper:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      # Host names the app answers to, and a fixed secret so sessions survive restarts.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-}
+    volumes:
+      - deepseek-data:/data
+    restart: unless-stopped
+
+volumes:
+  deepseek-data:

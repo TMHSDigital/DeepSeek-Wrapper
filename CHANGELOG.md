@@ -4,6 +4,114 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changes
+
+- The email tool sends real email only when `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; unset, empty or unknown values are a dry run, also when the tool is used as a library. (#88)
+- Every client method defaults to `max_tokens=1024` (streaming and `generate_text` used 256). (#120)
+- Web search needs both `SEARCH_API_KEY` and `SEARCH_ENGINE_ID` to be registered. (#85)
+- The email tool's `save_draft` action and the unused `user_name`/`user_avatar` parameters of `/chat/stream` are removed. (#120)
+- `chat_completion` and `generate_text` raise `DeepSeekAPIError` for a response without choices instead of returning it. (#117)
+- Only files the app stored in `UPLOAD_DIR` are served or cleaned up. (#89)
+- Message timestamps are ISO 8601 in UTC and shown in the reader's time zone. (#69)
+
+### Added
+
+- `chat_completion_full` / `async_chat_completion_full` (reasoning, usage, finish reason) and synchronous `chat_completion_stream`. (#112)
+- Replies show the tools they used and their token usage, and are marked when cut off by the length limit. (#109, #111, #92)
+- Settings: temperature and maximum reply length; fields for the search engine ID, Wolfram Alpha App ID and SMTP port. (#110, #85)
+- Uploads accept Markdown, CSV, JSON, YAML, logs and code files; image uploads say the model cannot read them. (#113)
+- `MAX_CONTEXT_TOKENS` limits how much history is sent with each message. (#96)
+- `Dockerfile`, `docker-compose.yml` and `Procfile`. (#99)
+- `DeepSeekAPIError` and `DeepSeekAuthError` are exported from the package. (#68)
+
+### Fixes
+
+- The weather tool calls the API when a key is set, reports API errors as failures, uses the location's time zone and accepts postcodes with a country code. (#74, #76, #77, #78)
+- Email to BCC recipients is delivered; port 465 uses implicit TLS. (#79, #120)
+- A `config.json` that cannot be parsed is no longer overwritten, and writes are atomic. (#80)
+- "Extract answer only" no longer cuts replies to fragments. (#81)
+- Regenerate and Edit after an upload act on the typed message. (#82)
+- Code-block Copy buttons work, and replies look the same before and after a reload. (#83, #106)
+- A failed reply keeps its partial text and is not sent back to the model as an answer. (#87)
+- Clear messages for timeouts, failed uploads, quota errors and failed Settings saves. (#91, #93, #118, #114)
+- Tools passed as `tools=[...]` are run. (#86)
+- Text uploads in UTF-16 or Windows-1252 are read correctly; large PDFs are parsed off the event loop. (#90, #95)
+- Other fixes: #84, #94, #100, #103, #115, #116, #119, #121, #122, and others since v0.2.1 (#66, #67, #70, #71, #73).
+
+## [0.2.1] - 2026-12-11
+
+### Fixes
+
+- Chat replies show images only from the app itself; images from other sites appear as links. (5ae80c0)
+- Long tool-call arguments and long replies are parsed in linear time. (cd823c9)
+- Sending the same email twice sends it twice instead of returning a cached result. (#55, c9eb6f9)
+- Starting a new chat or uploading a file while a reply streams is no longer undone when the reply finishes. (#54, a917413)
+- The email limit resets each day, and `EMAIL_DRY_RUN` accepts `1`, `true`, `yes` and `on` in any case. (#59, f55bc79)
+- Function-style tool calls pass numbers and true/false as values, not strings. (#56, bf443b4)
+- Changing any email or search setting in Settings updates the running tool. (#57, a7c1f96)
+- Saving keys in Settings keeps the comments and layout of `.env`. (#58, 7bc5d76)
+- Settings shows the calculator and date/time tools as ready. (#64, a666021)
+
+### Performance
+
+- All HTTP clients share one TLS context, so the certificate bundle is loaded once. (#65, 9a9b575)
+
+### Internal
+
+- Browser smoke test in CI, and new tests for the tool cache, chat edge paths, web search and weather. (#45, #60, #61, #62, e95c964, e38da3d, cf3cbbe, 0a3d0a3)
+- Client retry tests skip real backoff delays. (#63, 12dd31e)
+
+## [0.2.0] - 2026-12-11
+
+### Breaking changes
+
+- Python 3.10 or newer is required. (18065e0)
+- The default model is now `deepseek-flash`; `deepseek-v4-pro` is the other built-in choice. `deepseek-chat` and `deepseek-reasoner` are retired by DeepSeek and are replaced with the default, with a warning. The model list comes from the API when it is reachable. (5739482)
+- The web UI's dependencies moved to an extra: from a clone, install with `pip install -e ".[web]"` (and `[files]` for PDF and Word uploads). The package is not published on PyPI. (06d734d)
+- `config.json` is read from the working directory, or from `DEEPSEEK_CONFIG_FILE`, and is no longer created or rewritten on load. Settings follow one order: argument, environment variable, `config.json`, default. (10f64be)
+- `.env` and uploads now live in the working directory instead of the installed package. Uploads can be moved with `UPLOAD_DIR`. (efcdbc9)
+- The email tool sends only to addresses in `EMAIL_ALLOWED_RECIPIENTS`, which defaults to the account's own address. (de53166)
+- Web search, Wolfram Alpha, email and date/time tools report failures as errors instead of returning simulated or empty results. (748dd7a, 0d5ae95)
+- The `/completions` route has been removed. (9f067e5)
+
+### Features
+
+- Stop button to cancel a reply, and Regenerate and Edit & resend for the last message. (d237996, 8c52adb)
+- Registered tools run from the streaming chat, and the Wolfram Alpha tool is turned on when configured. (37382d0, 236d40c)
+- Reasoning models' thinking appears in the Thinking panel and is sent back with tool-calling turns. (e1027fa, eca2ca7)
+- Truncated uploads are labeled, and the limit is set with `UPLOAD_MAX_CHARS`. (73e9762)
+- New Chat deletes that conversation's uploads, and uploads older than `UPLOAD_RETENTION_DAYS` (default 30) are removed. (f124ab7)
+
+### Fixes
+
+- Chat history is kept on the server, so long conversations and streamed replies are no longer lost. (4fc1f47)
+- The system prompt from Settings is sent with each message, and the header shows the model chosen there. (e02215b, d16fcc9)
+- Prose such as "Python (a language)" is no longer mistaken for a tool call. (92a4240)
+- Authentication errors are reported instead of retried; streams are retried only before any text is sent, including during tool calls. (dcd5557, 1c935b7, 97826ce)
+- The date/time tool no longer returns cached times, and the system prompt names the time zone. (314c0e7, 074968b)
+- Code highlighting loads again, and files from the CDN are pinned with integrity hashes. (cb68142)
+- `.env` and email templates are read and written as UTF-8. (18065e0)
+- Malformed JSON sent to the settings routes returns 400 instead of 500. (a31e1c3)
+- `POST /chat` uses the same path as streaming, and "extract answer only" works with current models. (77246f7)
+- The calculator works on Python 3.14; the chat page renders on current Starlette. (77071b6, 66ab66e)
+- A plain install now includes all runtime dependencies, and templates and static files ship with the package. (06d734d, 25db6e4)
+
+### Performance
+
+- Blocking work runs off the event loop, and streamed replies render with less work per chunk. (dcd8412)
+
+### Documentation
+
+- The quickstart and settings docs match the code; the deployment guide lists the new upload and email settings. (a8d28d0)
+
+### Internal
+
+- PyPDF2 replaced with pypdf. (f7b6b2e)
+- CI runs tests on Python 3.10 to 3.14 on Linux and Windows, and the actions are on current versions. (3901b13, 3cae7cb)
+- Many new tests; conversation content is no longer printed or logged. (ad2ab84, 4f57dde, 86e9ce5)
+
 ## [0.1.1] - 2026-12-10
 
 ### Breaking changes
@@ -23,4 +131,6 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.2.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.1
+[0.2.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.0
 [0.1.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.1.1

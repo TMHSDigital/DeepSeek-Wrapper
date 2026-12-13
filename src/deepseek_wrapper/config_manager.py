@@ -12,6 +12,8 @@ writes merge into the file's existing contents.
 import os
 import json
 import logging
+import tempfile
+import threading
 from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -23,11 +25,17 @@ DEFAULT_CONFIG_FILE: Optional[str] = None
 DEFAULT_CONFIG = {
     "api_key": None,
     "base_url": "https://api.deepseek.com/v1",
-    "default_model": "deepseek-chat",
+    "default_model": "deepseek-flash",
     "timeout": 30.0,
     "max_retries": 3,
-    "extract_answer_only": False  # Added setting to control answer extraction
+    "extract_answer_only": False,  # Added setting to control answer extraction
+    # Web UI replies
+    "temperature": 0.7,
+    "max_tokens": 2048,
 }
+
+# Largest max_tokens the web UI accepts.
+MAX_TOKENS_LIMIT = 32768
 
 # Environment variables for each setting; the first one that is set wins.
 ENV_VARS = {
@@ -50,8 +58,21 @@ def config_file_path(config_file: Optional[str] = None) -> str:
 # path -> ((mtime_ns, size), parsed contents); avoids re-reading on every request
 _file_cache: Dict[str, Any] = {}
 
+# Serializes read-modify-write cycles on the config file.
+_save_lock = threading.Lock()
 
-def _read_file(path: str) -> Dict[str, Any]:
+
+class ConfigFileError(ValueError):
+    """The config file exists but is not a JSON object."""
+
+
+def _read_file(path: str, strict: bool = False) -> Dict[str, Any]:
+    """Parsed contents of the config file ({} if it does not exist).
+
+    An unreadable file is logged and treated as empty, unless ``strict``,
+    in which case ConfigFileError is raised so that callers do not write
+    over it.
+    """
     try:
         st = os.stat(path)
     except OSError:
@@ -64,12 +85,55 @@ def _read_file(path: str) -> Dict[str, Any]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        data = data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            raise ValueError("the top level is not a JSON object")
     except Exception as e:
-        logger.error(f"Error loading config file {path}: {str(e)}")
+        message = f"Config file {path} could not be read ({e}); using defaults"
+        if strict:
+            raise ConfigFileError(message) from e
+        logger.error(message)
         return {}
     _file_cache[path] = (stamp, data)
     return dict(data)
+
+
+def _validated(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Replace unusable timeout/max_retries values with the defaults, with a warning."""
+    checks = {
+        "timeout": lambda v: float(v) > 0,
+        "max_retries": lambda v: int(v) >= 0 and float(v) == int(v),
+        "temperature": lambda v: 0 <= float(v) <= 2,
+        "max_tokens": lambda v: 1 <= int(v) <= MAX_TOKENS_LIMIT and float(v) == int(v),
+    }
+    for key, ok in checks.items():
+        value = config.get(key)
+        try:
+            valid = value is not None and not isinstance(value, bool) and ok(value)
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
+            logger.warning("Ignoring invalid %r value %r in the config file; using %r",
+                           key, value, DEFAULT_CONFIG[key])
+            config[key] = DEFAULT_CONFIG[key]
+    return config
+
+
+def _write_atomically(path: str, text: str) -> None:
+    """Replace ``path`` with ``text`` so that a crash never leaves it half written."""
+    directory = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix=".config.", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def load_config(config_file: Optional[str] = None) -> Dict[str, Any]:
@@ -84,6 +148,7 @@ def load_config(config_file: Optional[str] = None) -> Dict[str, Any]:
     """
     config = DEFAULT_CONFIG.copy()
     config.update(_read_file(config_file_path(config_file)))
+    _validated(config)
     for key, names in ENV_VARS.items():
         for name in names:
             if os.getenv(name):
@@ -96,7 +161,9 @@ def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bo
     """
     Write the given settings into the config file, keeping keys it already has.
 
-    The API key is never written.
+    The API key is never written. If the existing file cannot be parsed,
+    nothing is written (the file is left for the user to fix) and False is
+    returned.
 
     Args:
         config: Dictionary containing configuration values.
@@ -107,16 +174,19 @@ def save_config(config: Dict[str, Any], config_file: Optional[str] = None) -> bo
     """
     path = config_file_path(config_file)
     try:
-        data = _read_file(path)
-        data.update({k: v for k, v in config.items() if k != "api_key"})
-        directory = os.path.dirname(path)
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        _file_cache.pop(path, None)
+        with _save_lock:
+            data = _read_file(path, strict=True)
+            data.update({k: v for k, v in config.items() if k != "api_key"})
+            directory = os.path.dirname(path)
+            if directory:
+                os.makedirs(directory, exist_ok=True)
+            _write_atomically(path, json.dumps(data, indent=2))
+            _file_cache.pop(path, None)
         logger.info(f"Saved configuration to {path}")
         return True
+    except ConfigFileError as e:
+        logger.error("%s. Not saving, so the file is not overwritten.", e)
+        return False
     except Exception as e:
         logger.error(f"Error saving config file {path}: {str(e)}")
         return False

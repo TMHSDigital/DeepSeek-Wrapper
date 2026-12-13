@@ -1,0 +1,281 @@
+"""Headless browser smoke tests for the chat page and the Settings modal.
+
+These run the real page scripts (chat.html and settings-modal.js) in a
+browser, against the app served on localhost with the DeepSeek client
+stubbed out. They catch script errors that string checks on the page
+source miss.
+
+They need Playwright and a browser: ``pip install playwright`` and
+``python -m playwright install chromium``. Without them the tests are
+skipped. CI runs them in the "Browser smoke test" job.
+"""
+import os
+import socket
+import threading
+import time
+
+import pytest
+
+# CI sets REQUIRE_BROWSER so a broken browser install fails the job instead of skipping it.
+REQUIRE_BROWSER = bool(os.getenv("REQUIRE_BROWSER"))
+if REQUIRE_BROWSER:
+    from playwright import sync_api
+else:
+    sync_api = pytest.importorskip("playwright.sync_api")
+
+REPLY = "Smoke test reply"
+
+
+def _launch(p):
+    try:
+        return p.chromium.launch()
+    except Exception:
+        pass
+    # Fall back to an installed Chrome or Edge on developer machines.
+    for channel in ("chrome", "msedge"):
+        try:
+            return p.chromium.launch(channel=channel)
+        except Exception:
+            continue
+    if REQUIRE_BROWSER:
+        pytest.fail("no browser available for Playwright (REQUIRE_BROWSER is set)")
+    pytest.skip("no browser available for Playwright")
+
+
+@pytest.fixture
+def live_server(web_app, monkeypatch):
+    import uvicorn
+
+    async def fake_events(messages, **kwargs):
+        yield {"type": "content", "text": REPLY}
+
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started:
+        if time.time() > deadline:
+            pytest.fail("test server did not start")
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture
+def page(live_server):
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.errors = []
+        pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        yield pg
+        browser.close()
+
+
+def test_chat_page_loads_and_shows_a_streamed_reply(page):
+    page.fill("#user_message", "hello")
+    page.click("#send-btn")
+
+    page.wait_for_function(
+        "text => document.getElementById('chat-history').innerText.includes(text)",
+        arg=REPLY,
+        timeout=15000,
+    )
+    assert "hello" in page.inner_text("#chat-history")
+    assert page.errors == []
+
+
+def test_theme_toggle_runs_without_errors(page):
+    page.click("#theme-toggle")
+    page.wait_for_timeout(200)
+
+    assert page.errors == []
+
+
+@pytest.mark.xfail(strict=True, reason="#31: loadSettings reads an undefined variable")
+def test_settings_modal_opens_and_lists_models(page):
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-modal.show", timeout=5000)
+    page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
+
+    names = page.locator("#model-selection-container .model-option").evaluate_all(
+        "els => els.map(e => e.dataset.model)"
+    )
+    assert "deepseek-flash" in names
+    assert page.errors == []
+
+
+def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monkeypatch):
+    async def reply_with_image(messages, **kwargs):
+        yield {"type": "content", "text": "See ![chart](https://img.example/chart.png) here"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_with_image)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        requested = []
+        pg.route("https://img.example/**", lambda route: (requested.append(route.request.url), route.abort()))
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history a[href='https://img.example/chart.png']", timeout=15000)
+        streamed_images = pg.locator("#chat-history img[src*='img.example']").count()
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        reloaded_images = pg.locator("#chat-history img[src*='img.example']").count()
+        browser.close()
+
+    assert streamed_images == 0 and reloaded_images == 0
+    assert requested == []
+
+
+def test_message_times_are_local_and_survive_a_reload(page):
+    page.fill("#user_message", "hello")
+    page.click("#send-btn")
+    page.wait_for_function(
+        "text => document.getElementById('chat-history').innerText.includes(text)", arg=REPLY, timeout=15000)
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#chat-history .timestamp')].every(t => t.getAttribute('data-time'))",
+        timeout=15000)
+
+    def shown():
+        return page.evaluate("""() => {
+            const expected = d => d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+            return {
+                times: [...document.querySelectorAll('#chat-history .timestamp')].map(t =>
+                    [t.textContent.trim(), expected(new Date(t.getAttribute('data-time')))]),
+                separators: [...document.querySelectorAll('#chat-history .date-separator')].map(s => s.textContent.trim()),
+            };
+        }""")
+
+    live = shown()
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    reloaded = shown()
+
+    for view in (live, reloaded):
+        assert len(view["times"]) == 2
+        assert all(text == expected for text, expected in view["times"])
+        assert view["separators"] == ["Today"]
+    assert page.errors == []
+
+
+def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatch):
+    async def reply_with_code(messages, **kwargs):
+        yield {"type": "content", "text": "Here:\n\n```python\nprint('hi')\n```\n"}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_with_code)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        # Record what is copied instead of touching the real clipboard.
+        pg.evaluate("""() => {
+            window.__copied = [];
+            Object.defineProperty(navigator, 'clipboard', {configurable: true,
+                value: {writeText: t => { window.__copied.push(t); return Promise.resolve(); }}});
+        }""")
+        pg.fill("#user_message", "code please")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .code-copy-btn", timeout=15000)
+        pg.wait_for_timeout(300)  # let the reply finish rendering
+        pg.locator("#chat-history .code-copy-btn").last.click()
+        pg.wait_for_function("() => window.__copied.length > 0", timeout=5000)
+        copied = pg.evaluate("() => window.__copied")
+        browser.close()
+
+    assert copied[-1].strip() == "print('hi')"
+
+
+def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web_app, monkeypatch):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+
+    async def reply_then_fail(messages, **kwargs):
+        yield {"type": "content", "text": "Partial answer"}
+        raise DeepSeekAPIError("upstream down", status_code=503)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply_then_fail)
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "hello")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history .stopped-note", timeout=15000)
+        bubble = pg.locator("#chat-history .msg-row").last
+        text = bubble.inner_text()
+        bars = bubble.locator(".thinking-bar").count()
+        browser.close()
+
+    assert "Partial answer" in text and "upstream down" in text
+    assert bars == 0
+
+
+def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, monkeypatch):
+    text = "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n\n```python\nx = 1\n```\n"
+
+    async def reply(messages, **kwargs):
+        yield {"type": "content", "text": text}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply)
+    shown = "() => { const c = [...document.querySelectorAll('#chat-history .msg-row .content')].pop();" \
+            " return {html: c.innerHTML.replace(/\\s+/g, ' '), copy: c.querySelectorAll('.code-copy-btn').length}; }"
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.fill("#user_message", "table please")
+        pg.click("#send-btn")
+        pg.wait_for_selector("#chat-history table", timeout=15000)
+        pg.wait_for_function("() => !window.__activeStream", timeout=15000)
+        pg.wait_for_timeout(300)
+        live = pg.evaluate(shown)
+        pg.reload()
+        pg.wait_for_load_state("networkidle")
+        pg.wait_for_timeout(300)
+        reloaded = pg.evaluate(shown)
+        browser.close()
+
+    assert live == reloaded
+    assert live["copy"] == 1
+
+
+def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkeypatch):
+    seeded = []
+    for day, count in ((8, 15), (9, 15), (10, 10)):
+        for i in range(count):
+            seeded.append({"role": "user" if i % 2 == 0 else "assistant", "content": f"day {day} msg {i}",
+                           "timestamp": f"2026-12-{day:02d}T12:{i:02d}:00Z"})
+    monkeypatch.setattr(web_app, "load_history", lambda request: [dict(m) for m in seeded])
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.add_init_script("localStorage.setItem('ds_history_window', '25')")  # hides all of day 8
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        pg.wait_for_timeout(300)
+        empty = pg.evaluate("""() => [...document.querySelectorAll('#chat-history .date-separator')]
+            .filter(s => getComputedStyle(s).display !== 'none')
+            .filter(s => { let el = s.nextElementSibling;
+                while (el && !el.classList.contains('date-separator')) {
+                    if (el.classList.contains('msg-row') && el.style.display !== 'none') return false;
+                    el = el.nextElementSibling; }
+                return true; }).length""")
+        visible = pg.locator("#chat-history .date-separator:visible").count()
+        browser.close()
+
+    assert empty == 0
+    assert visible == 2  # the last two days still have visible messages

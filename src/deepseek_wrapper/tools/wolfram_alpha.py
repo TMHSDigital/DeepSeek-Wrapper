@@ -1,11 +1,10 @@
 import logging
 import os
-import time
 import requests
 import xml.etree.ElementTree as ET
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +12,7 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
     """Tool for querying the Wolfram Alpha knowledge base for factual information."""
     
     name = "wolfram_alpha"
+    settings = {"WOLFRAM_ALPHA_APP_ID": True}
     description = "Query Wolfram Alpha for factual information, calculations, or data"
     parameters = {
         "query": {
@@ -35,6 +35,9 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
     }
     required_params = ["query"]
     
+    def is_configured(self):
+        return bool(self.app_id)
+
     def __init__(self, **kwargs):
         """Initialize the Wolfram Alpha tool with optional configuration.
         
@@ -72,42 +75,10 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         
         self.logger.info(f"Querying Wolfram Alpha (units: {units})")
         
-        try:
-            if not self.app_id:
-                self.logger.warning("No Wolfram Alpha App ID configured, using fallback response")
-                return self._generate_fallback_response(query)
-            
-            # Make the actual API call
-            result = self._query_wolfram_api(query, units, timeout)
-            return result
-            
-        except Exception as e:
-            self.logger.error(f"Wolfram Alpha query error: {str(e)}", exc_info=True)
-            return {
-                "query": query,
-                "success": False,
-                "error": str(e),
-                "pods": [],
-                "texts": ["Error: " + str(e)]
-            }
-    
-    def _apply_rate_limit(self) -> None:
-        """Apply rate limiting to prevent overuse."""
-        current_time = time.time()
-        
-        # Remove timestamps older than 1 minute
-        self.request_timestamps = [t for t in self.request_timestamps if current_time - t < 60]
-        
-        # If we've hit the rate limit, sleep until we can make another request
-        if len(self.request_timestamps) >= self.rate_limit:
-            oldest_timestamp = min(self.request_timestamps)
-            sleep_time = 60 - (current_time - oldest_timestamp)
-            if sleep_time > 0:
-                self.logger.warning(f"Rate limit hit, sleeping for {sleep_time:.2f} seconds")
-                time.sleep(sleep_time)
-        
-        # Add current request timestamp
-        self.request_timestamps.append(time.time())
+        # Failures raise, so Tool.run reports them as failed results.
+        if not self.app_id:
+            raise RuntimeError("Wolfram Alpha is not configured: set WOLFRAM_ALPHA_APP_ID")
+        return self._query_wolfram_api(query, units, timeout)
     
     def _query_wolfram_api(self, query: str, units: str, timeout: int) -> Dict[str, Any]:
         """Query the Wolfram Alpha API and process the response."""
@@ -124,7 +95,11 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
             "formattimeout": "4"  # Formatting timeout
         }
         
-        response = requests.get(base_url, params=params, timeout=timeout)
+        try:
+            response = requests.get(base_url, params=params, timeout=timeout)
+        except requests.exceptions.RequestException as e:
+            # The error text holds the request URL, App ID included; do not pass it on.
+            raise Exception(f"Could not reach Wolfram Alpha ({type(e).__name__})") from None
         
         if response.status_code != 200:
             raise Exception(f"Wolfram Alpha API returned status code {response.status_code}")
@@ -178,18 +153,3 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         }
         
         return result
-    
-    def _generate_fallback_response(self, query: str) -> Dict[str, Any]:
-        """Generate a fallback response when no API key is available."""
-        return {
-            "query": query,
-            "success": False,
-            "pods": [],
-            "texts": [
-                "No Wolfram Alpha App ID configured.",
-                "To use this tool, please set the WOLFRAM_ALPHA_APP_ID environment variable.",
-                f"Your query was: '{query}'",
-                "In a real implementation, this would return data from Wolfram Alpha."
-            ],
-            "error": "No Wolfram Alpha App ID configured"
-        } 

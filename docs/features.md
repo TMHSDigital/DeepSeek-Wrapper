@@ -178,8 +178,8 @@
   <h3 style="color: #9370DB; margin-top: 0;">Extensibility</h3>
   <ul>
     <li>Modular architecture for easy extension</li>
-    <li>Webhook support for integration with other systems</li>
-    <li>Customizable authentication methods</li>
+    <li>Webhook support for integration with other systems (planned)</li>
+    <li>Customizable authentication methods (planned; the web UI has no login)</li>
     <li>Plugin architecture (planned)</li>
   </ul>
 </div>

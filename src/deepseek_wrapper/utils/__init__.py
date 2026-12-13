@@ -4,8 +4,14 @@ import time
 import logging
 import asyncio
 import inspect
-from typing import Callable, Optional, Any, TypeVar
+from typing import Callable, Any, TypeVar
 from .realtime import get_realtime_info
+
+
+def describe_error(e: BaseException) -> str:
+    """A readable message for an exception, naming its type when its text is empty."""
+    text = str(e)
+    return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 T = TypeVar('T')
 logger = logging.getLogger(__name__)
@@ -51,10 +57,10 @@ def retry(max_attempts: int = 3, base_delay: float = 1.0, backoff_factor: float 
                     if not _is_retryable(e):
                         raise
                     if attempts >= limit:
-                        logger.error(f"Failed after {limit} attempts: {str(e)}")
+                        logger.error(f"Failed after {limit} attempts: {describe_error(e)}")
                         raise
                     
-                    logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
+                    logger.warning(f"Attempt {attempts} failed: {describe_error(e)}. Retrying in {delay:.1f}s...")
                     time.sleep(delay)
                     delay *= backoff_factor
             
@@ -75,10 +81,10 @@ def retry(max_attempts: int = 3, base_delay: float = 1.0, backoff_factor: float 
                     if not _is_retryable(e):
                         raise
                     if attempts >= limit:
-                        logger.error(f"Failed after {limit} attempts: {str(e)}")
+                        logger.error(f"Failed after {limit} attempts: {describe_error(e)}")
                         raise
                     
-                    logger.warning(f"Attempt {attempts} failed: {str(e)}. Retrying in {delay:.1f}s...")
+                    logger.warning(f"Attempt {attempts} failed: {describe_error(e)}. Retrying in {delay:.1f}s...")
                     await asyncio.sleep(delay)
                     delay *= backoff_factor
             

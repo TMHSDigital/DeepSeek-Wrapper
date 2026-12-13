@@ -27,39 +27,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Add event listeners for tool toggles
-    document.querySelectorAll('.tool-toggle').forEach(toggle => {
-        toggle.addEventListener('change', function() {
-            const toolItem = this.closest('.tool-item');
-            const toolBody = toolItem.querySelector('.tool-body');
-            
-            if (toolBody) {
-                toolBody.style.display = this.checked ? 'block' : 'none';
-            }
-        });
-
-        // Initialize tool bodies based on toggle state
-        const toolItem = toggle.closest('.tool-item');
-        const toolBody = toolItem.querySelector('.tool-body');
-        if (toolBody) {
-            toolBody.style.display = toggle.checked ? 'block' : 'none';
-        }
-    });
-
-    // Add click handlers for tool headers
-    document.querySelectorAll('.tool-header').forEach(header => {
-        header.addEventListener('click', function(e) {
-            // Only toggle if clicking on the header itself (not the switch)
-            if (!e.target.closest('.switch') && e.target.type !== 'checkbox') {
-                const toggle = this.querySelector('input[type="checkbox"]');
-                if (toggle) {
-                    toggle.checked = !toggle.checked;
-                    toggle.dispatchEvent(new Event('change'));
-                }
-            }
-        });
-    });
-
     // Handle wheel events for better scrolling
     document.querySelectorAll('.modal-tab-content').forEach(content => {
         content.addEventListener('wheel', function(e) {
@@ -158,9 +125,8 @@ window.closeSettingsModal = function() {
 // Save settings from the modal
 window.saveSettingsModal = async function() {
     // Handle model selection
-    await saveModelSelection();
+    const modelSaved = await saveModelSelection();
     
-    const username = document.getElementById('settings-username').value || 'User';
     const avatar = document.getElementById('settings-avatar').value || 'U';
     const systemPrompt = document.getElementById('settings-system-prompt').value || 'You are a helpful AI assistant.';
     
@@ -179,7 +145,7 @@ window.saveSettingsModal = async function() {
     const detailsDefault = document.getElementById('behavior-details-default')?.checked || false;
 
     // Store in localStorage
-    localStorage.setItem('ds_username', username);
+    localStorage.removeItem('ds_username');  // the name setting was never used
     localStorage.setItem('ds_avatar', avatar);
     localStorage.setItem('ds_system_prompt', systemPrompt);
     localStorage.setItem('ds_extract_answer_only', extractAnswerOnly);
@@ -190,29 +156,47 @@ window.saveSettingsModal = async function() {
     localStorage.setItem('ds_auto_scroll', autoScroll);
     localStorage.setItem('ds_details_default', detailsDefault);
     
-    // Save extract_answer_only setting to config
-    try {
-        await fetch('/api/set-config', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                key: 'extract_answer_only',
-                value: extractAnswerOnly
-            })
-        });
-    } catch (error) {
-        console.error('Error saving extract_answer_only setting:', error);
+    // Server-side settings: collect any error so the user is told what was not saved.
+    const errors = modelSaved === false ? ['Could not save the model'] : [];
+    async function setConfig(key, value) {
+        try {
+            const response = await fetch('/api/set-config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({key: key, value: value})
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) errors.push(data.error || ('Could not save ' + key));
+        } catch (error) {
+            errors.push('Could not save ' + key + ' (network error)');
+        }
     }
+    await setConfig('extract_answer_only', extractAnswerOnly);
     
+    // Generation settings (left unchanged when the field is empty)
+    for (const [id, key, parse] of [['model-temperature', 'temperature', parseFloat],
+                                    ['model-max-tokens', 'max_tokens', v => parseInt(v, 10)]]) {
+        const field = document.getElementById(id);
+        if (!field || field.value === '') continue;
+        const value = parse(field.value);
+        if (Number.isNaN(value)) {
+            errors.push(key + ' must be a number');
+            continue;
+        }
+        await setConfig(key, value);
+    }
+
     // Also save API keys to server
-    await saveApiKeys();
-    
-    // Close modal
+    const keysSaved = await saveApiKeys();
+    if (keysSaved !== true) errors.push(keysSaved);
+
+    if (errors.length) {
+        // Keep the modal open so the user can correct the value.
+        showToast('Not saved: ' + errors.join('; '), 'error');
+        return;
+    }
+
     closeSettingsModal();
-    
-    // Optional: Show a toast/notification
     showToast('Settings saved successfully');
     
     // Update UI with new settings
@@ -241,26 +225,16 @@ function updateUIWithSettings() {
     const detailsDefault = localStorage.getItem('ds_details_default') === 'true';
     if (detailsDefault) sessionStorage.setItem('ds_thinking_expanded','true');
 
-    // Update hidden form fields if they exist
-    const usernameHidden = document.getElementById('user_name_hidden');
-    const avatarHidden = document.getElementById('user_avatar_hidden');
-    const promptHidden = document.getElementById('system_prompt_hidden');
-    
-    if (usernameHidden) usernameHidden.value = localStorage.getItem('ds_username') || 'User';
-    if (avatarHidden) avatarHidden.value = localStorage.getItem('ds_avatar') || 'U';
-    if (promptHidden) promptHidden.value = localStorage.getItem('ds_system_prompt') || 'You are a helpful AI assistant.';
 }
 
 // Load stored settings
 function loadSettings() {
     // Get stored values with defaults
-    const username = localStorage.getItem('ds_username') || '';
     const avatar = localStorage.getItem('ds_avatar') || '';
     const systemPrompt = localStorage.getItem('ds_system_prompt') || 'You are a helpful AI assistant.';
     const extractAnswerOnly = localStorage.getItem('ds_extract_answer_only') === 'true';
     
     // Update form fields
-    document.getElementById('settings-username').value = username;
     document.getElementById('settings-avatar').value = avatar;
     document.getElementById('settings-system-prompt').value = systemPrompt;
     
@@ -300,13 +274,16 @@ function loadSettings() {
             // Update web search
             if (data.SEARCH_API_KEY) {
                 document.getElementById('websearch-api-key').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-websearch-toggle').checked = true;
             }
             
+            // Update Wolfram Alpha
+            if (data.WOLFRAM_ALPHA_APP_ID) {
+                document.getElementById('wolfram-app-id').placeholder = '••••••••••••••••••••••••••';
+            }
+
             // Update weather
             if (data.OPENWEATHERMAP_API_KEY) {
                 document.getElementById('weather-api-key').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-weather-toggle').checked = true;
             }
             
             // Update email
@@ -314,7 +291,6 @@ function loadSettings() {
                 document.getElementById('email-username').value = data.EMAIL_USERNAME;
                 document.getElementById('email-smtp-server').value = data.EMAIL_SMTP_SERVER;
                 document.getElementById('email-password').placeholder = '••••••••••••••••••••••••••';
-                document.getElementById('tool-email-toggle').checked = data.EMAIL_PASSWORD;
             }
         })
         .catch(error => console.error('Error loading API key status:', error));
@@ -333,6 +309,10 @@ function loadSettings() {
                     // Also update localStorage to keep things in sync
                     localStorage.setItem('ds_extract_answer_only', config.extract_answer_only);
                 }
+                const temperatureField = document.getElementById('model-temperature');
+                if (temperatureField && config.temperature !== undefined) temperatureField.value = config.temperature;
+                const maxTokensField = document.getElementById('model-max-tokens');
+                if (maxTokensField && config.max_tokens !== undefined) maxTokensField.value = config.max_tokens;
             }
         })
         .catch(error => console.error('Error loading config settings:', error));
@@ -349,6 +329,16 @@ async function saveApiKeys() {
         apiKeys.SEARCH_API_KEY = websearchKey;
     }
     
+    const engineId = document.getElementById('websearch-engine-id').value.trim();
+    if (engineId) {
+        apiKeys.SEARCH_ENGINE_ID = engineId;
+    }
+
+    const wolframAppId = document.getElementById('wolfram-app-id').value.trim();
+    if (wolframAppId) {
+        apiKeys.WOLFRAM_ALPHA_APP_ID = wolframAppId;
+    }
+
     // Weather API key
     const weatherKey = document.getElementById('weather-api-key').value;
     if (weatherKey) {
@@ -362,6 +352,10 @@ async function saveApiKeys() {
     
     if (emailSmtp) {
         apiKeys.EMAIL_SMTP_SERVER = emailSmtp;
+    }
+    const emailPort = document.getElementById('email-smtp-port').value.trim();
+    if (emailPort) {
+        apiKeys.EMAIL_SMTP_PORT = emailPort;
     }
     if (emailUsername) {
         apiKeys.EMAIL_USERNAME = emailUsername;
@@ -390,13 +384,14 @@ async function saveApiKeys() {
                 return true;
             } else {
                 console.error('Failed to save API keys:', data.error);
-                return false;
+                return data.error || 'Saving the tool settings failed';
             }
         } catch (error) {
             console.error('Error saving API keys:', error);
-            return false;
+            return 'Saving the tool settings failed (network error)';
         }
     }
+    return true;
 }
 
 // Show a toast notification
@@ -762,20 +757,13 @@ async function loadModelOptions() {
                 let modelDescription = '';
                 let modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
                 
-                if (model === 'deepseek-chat') {
-                    modelDescription = 'General purpose chat model with strong knowledge across domains.';
-                } else if (model === 'deepseek-coder') {
-                    modelDescription = 'Specialized for code generation and technical tasks.';
-                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path><path d="M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"></path></svg>';
-                } else if (model.includes('67b')) {
-                    modelDescription = 'Large model with enhanced capabilities for complex tasks.';
-                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"></path></svg>';
-                } else if (model.includes('7b')) {
-                    modelDescription = 'Smaller, faster model for general use cases.';
-                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"></circle><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path></svg>';
-                } else if (model === 'deepseek-reasoner') {
-                    modelDescription = 'Specialized for complex reasoning and problem-solving tasks.';
-                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.86 4.02A1.73 1.73 0 0 0 8.7 2a1.745 1.745 0 0 0-1.72 2.02M14.14 4.02a1.73 1.73 0 0 1 1.16-2.02 1.745 1.745 0 0 1 1.72 2.02M12 9.33V12m-3.7-3.4a3.03 3.03 0 0 0-1.86 4c.24.46.6.85 1.05 1.14l2.4 1.67a1.49 1.49 0 0 0 2.11-.47c.26-.4.27-.92.04-1.33a1.49 1.49 0 0 0-.55-.5l-1.6-1.1M15.7 8.6a3.02 3.02 0 0 1 1.86 4c-.24.46-.6.85-1.05 1.14l-2.4 1.67a1.49 1.49 0 0 1-2.11-.47c-.26-.4-.27-.92-.04-1.33a1.49 1.49 0 0 1 .55-.5l1.6-1.1M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10Z"></path></svg>';
+                if (model === 'deepseek-flash' || model.startsWith('deepseek-v4-flash')) {
+                    modelDescription = 'Fast general-purpose model. Shows its reasoning in the Thinking panel.';
+                } else if (model.endsWith('-pro')) {
+                    modelDescription = 'Most capable model, for complex reasoning, coding and long tasks.';
+                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z"></path></svg>';
+                } else {
+                    modelDescription = 'Offered by the DeepSeek API.';
                 }
                 
                 modelElement.innerHTML = `
@@ -783,11 +771,13 @@ async function loadModelOptions() {
                         ${modelIcon}
                     </div>
                     <div class="model-option-info">
-                        <div class="model-option-name">${model}</div>
+                        <div class="model-option-name"></div>
                         <div class="model-option-description">${modelDescription}</div>
                     </div>
                     ${isSelected ? '<div class="model-option-badge">Current</div>' : ''}
                 `;
+                // Model IDs come from the API: insert them as text, not HTML.
+                modelElement.querySelector('.model-option-name').textContent = model;
                 
                 // Add click event to select this model
                 modelElement.addEventListener('click', () => {
@@ -844,6 +834,8 @@ async function saveModelSelection() {
         
         if (data.success) {
             showSuccessToast(`Model set to ${currentModel}`);
+            // Refresh the model name in the chat header (defined in chat.html).
+            if (typeof loadCurrentModel === 'function') loadCurrentModel();
             return true;
         } else {
             showErrorToast('Failed to set model: ' + (data.error || 'Unknown error'));

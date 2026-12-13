@@ -69,6 +69,7 @@ async def test_tool_round_trip_while_streaming(client):
 
     assert [e["type"] for e in events] == ["tool_call", "tool_result", "content", "content"]
     assert events[1]["success"] is True
+    assert events[0]["arguments"] == {"text": "hi"}  # shown under the reply (#109)
     assert "".join(e["text"] for e in events if e["type"] == "content") == "The tool said hi."
     assert requests[0]["tools"][0]["function"]["name"] == "echo"
     second = requests[1]["messages"]
@@ -138,3 +139,63 @@ def test_web_stream_uses_tools(web_app, web_client, monkeypatch):
 
     assert {"type": "tool_call", "name": "calculator"} in events
     assert events[-1]["type"] == "complete" and events[-1]["message"]["content"] == "4"
+
+
+@pytest.mark.asyncio
+async def test_reasoning_is_sent_back_with_the_tool_call_turn(client):
+    requests = use_transport(client, [
+        sse(
+            delta(reasoning_content="I should "),
+            delta(reasoning_content="echo it."),
+            delta(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
+                               "function": {"name": "echo", "arguments": '{"text": "hi"}'}}]),
+        ),
+        sse(delta(content="done")),
+    ])
+
+    await collect(client.async_chat_completion_stream_with_tools([{"role": "user", "content": "echo hi"}]))
+
+    assistant = [m for m in requests[1]["messages"] if m["role"] == "assistant"]
+    assert assistant[-1]["reasoning_content"] == "I should echo it."
+    assert assistant[-1]["tool_calls"][0]["function"]["name"] == "echo"
+
+
+@pytest.mark.asyncio
+async def test_no_reasoning_field_without_reasoning(client):
+    requests = use_transport(client, [
+        sse(delta(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
+                               "function": {"name": "echo", "arguments": '{"text": "hi"}'}}])),
+        sse(delta(content="done")),
+    ])
+
+    await collect(client.async_chat_completion_stream_with_tools([{"role": "user", "content": "echo hi"}]))
+
+    assistant = [m for m in requests[1]["messages"] if m["role"] == "assistant"]
+    assert "reasoning_content" not in assistant[-1]
+
+
+@pytest.mark.asyncio
+async def test_finish_reason_is_reported(client):
+    use_transport(client, [sse(delta(content="Half a"),
+                               {"choices": [{"delta": {}, "finish_reason": "length"}]})])
+    events = await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+    assert {"type": "finish", "reason": "length"} in events
+
+
+@pytest.mark.asyncio
+async def test_a_stream_closed_before_it_finished_is_an_error(client):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+    cut = httpx.Response(200, text=f"data: {json.dumps(delta(content='Half'))}\n\n",
+                         headers={"content-type": "text/event-stream"})
+    use_transport(client, [cut])
+    with pytest.raises(DeepSeekAPIError, match="closed before the reply was complete"):
+        await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+
+
+@pytest.mark.asyncio
+async def test_usage_is_requested_and_reported(client):
+    requests = use_transport(client, [sse(delta(content="Hi"),
+                                          {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3}})])
+    events = await collect(client.async_chat_completion_stream_events([{"role": "user", "content": "hi"}]))
+    assert requests[0]["stream_options"] == {"include_usage": True}
+    assert {"type": "usage", "prompt_tokens": 12, "completion_tokens": 3} in events

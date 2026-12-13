@@ -1,6 +1,9 @@
-import os
 
 import pytest
+
+from deepseek_wrapper.client import DeepSeekClient as _Client
+
+_REAL_FETCH_MODELS = _Client._fetch_models
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +19,23 @@ def _isolated_settings(tmp_path_factory, monkeypatch):
 
     path = tmp_path_factory.mktemp("settings") / "config.json"
     monkeypatch.setattr(config_manager, "DEFAULT_CONFIG_FILE", str(path))
+
+    # Never ask the real API for its model list; tests that need it use
+    # the real_model_fetch fixture with a mocked transport.
+    from deepseek_wrapper.client import DeepSeekClient
+    from deepseek_wrapper.errors import DeepSeekAPIError
+
+    def _no_model_list(self):
+        raise DeepSeekAPIError("model list disabled in tests")
+
+    monkeypatch.setattr(DeepSeekClient, "_fetch_models", _no_model_list)
+
+
+@pytest.fixture
+def real_model_fetch(monkeypatch):
+    """Restore DeepSeekClient._fetch_models (the autouse stub replaces it)."""
+    from deepseek_wrapper.client import DeepSeekClient
+    monkeypatch.setattr(DeepSeekClient, "_fetch_models", _REAL_FETCH_MODELS)
 
 
 @pytest.fixture
@@ -36,7 +56,10 @@ def web_app(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "UPLOAD_DIR", str(uploads))
     if hasattr(web, "ENV_FILE"):
         monkeypatch.setattr(web, "ENV_FILE", str(tmp_path / ".env"))
-    return web
+    # Saving settings can register tools on the shared client; undo that.
+    tools = dict(web.client._tool_registry.tools)
+    yield web
+    web.client._tool_registry.tools = tools
 
 
 @pytest.fixture
@@ -44,3 +67,14 @@ def web_client(web_app):
     from fastapi.testclient import TestClient
 
     return TestClient(web_app.app, base_url="http://localhost")
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    """Skip retry backoff delays (time.sleep and asyncio.sleep)."""
+    import asyncio
+    import time
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())

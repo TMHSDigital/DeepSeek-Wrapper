@@ -2,9 +2,8 @@ import datetime
 import time
 import json
 import pytz
-from typing import Dict, Any, Optional, List
 
-from .base import Tool, ToolResult
+from .base import Tool
 
 class DateTimeTool(Tool[str]):
     """Tool for retrieving current date and time information."""
@@ -25,6 +24,11 @@ class DateTimeTool(Tool[str]):
         }
     }
     
+    def __init__(self, **kwargs):
+        # The answer changes every second, so results are not cached unless asked.
+        kwargs.setdefault("use_cache", False)
+        super().__init__(**kwargs)
+
     def _run(self, timezone: str = "local", format: str = "full") -> str:
         """Get current date and time information.
         
@@ -46,7 +50,7 @@ class DateTimeTool(Tool[str]):
                 utc_now = datetime.datetime.now(pytz.UTC)
                 tz_now = utc_now.astimezone(tz)
             except pytz.exceptions.UnknownTimeZoneError:
-                return ToolResult.error_result(f"Unknown timezone: {timezone}").to_json()
+                raise ValueError(f"Unknown timezone: {timezone}")
         
         # Get UTC time for reference
         utc_now = datetime.datetime.now(pytz.UTC)

@@ -1,7 +1,9 @@
 {
   "base_url": "https://api.deepseek.com/v1",
-  "default_model": "deepseek-chat",
+  "default_model": "deepseek-flash",
   "timeout": 30.0,
   "max_retries": 3,
-  "extract_answer_only": false
+  "extract_answer_only": false,
+  "temperature": 0.7,
+  "max_tokens": 2048
 }

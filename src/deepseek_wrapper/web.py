@@ -1,21 +1,22 @@
 from fastapi import FastAPI, Request, Form, UploadFile, File, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
-from deepseek_wrapper.utils import get_realtime_info
+from deepseek_wrapper.utils.realtime import get_date_context
 import os
-from datetime import datetime
+from datetime import datetime, timezone
+import codecs
 import html
 import json
 import asyncio
-import traceback
 import logging
-import io
 import re
 import secrets
+import stat
+import tempfile
 import threading
 import uuid
 from collections import OrderedDict
@@ -31,7 +32,8 @@ except ImportError:
     PdfReader = None
 from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
-from deepseek_wrapper.config_manager import get_config_value, update_config, load_config
+from deepseek_wrapper.config_manager import MAX_TOKENS_LIMIT, get_config_value, update_config, load_config
+from dotenv import find_dotenv
 
 # Logging: the package logs at LOG_LEVEL (default INFO). Message content is never
 # logged; DEBUG adds metadata such as message counts and lengths.
@@ -43,14 +45,20 @@ if not logging.getLogger().handlers and not _package_logger.handlers:
     _package_logger.addHandler(_handler)
 logger = logging.getLogger(__name__)
 
-# Determine base directory for resources
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Package resources
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
+
+# Example values from older copies of .env.example; never used as a secret.
+PLACEHOLDER_SECRETS = {"change_this_to_a_random_strong_secret"}
+
 
 def session_secret():
     """Return SESSION_SECRET_KEY, or a random per-process secret if it is unset."""
     secret = os.getenv("SESSION_SECRET_KEY")
+    if secret in PLACEHOLDER_SECRETS:
+        logger.warning("SESSION_SECRET_KEY is still the example value; ignoring it.")
+        secret = None
     if secret:
         return secret
     logger.warning(
@@ -84,14 +92,35 @@ def is_cross_site(request: Request) -> bool:
 app = FastAPI()
 
 
+# Pages load images only from this site (and data:/blob: URLs).
+CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:"
+
+
 @app.middleware("http")
 async def reject_cross_site_requests(request: Request, call_next):
     if (request.method not in SAFE_METHODS or request.url.path in STATEFUL_GET_PATHS) and is_cross_site(request):
         return JSONResponse({"error": "Cross-site request refused"}, status_code=403)
-    return await call_next(request)
+    # The chat stream is opened by the page's EventSource (destination "empty"),
+    # never by an image, a link or a frame.
+    if request.url.path in STATEFUL_GET_PATHS and request.headers.get("sec-fetch-dest") not in (None, "empty"):
+        return JSONResponse({"error": "Request refused"}, status_code=403)
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    return response
 
 
-app.add_middleware(SessionMiddleware, secret_key=session_secret())
+def session_cookie_options():
+    """Cookie settings for HTTPS deployments: SESSION_COOKIE_SECURE and SESSION_MAX_AGE."""
+    secure = os.getenv("SESSION_COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        max_age = int(os.getenv("SESSION_MAX_AGE", str(14 * 24 * 3600)))
+    except ValueError:
+        logger.warning("SESSION_MAX_AGE is not a number of seconds; using 14 days")
+        max_age = 14 * 24 * 3600
+    return {"https_only": secure, "max_age": max(60, max_age)}
+
+
+app.add_middleware(SessionMiddleware, secret_key=session_secret(), **session_cookie_options())
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
 
 
@@ -148,42 +177,110 @@ def save_history(request: Request, history: list) -> None:
     conversations.save(conversation_id(request), history)
 
 
+def new_user_message(content: str) -> dict:
+    """A user message with an id, so its reply can be attached to it later."""
+    return {"role": "user", "content": content, "timestamp": now_str(), "id": uuid.uuid4().hex}
+
+
+def save_reply(request: Request, user_message_id: str, reply: dict) -> bool:
+    """Store a reply right after its user message, in the history as it is now.
+
+    The history is read again here rather than reusing the copy taken when
+    the request started, so changes made while the model was answering (a
+    New Chat, an upload) are kept. If the user message is gone, the
+    conversation was reset or edited meanwhile and the reply is dropped.
+    """
+    history = load_history(request)
+    index = next((i for i, m in enumerate(history) if m.get("id") == user_message_id), None)
+    if index is None:
+        return False
+    if index + 1 < len(history) and history[index + 1].get("role") == "assistant":
+        history[index + 1] = reply
+    else:
+        history.insert(index + 1, reply)
+    save_history(request, history)
+    return True
+
+
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+# Each tool class declares the settings it reads (Tool.settings); everything
+# below is derived from those declarations.
+from deepseek_wrapper.tools import (  # noqa: E402
+    CalculatorTool, DateTimeTool, EmailTool, WeatherTool, WebSearchTool, WolframAlphaTool)
+
+BUILTIN_TOOL_CLASSES = (DateTimeTool, CalculatorTool)
+SETTINGS_TOOL_CLASSES = {cls.name: cls for cls in (WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool)}
+
+# Tools that need no settings (by tool name); always registered and ready.
+BUILTIN_TOOLS = {cls.name for cls in BUILTIN_TOOL_CLASSES}
+
+# Tools that need settings: the settings each one reads, and the ones it cannot work without.
+TOOL_SETTINGS = {
+    name: (set(cls.settings), tuple(key for key, required in cls.settings.items() if required))
+    for name, cls in SETTINGS_TOOL_CLASSES.items()
+}
+
+
+def build_tool(kind):
+    if kind == "email":
+        return EmailTool(template_dir=os.path.abspath(os.getenv("EMAIL_TEMPLATE_DIR") or "./email_templates"))
+    return SETTINGS_TOOL_CLASSES[kind]()
+
+
+def register_configured_tools(client, changed=None):
+    """(Re)create each settings-based tool that is configured in the environment.
+
+    With ``changed`` (a set of setting names), only tools that read one of
+    them are recreated, so they pick up the new values. Used at startup and
+    after Settings saves keys, so both follow the same rules.
+    """
+    registered = []
+    for kind, (reads, required) in TOOL_SETTINGS.items():
+        if changed is not None and not (reads & set(changed)):
+            continue
+        if all(os.getenv(name) for name in required):
+            try:
+                tool = build_tool(kind)
+            except Exception as e:
+                # A bad setting disables this tool; it must not stop the app.
+                logger.error("Could not set up the %s tool: %s", kind, e)
+                continue
+            client.register_tool(tool)
+            registered.append(kind)
+    return registered
+
+
+def masked_api_key(key):
+    """Show at most the last four characters of a key, for logs."""
+    return "****" + key[-4:] if key and len(key) >= 16 else "****"
+
 
 # Initialize client with config validation
 client = None
 try:
     client_config = DeepSeekConfig()
     # Log the API configuration (masked for security)
-    api_key = client_config.api_key
-    masked_key = api_key[:4] + "****" + api_key[-4:] if api_key and len(api_key) > 8 else "****"
-    logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, API Key={masked_key}")
+    logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, "
+                f"API Key={masked_api_key(client_config.api_key)}")
     client = DeepSeekClient(client_config)
     
-    # Register built-in tools
-    from deepseek_wrapper.tools import DateTimeTool, CalculatorTool, WebSearchTool, WeatherTool, EmailTool
+    # Register the tools that need no settings
+    for tool_class in BUILTIN_TOOL_CLASSES:
+        client.register_tool(tool_class())
     
-    # Register core tools
-    client.register_tool(DateTimeTool())
-    client.register_tool(CalculatorTool())
-    
-    # Register tools that require API keys (if configured)
-    if os.getenv("SEARCH_API_KEY"):
-        client.register_tool(WebSearchTool())
-    if os.getenv("OPENWEATHERMAP_API_KEY"):
-        client.register_tool(WeatherTool())
-    
-    # Register email tool (in dry run mode by default for safety)
+    # Email runs in dry run mode by default for safety.
     # Set EMAIL_DRY_RUN=false to enable actual email sending
     os.environ.setdefault("EMAIL_DRY_RUN", "true")
-    if os.getenv("EMAIL_USERNAME") and os.getenv("EMAIL_PASSWORD"):
-        email_tool = EmailTool(
-            template_dir=os.path.abspath("./email_templates")
-        )
-        client.register_tool(email_tool)
+
+    # Register tools that require API keys (if configured)
+    register_configured_tools(client)
+    email_tool = client._tool_registry.get_tool("email")
+    if email_tool:
         logger.info(f"Email tool registered with template directory: {email_tool.template_dir}")
-        logger.info(f"Email tool in dry run mode: {os.getenv('EMAIL_DRY_RUN')=='true'}")
+        from deepseek_wrapper.tools.email_tool import is_dry_run
+        logger.info(f"Email tool in dry run mode: {is_dry_run()}")
         logger.info(f"Available email templates: {list(email_tool.templates.keys())}")
     else:
         logger.info("Email tool not registered - missing EMAIL_USERNAME or EMAIL_PASSWORD")
@@ -194,19 +291,29 @@ except Exception as e:
     logger.error(f"Failed to initialize DeepSeek client: {e}")
     raise
 
-UPLOAD_DIR = os.path.join(BASE_DIR, '../uploads')
+def upload_dir():
+    """Where uploads are stored: UPLOAD_DIR, or ./uploads in the working directory."""
+    return os.path.abspath(os.getenv("UPLOAD_DIR") or os.path.join(os.getcwd(), "uploads"))
+
+
+def env_file_path():
+    """The .env file Settings writes to: the one config.py loads, else ./.env."""
+    return find_dotenv(usecwd=True) or os.path.join(os.getcwd(), ".env")
+
+
+UPLOAD_DIR = upload_dir()
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
 class UploadFiles(StaticFiles):
     """Serve uploads without letting the browser treat them as pages.
 
-    Only allow-listed file types are served; images display inline and
-    everything else is sent as a download.
+    Only files the app stored (see is_stored_upload_name) are served; images
+    display inline and everything else is sent as a download.
     """
 
     async def get_response(self, path, scope):
-        if os.path.splitext(path)[1].lower() not in ALLOWED_UPLOAD_EXTENSIONS:
+        if not is_stored_upload_name(path):
             return JSONResponse({"error": "Not found"}, status_code=404)
         response = await super().get_response(path, scope)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -217,12 +324,37 @@ class UploadFiles(StaticFiles):
 
 app.mount("/uploads", UploadFiles(directory=UPLOAD_DIR), name="uploads")
 
-MAX_FILE_CHARS = 4000  # Limit injected text for context
+def upload_max_chars():
+    """Most characters of an uploaded file's text sent to the model (UPLOAD_MAX_CHARS)."""
+    try:
+        value = int(os.getenv("UPLOAD_MAX_CHARS", "20000"))
+    except ValueError:
+        logger.warning("UPLOAD_MAX_CHARS is not a number; using 20000")
+        return 20000
+    return max(1, value)
+
+
+MAX_FILE_CHARS = upload_max_chars()
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-ALLOWED_UPLOAD_EXTENSIONS = {
-    ".txt", ".pdf", ".doc", ".docx",
-    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+# Plain-text formats whose text is sent to the model like a .txt file.
+TEXT_UPLOAD_EXTENSIONS = {
+    ".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".log",
+    ".py", ".ini", ".toml", ".sql",
 }
+IMAGE_UPLOAD_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}
+ALLOWED_UPLOAD_EXTENSIONS = TEXT_UPLOAD_EXTENSIONS | IMAGE_UPLOAD_EXTENSIONS | {".pdf", ".doc", ".docx"}
+
+
+_STORED_UPLOAD_NAME = re.compile(r"[0-9a-f]{32}(\.[a-z]+)")
+
+
+def is_stored_upload_name(name):
+    """True for names /upload gives files (uuid4 hex plus an allowed extension).
+
+    Other files that happen to be in UPLOAD_DIR are never served or deleted.
+    """
+    match = _STORED_UPLOAD_NAME.fullmatch(name or "")
+    return bool(match) and match.group(1) in ALLOWED_UPLOAD_EXTENSIONS
 
 
 def display_filename(filename):
@@ -249,22 +381,15 @@ def new_upload_path(filename):
         return None
     return stored_name, path
 
-ENV_FILE = os.path.join(BASE_DIR, '../.env')
+ENV_FILE = env_file_path()
 
 # Settings the web UI may write to .env. Anything else is refused.
-SETTABLE_ENV_KEYS = {
-    "SEARCH_API_KEY",
-    "SEARCH_ENGINE_ID",
-    "OPENWEATHERMAP_API_KEY",
-    "EMAIL_SMTP_SERVER",
-    "EMAIL_SMTP_PORT",
-    "EMAIL_USERNAME",
-    "EMAIL_PASSWORD",
-    "WOLFRAM_ALPHA_APP_ID",
-}
+SETTABLE_ENV_KEYS = set().union(*(reads for reads, _ in TOOL_SETTINGS.values()))
 
-# Config keys the web UI may change through /api/set-config, with their type.
-SETTABLE_CONFIG_KEYS = {"extract_answer_only": bool}
+# Config keys the web UI may change through /api/set-config: their types, and
+# the allowed range for numbers.
+SETTABLE_CONFIG_KEYS = {"extract_answer_only": (bool,), "temperature": (int, float), "max_tokens": (int,)}
+CONFIG_RANGES = {"temperature": (0, 2), "max_tokens": (1, MAX_TOKENS_LIMIT)}
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -274,33 +399,75 @@ def is_json_request(request: Request) -> bool:
     return content_type.split(";")[0].strip().lower() == "application/json"
 
 
+def is_valid_port(value):
+    return value.isascii() and value.isdigit() and 1 <= int(value) <= 65535
+
+
 def quote_env_value(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 # Function to update .env file with API keys
 def update_env_file(api_keys):
-    env_path = ENV_FILE
+    """Set keys in the .env file, keeping its other lines (comments included) as they are.
 
-    # Read existing .env content
-    env_content = {}
+    A key that is already in the file is replaced where it stands; new keys
+    are added at the end.
+    """
+    env_path = ENV_FILE
+    new_values = {key: quote_env_value(value) for key, value in api_keys.items()}
+
+    lines = []
     if os.path.exists(env_path):
-        with open(env_path, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith('#') and '=' in line:
-                    key, value = line.split('=', 1)
-                    env_content[key.strip()] = value.strip()
-    
-    # Update with new values
-    env_content.update({key: quote_env_value(value) for key, value in api_keys.items()})
-    
-    # Write back to .env file
-    with open(env_path, 'w') as f:
-        for key, value in env_content.items():
-            f.write(f"{key}={value}\n")
-    
+        with open(env_path, 'r', encoding='utf-8') as f:
+            lines = f.readlines()
+
+    written = set()
+    output = []
+    for line in lines:
+        stripped = line.strip()
+        key = stripped.split('=', 1)[0].strip() if '=' in stripped and not stripped.startswith('#') else None
+        if key in new_values:
+            output.append(f"{key}={new_values[key]}\n")
+            written.add(key)
+        else:
+            output.append(line if line.endswith('\n') else line + '\n')
+    for key, value in new_values.items():
+        if key not in written:
+            output.append(f"{key}={value}\n")
+
+    write_file_atomically(env_path, output)
     return True
+
+
+def write_file_atomically(path, lines):
+    """Replace ``path`` with ``lines`` so that a crash never leaves it half written.
+
+    The file keeps its permissions; a new file is readable by its owner only,
+    since .env holds passwords and keys (on POSIX; Windows does not apply
+    these mode bits). The temporary file is always removed on failure.
+    """
+    path = os.path.realpath(path)
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except FileNotFoundError:
+        mode = 0o600
+    fd, tmp = tempfile.mkstemp(prefix=".env.", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+            f.flush()
+            os.fsync(f.fileno())
+        # On Windows a copied read-only bit would make the temp file undeletable.
+        os.chmod(tmp, mode | stat.S_IWRITE if os.name == "nt" else mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.chmod(tmp, stat.S_IWRITE | stat.S_IREAD)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 @app.post("/save_api_keys")
 async def save_api_keys(request: Request):
@@ -317,11 +484,21 @@ async def save_api_keys(request: Request):
 
         # Validate data
         api_keys = {}
+        not_text = sorted(k for k, v in data.items() if v is not None and not isinstance(v, str))
+        if not_text:
+            return JSONResponse({"success": False, "error": f"Setting(s) must be text: {', '.join(not_text)}"},
+                                status_code=400)
         for key, value in data.items():
             if value and isinstance(value, str):
                 value = value.strip()
                 if _CONTROL_CHARS.search(value):
                     return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
+                if "${" in value:
+                    # dotenv readers expand ${NAME}, which would copy another setting into this one.
+                    return JSONResponse({"success": False, "error": f"{key} cannot contain '${{'"}, status_code=400)
+                if key == "EMAIL_SMTP_PORT" and not is_valid_port(value):
+                    return JSONResponse({"success": False, "error": "EMAIL_SMTP_PORT must be a number from 1 to 65535"},
+                                        status_code=400)
                 api_keys[key] = value
 
         # Update .env file
@@ -332,25 +509,17 @@ async def save_api_keys(request: Request):
             for key, value in api_keys.items():
                 os.environ[key] = value
                 
-            # Register tools based on new API keys
-            if "SEARCH_API_KEY" in api_keys and api_keys["SEARCH_API_KEY"]:
-                from deepseek_wrapper.tools import WebSearchTool
-                client.register_tool(WebSearchTool())
-                
-            if "OPENWEATHERMAP_API_KEY" in api_keys and api_keys["OPENWEATHERMAP_API_KEY"]:
-                from deepseek_wrapper.tools import WeatherTool
-                client.register_tool(WeatherTool())
-                
-            if ("EMAIL_SMTP_SERVER" in api_keys and "EMAIL_USERNAME" in api_keys and 
-                "EMAIL_PASSWORD" in api_keys):
-                from deepseek_wrapper.tools import EmailTool
-                email_tool = EmailTool(template_dir=os.path.abspath("./email_templates"))
-                client.register_tool(email_tool)
+            # Recreate the tools whose settings changed, so they use the new values
+            register_configured_tools(client, changed=set(api_keys))
             
             logger.info(f"Updated API keys and registered tools: {client.list_tools()}")
             return JSONResponse({"success": True, "message": "API keys saved successfully"})
         else:
             return JSONResponse({"success": False, "error": "Failed to update .env file"}, status_code=500)
+    except PermissionError as e:
+        logger.error("Could not write the .env file: %s", e)
+        return JSONResponse({"success": False, "error": "Could not write the .env file: it is read-only "
+                             "or open in another program."}, status_code=409)
     except Exception as e:
         logger.error(f"Error saving API keys: {str(e)}", exc_info=True)
         return JSONResponse(
@@ -364,7 +533,8 @@ async def save_api_keys_compat(request: Request):
     return await save_api_keys(request)
 
 def now_str():
-    return datetime.now().strftime("%H:%M:%S")
+    """The current time as an ISO 8601 UTC timestamp; the page shows it in the reader's time zone."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def is_image(filename):
     return filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'))
@@ -392,86 +562,193 @@ def render_history(history):
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
-            if msg.get("stopped"):
+            if msg.get("tools"):
+                msg["content_html"] += tools_used_html(msg["tools"])
+            if msg.get("usage"):
+                msg["content_html"] += usage_html(msg["usage"])
+            if msg.get("error"):
+                msg["content_html"] += ('<p class="stopped-note"><em>Error communicating with AI: '
+                                        f'{html.escape(msg["error"])}</em></p>')
+            elif msg.get("stopped"):
                 msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
+            elif msg.get("truncated"):
+                msg["content_html"] += f'<p class="stopped-note"><em>{TRUNCATED_NOTE}</em></p>'
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
     return rendered
 
+# finish_reason values that mean the reply was cut off rather than finished.
+TRUNCATED_REASONS = ("length", "content_filter")
+TRUNCATED_NOTE = "This reply was cut off before it finished."
+
+
+def tools_used_html(tools):
+    """A short "Tools used" line under a reply: each tool, its arguments, and whether it worked."""
+    parts = []
+    for tool in tools:
+        args = ", ".join(f"{k}: {v}" for k, v in (tool.get("arguments") or {}).items())
+        mark = {True: "ok", False: "failed"}.get(tool.get("success"), "?")
+        parts.append(html.escape(f"{tool.get('name')}({args}) {mark}"))
+    return ('<p class="tools-used" style="font-size:0.85em;opacity:0.75;margin-top:0.5em">'
+            '<em>Tools used: ' + "; ".join(parts) + '</em></p>')
+
+
+def usage_text(usage):
+    prompt, completion = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
+    return f"{prompt + completion:,} tokens ({prompt:,} in, {completion:,} out)"
+
+
+def usage_html(usage):
+    return ('<p class="usage-note" style="font-size:0.8em;opacity:0.6;margin-top:0.25em">'
+            + html.escape(usage_text(usage)) + '</p>')
+
+
+def is_upload_message(msg):
+    """True for the messages /upload adds: the file itself and its extracted text."""
+    return "file" in msg or bool(msg.get("upload_text"))
+
+
+def max_context_tokens():
+    """Rough token budget for the history sent with each request (MAX_CONTEXT_TOKENS)."""
+    try:
+        return max(1000, int(os.getenv("MAX_CONTEXT_TOKENS", "64000")))
+    except ValueError:
+        logger.warning("MAX_CONTEXT_TOKENS is not a number; using 64000")
+        return 64000
+
+
+def estimate_tokens(text):
+    """A cautious token estimate: about 4 ASCII characters per token, 1 per other character."""
+    text = text or ""
+    non_ascii = sum(1 for ch in text if ord(ch) > 127)
+    return (len(text) - non_ascii) // 4 + non_ascii + 4
+
+
+def valid_time_zone(name):
+    """An IANA time zone name from the browser, or None if it is not one."""
+    import pytz
+    return name if name and name in pytz.all_timezones_set else None
+
+
+def build_api_messages(history, system_prompt=None, budget=None, user_tz=None):
+    """Messages for the API: a system prompt, then the chat history without upload markers.
+
+    Only the newest messages that fit in the token budget (MAX_CONTEXT_TOKENS)
+    are sent, so a long conversation does not outgrow the model's context.
+    """
+    date_context = get_date_context(user_tz=user_tz) if user_tz else get_date_context()
+    if system_prompt:
+        system = f"{system_prompt}\n\n{date_context}"
+    else:
+        system = (
+            "You are a helpful AI assistant with real-time awareness. "
+            "You can access current date and time information when needed.\n\n"
+            f"{date_context}"
+        )
+    messages = []
+    for msg in history:
+        # File markers are for display; the extracted text is a separate user message.
+        # A reply that failed before any text arrived has nothing to send.
+        if msg.get("error") and not msg.get("content"):
+            continue
+        if "role" in msg and "content" in msg and "file" not in msg:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+    remaining = (budget or max_context_tokens()) - estimate_tokens(system)
+    kept = 0
+    for msg in reversed(messages):
+        remaining -= estimate_tokens(msg["content"])
+        if remaining < 0:
+            break
+        kept += 1
+    if kept < len(messages):
+        logger.info("Leaving out the %d oldest messages to stay within MAX_CONTEXT_TOKENS",
+                    len(messages) - kept)
+    return [{"role": "system", "content": system}] + messages[len(messages) - kept:]
+
+
+async def collect_reply(messages):
+    """Run a reply to completion (tools included) and return (content, reasoning)."""
+    content, reasoning = [], []
+    async for event in stream_reply_events(messages):
+        if event["type"] == "content":
+            content.append(event["text"])
+        elif event["type"] == "reasoning":
+            reasoning.append(event["text"])
+    return "".join(content), "".join(reasoning)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     history = load_history(request)
-    rendered = render_history(history)
+    rendered = await asyncio.to_thread(render_history, history)
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False})
 
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
     history = load_history(request)
-    history.append({"role": "user", "content": user_message, "timestamp": now_str()})
+    user_msg = new_user_message(user_message)
+    history.append(user_msg)
+    save_history(request, history)
     error = None
-    loading = True
+    loading = False
+    reasoning = ""
     try:
-        # Add real-time data to the conversation
-        formatted_history = []
-        
-        # Add system message with real-time data
-        realtime_data = get_realtime_info()
-        default_system_prompt = (
-            "You are a helpful AI assistant with real-time awareness. "
-            "You can access current date and time information when needed.\n\n"
-            f"Current date and time information:\n{realtime_data}"
-        )
-        formatted_history.append({"role": "system", "content": default_system_prompt})
-        
-        # Add user messages
-        for msg in history:
-            if "role" in msg and "content" in msg and "file" not in msg:
-                formatted_history.append({"role": msg["role"], "content": msg["content"]})
-        
-        # Get the extract_answer_only setting
-        extract_answer_only = get_config_value("extract_answer_only")
-        current_model = client.get_default_model()
-        
-        # Use tools if available
-        if client.list_tools():
-            # Use function calling with tools
-            logger.info(f"Using chat completion with tools: {client.list_tools()}")
-            response, tool_usage = await client.async_chat_completion_with_tools(
-                formatted_history,
-                max_tools_to_use=3,
-                tool_choice="auto",
-                temperature=0.7,
-                max_tokens=1024
-            )
-            
-            # Process the response based on settings
-            response = process_model_response(response, current_model, extract_answer_only)
-            
-            # Log tool usage if any
-            if tool_usage:
-                logger.info("Tools used in conversation: %s", [u.get("tool_name") for u in tool_usage])
-        else:
-            # Fall back to regular chat completion
-            logger.info("Using regular chat completion (no tools registered)")
-            response = await client.async_chat_completion(formatted_history)
-            
-            # Process the response based on settings
-            response = process_model_response(response, current_model, extract_answer_only)
-            
-        loading = False
+        # Same messages and model call as /chat/stream, without streaming.
+        response, reasoning = await collect_reply(build_api_messages(history[:-1]) + [
+            {"role": "user", "content": user_message}])
+        if get_config_value("extract_answer_only") and not reasoning:
+            response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
-        response = f"Error: {e}"
+        response = ""
         error = str(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
-        loading = False
-    history.append({"role": "assistant", "content": response, "timestamp": now_str()})
-    save_history(request, history)
-    rendered = render_history(history)
+    reply = {"role": "assistant", "content": response, "timestamp": now_str()}
+    if error:
+        reply.update(stopped=True, error=error)
+    if reasoning:
+        reply["reasoning"] = reasoning
+    save_reply(request, user_msg["id"], reply)
+    rendered = await asyncio.to_thread(render_history, load_history(request))
     return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading})
+
+def delete_uploads(history):
+    """Delete the stored files that this conversation's upload messages point to."""
+    root = os.path.realpath(UPLOAD_DIR)
+    for msg in history:
+        stored = (msg.get("file") or {}).get("stored_name")
+        if not stored or os.path.basename(stored) != stored:
+            continue
+        path = os.path.realpath(os.path.join(root, stored))
+        if os.path.commonpath([root, path]) == root:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning("Could not delete upload %s: %s", stored, e)
+
+
+def purge_old_uploads(now=None):
+    """Delete uploads older than UPLOAD_RETENTION_DAYS (default 30; 0 keeps them)."""
+    try:
+        days = float(os.getenv("UPLOAD_RETENTION_DAYS", "30"))
+    except ValueError:
+        days = 30.0
+    if days <= 0 or not os.path.isdir(UPLOAD_DIR):
+        return
+    cutoff = (now or datetime.now().timestamp()) - days * 86400
+    for entry in os.scandir(UPLOAD_DIR):
+        try:
+            if is_stored_upload_name(entry.name) and entry.is_file() and entry.stat().st_mtime < cutoff:
+                os.remove(entry.path)
+        except OSError as e:
+            logger.warning("Could not delete old upload %s: %s", entry.name, e)
+
 
 @app.post("/reset", response_class=HTMLResponse)
 async def reset(request: Request):
+    delete_uploads(load_history(request))
     save_history(request, [])
     return RedirectResponse("/", status_code=303)
 
@@ -482,27 +759,80 @@ def extraction_warning(filename):
         return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
     if ext == ".doc":
         return "Text cannot be read from .doc files; save the file as .docx or PDF."
+    if ext in IMAGE_UPLOAD_EXTENSIONS:
+        return "The model cannot read images; only the file name is shared with it."
+    if ext in TEXT_UPLOAD_EXTENSIONS | {".pdf", ".docx"}:
+        return ("No text could be read from this file (for example a scanned or protected PDF), "
+                "so the model cannot see its contents.")
     return None
 
 
-def extract_text_from_file(file_path, content_type):
+_TEXT_BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def decode_text(data):
+    """Decode an uploaded text file: by its BOM, else UTF-8, else Windows-1252.
+
+    Returns (text, note); note says when the fallback was used, since some
+    characters may then be wrong.
+    """
+    for bom, encoding in _TEXT_BOMS:
+        if data.startswith(bom):
+            return data.decode(encoding, errors="replace").replace("\x00", ""), None
+    try:
+        return data.decode("utf-8").replace("\x00", ""), None
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace").replace("\x00", "")
+        return text, "The file is not UTF-8; it was read as Windows-1252, so some characters may be wrong."
+
+
+def read_pdf_text(file_path, enough_chars):
+    """Text of a PDF's pages, stopping once there is more than enough_chars.
+
+    Returns (text, complete): complete is False when pages were left unread.
+    """
+    with open(file_path, 'rb') as f:
+        reader = PdfReader(f)
+        pages, total = [], 0
+        for number, page in enumerate(reader.pages, 1):
+            text = page.extract_text() or ''
+            pages.append(text)
+            total += len(text) + 1
+            if total > enough_chars and number < len(reader.pages):
+                return '\n'.join(pages), False
+        return '\n'.join(pages), True
+
+
+def extract_upload(file_path):
+    """(text, note, complete) for an uploaded file; complete is False when reading stopped early."""
     ext = os.path.splitext(file_path)[1].lower()
     try:
-        if ext == '.txt':
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                return f.read()
-        elif ext == '.pdf' and PdfReader:
+        if ext in TEXT_UPLOAD_EXTENSIONS:
             with open(file_path, 'rb') as f:
-                reader = PdfReader(f)
-                return '\n'.join(page.extract_text() or '' for page in reader.pages)
+                return (*decode_text(f.read()), True)
+        elif ext == '.pdf' and PdfReader:
+            text, complete = read_pdf_text(file_path, MAX_FILE_CHARS)
+            return text, None, complete
         elif ext == '.docx' and docx:
             doc = docx.Document(file_path)
-            return '\n'.join(p.text for p in doc.paragraphs)
+            return '\n'.join(p.text for p in doc.paragraphs), None, True
         else:
-            return None
+            return None, None, True
     except Exception as e:
-        logger.error(f"Failed to extract text from {file_path}: {e}")
-        return None
+        logger.error("Failed to extract text from %s: %s", os.path.basename(file_path), e, exc_info=True)
+        return None, None, True
+
+
+def store_upload(data, file_location):
+    """Blocking part of /upload, run in a worker thread: clean up, write, extract."""
+    purge_old_uploads()
+    with open(file_location, "wb") as f:
+        f.write(data)
+    return extract_upload(file_location)
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), request: Request = None):
@@ -514,10 +844,10 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         return JSONResponse({"error": "File too large"}, status_code=413)
-    with open(file_location, "wb") as f:
-        f.write(data)
-    extracted_text = extract_text_from_file(file_location, file.content_type)
-    warning = extraction_warning(stored_name) if not extracted_text else None
+    # Writing and parsing (PDF, DOCX) can take seconds: keep it off the event loop.
+    extracted_text, note, complete = await asyncio.to_thread(store_upload, data, file_location)
+    warning = note or (extraction_warning(stored_name) if not extracted_text else None)
+    truncated = bool(extracted_text) and len(extracted_text) > MAX_FILE_CHARS
     # Add file message to chat history if session is available
     if request is not None:
         history = load_history(request)
@@ -529,10 +859,19 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         })
         # Inject extracted text as a user message if available
         if extracted_text:
-            truncated = extracted_text[:MAX_FILE_CHARS]
+            content = f"[File: {original_name}]\n\n{extracted_text[:MAX_FILE_CHARS]}"
+            if truncated:
+                # Tell the model it has only part of the file.
+                if complete:
+                    content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} of "
+                                f"{len(extracted_text):,} characters of the file.]")
+                else:
+                    content += (f"\n\n[Truncated: this is the first {MAX_FILE_CHARS:,} "
+                                "characters of a longer file.]")
             history.append({
                 "role": "user",
-                "content": f"[File: {original_name}]\n\n{truncated}",
+                "content": content,
+                "upload_text": True,  # the file's text, not something the user typed
                 "timestamp": now_str()
             })
         save_history(request, history)
@@ -541,12 +880,15 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         "url": f"/uploads/{stored_name}",
         "content_type": file.content_type,
         "extracted": bool(extracted_text),
+        "truncated": truncated,
         "warning": warning,
     })
 
 async def stream_reply_events(messages):
     """Stream the model's reply as events, running registered tools when asked."""
-    options = {"model": client.get_default_model(), "temperature": 0.7, "max_tokens": 2048}
+    config = load_config()
+    options = {"model": client.get_default_model(),
+               "temperature": float(config["temperature"]), "max_tokens": int(config["max_tokens"])}
     if client.list_tools():
         async for event in client.async_chat_completion_stream_with_tools(messages, **options):
             yield event
@@ -557,8 +899,7 @@ async def stream_reply_events(messages):
 
 @app.get("/chat/stream")
 async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
-                      user_name: str = Query(None), user_avatar: str = Query(None),
-                      regenerate: bool = Query(False), edit: bool = Query(False)):
+                      regenerate: bool = Query(False), edit: bool = Query(False), tz: str = Query(None)):
     """Stream chat responses using Server-Sent Events.
 
     ``regenerate=true`` drops the last exchange and answers its user message
@@ -569,67 +910,38 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
         history = load_history(request)
         if regenerate or edit:
             last_user = next((i for i in range(len(history) - 1, -1, -1)
-                              if history[i].get("role") == "user" and "file" not in history[i]), None)
+                              if history[i].get("role") == "user" and not is_upload_message(history[i])), None)
             if last_user is None:
                 return JSONResponse({"error": "There is no message to regenerate or edit"}, status_code=400)
             if regenerate:
                 user_message = history[last_user]["content"]
             elif not user_message:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
-            history = history[:last_user]
+            # Drop the exchange being redone, but keep files uploaded after it:
+            # the page still shows them and the model should still see them.
+            history = history[:last_user] + [m for m in history[last_user + 1:] if is_upload_message(m)]
         elif not user_message:
             if history and history[-1]["role"] == "user":
+                # Answer the unanswered message; it is added back below, so drop it here.
                 user_message = history[-1]["content"]
+                history = history[:-1]
             else:
                 return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
         
-        # Make sure history has proper message format for DeepSeek API
-        formatted_history = []
-        
-        # Create a system prompt with real-time information if none provided
-        if system_prompt:
-            # Append real-time information to user-provided system prompt
-            realtime_data = get_realtime_info()
-            enhanced_system_prompt = f"{system_prompt}\n\nCurrent date and time information:\n{realtime_data}"
-            formatted_history.append({"role": "system", "content": enhanced_system_prompt})
-        else:
-            # Create a default system prompt with real-time information
-            realtime_data = get_realtime_info()
-            default_system_prompt = (
-                "You are a helpful AI assistant with real-time awareness. "
-                "You can access current date and time information when needed.\n\n"
-                f"Current date and time information:\n{realtime_data}"
-            )
-            formatted_history.append({"role": "system", "content": default_system_prompt})
-            
-        for msg in history:
-            if "role" in msg and "content" in msg:
-                # Skip file messages for the API call, as DeepSeek doesn't support them natively
-                if "file" not in msg:
-                    formatted_history.append({"role": msg["role"], "content": msg["content"]})
+        formatted_history = build_api_messages(history, system_prompt, user_tz=valid_time_zone(tz))
         logger.debug("chat_stream: sending %d messages to the API", len(formatted_history))
         # Add the current user message
-        user_msg = {"role": "user", "content": user_message, "timestamp": now_str()}
+        user_msg = new_user_message(user_message)
         formatted_history.append({"role": "user", "content": user_message})
         # Add to session history with timestamp
         history.append(user_msg)
         save_history(request, history)
         def store_reply(msg):
-            """Save the assistant reply after the last user message (replacing an older one)."""
-            last_user_msg_idx = -1
-            for i in range(len(history) - 1, -1, -1):
-                if history[i]["role"] == "user":
-                    last_user_msg_idx = i
-                    break
-            if last_user_msg_idx != -1 and last_user_msg_idx < len(history) - 1 and history[last_user_msg_idx + 1]["role"] == "assistant":
-                history[last_user_msg_idx + 1] = msg
-            else:
-                history.append(msg)
-            save_history(request, history)
+            """Save the assistant reply after this request's user message."""
+            save_reply(request, user_msg["id"], msg)
 
         async def event_generator():
             yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
-            await asyncio.sleep(0.1)
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
             collected_content = []
@@ -637,6 +949,9 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             saved = False
             try:
                 stopped = False
+                finish_reason = None
+                tools_used = []
+                usage = {}
                 async for event in stream_reply_events(formatted_history):
                     # The browser closed the stream (Stop button, reload): stop asking
                     # the API for more and keep what has arrived so far.
@@ -644,11 +959,27 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                         stopped = True
                         break
                     if event["type"] == "tool_call":
+                        tools_used.append({"name": event["name"], "arguments": event.get("arguments") or {},
+                                           "success": None})
                         yield f"data: {json.dumps({'type': 'tool_call', 'name': event['name']})}\n\n"
+                        continue
+                    if event["type"] == "tool_result":
+                        for used in reversed(tools_used):
+                            if used["name"] == event["name"] and used["success"] is None:
+                                used["success"] = bool(event.get("success"))
+                                break
                         continue
                     if event["type"] == "reasoning":
                         collected_reasoning.append(event["text"])
                         yield f"data: {json.dumps({'type': 'reasoning_chunk', 'chunk': event['text']})}\n\n"
+                        continue
+                    if event["type"] == "finish":
+                        finish_reason = event["reason"]
+                        continue
+                    if event["type"] == "usage":
+                        # Summed over tool rounds: each round is a separate request.
+                        for field in ("prompt_tokens", "completion_tokens"):
+                            usage[field] = usage.get(field, 0) + event.get(field, 0)
                         continue
                     if event["type"] != "content":
                         continue
@@ -674,18 +1005,33 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 if reasoning:
                     # Kept for display only; chat_stream never sends it back to the API.
                     complete_msg["reasoning"] = reasoning
+                if tools_used:
+                    complete_msg["tools"] = tools_used
+                if usage:
+                    complete_msg["usage"] = usage
                 if stopped:
                     complete_msg["stopped"] = True
+                elif finish_reason in TRUNCATED_REASONS:
+                    # Cut off by the token limit or a content filter, not finished.
+                    complete_msg["truncated"] = finish_reason
+                    logger.info("chat_stream: reply cut off (finish_reason=%s)", finish_reason)
                 logger.debug("chat_stream: reply %s (%d chars, %d reasoning chars)",
                              "stopped" if stopped else "complete", len(complete_msg["content"]), len(reasoning))
                 store_reply(complete_msg)
                 saved = True
                 if not stopped:
-                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg})}\n\n"
+                    # Send the server's rendering so the reply looks the same after a reload.
+                    content_html = await asyncio.to_thread(render_markdown, complete_msg["content"])
+                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg, 'content_html': content_html})}\n\n"
             except Exception as e:
                 error_msg = str(e)
                 logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)
-                store_reply({"role": "assistant", "content": f"Error communicating with AI: {error_msg}", "timestamp": now_str()})
+                # Keep what arrived before the error; the error is shown, not sent to the model.
+                failed = {"role": "assistant", "content": ''.join(collected_content),
+                          "timestamp": now_str(), "stopped": True, "error": error_msg}
+                if collected_reasoning:
+                    failed["reasoning"] = ''.join(collected_reasoning)
+                store_reply(failed)
                 saved = True
                 yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
             finally:
@@ -700,6 +1046,42 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
     except Exception as e:
         logger.error("chat_stream: %s", e, exc_info=True)
         return JSONResponse({"error": str(e)}, status_code=500)
+
+def export_markdown(history):
+    """The conversation as Markdown: raw message text, reasoning, file names and ISO times."""
+    lines = [f"# DeepSeek Wrapper conversation ({now_str()})", ""]
+    for msg in history:
+        role = "User" if msg.get("role") == "user" else "Assistant"
+        if msg.get("upload_text"):
+            continue  # the file's text; the file itself is listed below
+        heading = f"## {role} ({msg.get('timestamp', '')})"
+        if msg.get("file"):
+            lines += [heading, "", f"[File: {msg['file'].get('filename', '')}]", "", "---", ""]
+            continue
+        lines += [heading, ""]
+        if msg.get("reasoning"):
+            lines += ["<details><summary>Reasoning</summary>", "", msg["reasoning"], "", "</details>", ""]
+        lines += [msg.get("content", ""), ""]
+        if msg.get("error"):
+            lines += [f"*Error: {msg['error']}*", ""]
+        lines += ["---", ""]
+    return "\n".join(lines)
+
+
+@app.get("/api/export")
+async def export_conversation(request: Request, format: str = Query("md")):
+    """Download this browser's conversation as Markdown (format=md) or JSON (format=json)."""
+    history = load_history(request)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H-%M-%S")
+    if format == "json":
+        body, media, ext = json.dumps(history, ensure_ascii=False, indent=2), "application/json", "json"
+    elif format == "md":
+        body, media, ext = export_markdown(history), "text/markdown; charset=utf-8", "md"
+    else:
+        return JSONResponse({"success": False, "error": "format must be md or json"}, status_code=400)
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="deepseek-wrapper-export-{stamp}.{ext}"'})
+
 
 @app.get("/api/key-status")
 async def get_api_key_status():
@@ -752,7 +1134,9 @@ async def get_tool_status():
                 tool_status["status"] = "ready"
             elif "has_api_key" in tool_status and tool_status["has_api_key"]:
                 tool_status["status"] = "error"
-            elif tool_status["name"] in ["DateTimeTool", "CalculatorTool"]:
+            elif "configured" in tool_status:
+                tool_status["status"] = "ready" if tool_status["configured"] else "not_configured"
+            elif tool_status["name"] in BUILTIN_TOOLS:
                 # Tools that don't need API keys
                 tool_status["status"] = "ready"
             else:
@@ -850,7 +1234,8 @@ async def get_models():
         )
     
     try:
-        available_models = client.get_available_models()
+        # Asks the API for its model list; keep that request off the event loop.
+        available_models = await asyncio.to_thread(client.get_available_models)
         current_model = client.get_default_model()
         
         return JSONResponse({
@@ -878,6 +1263,8 @@ async def set_model(request: Request):
         if not is_json_request(request):
             return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
+        if not isinstance(data, dict):
+            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
         model_name = data.get("model")
         
         if not model_name:
@@ -886,7 +1273,7 @@ async def set_model(request: Request):
                 status_code=400
             )
         
-        success = client.set_default_model(model_name)
+        success = await asyncio.to_thread(client.set_default_model, model_name)
         
         if success:
             return JSONResponse({
@@ -932,6 +1319,8 @@ async def set_config(request: Request):
         if not is_json_request(request):
             return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
         data = await request.json()
+        if not isinstance(data, dict):
+            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
         key = data.get("key")
         value = data.get("value")
 
@@ -947,9 +1336,17 @@ async def set_config(request: Request):
                 {"success": False, "error": f"Setting '{key}' cannot be changed here"},
                 status_code=400
             )
-        if not isinstance(value, expected_type):
+        numeric = key in CONFIG_RANGES
+        if not isinstance(value, expected_type) or (numeric and isinstance(value, bool)):
+            kind = " or ".join(t.__name__ for t in expected_type)
             return JSONResponse(
-                {"success": False, "error": f"Setting '{key}' must be a {expected_type.__name__}"},
+                {"success": False, "error": f"Setting '{key}' must be a {kind}"},
+                status_code=400
+            )
+        if numeric and not CONFIG_RANGES[key][0] <= value <= CONFIG_RANGES[key][1]:
+            low, high = CONFIG_RANGES[key]
+            return JSONResponse(
+                {"success": False, "error": f"Setting '{key}' must be between {low} and {high}"},
                 status_code=400
             )
 

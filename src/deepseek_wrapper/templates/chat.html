@@ -9,9 +9,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/settings-modal.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/lib/marked.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github.min.css" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous">
+    <script id="hljs-script" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js" integrity="sha384-xO6FYFT5Zh6MXtZK1iEEBcCI5JKyFTmqxOLkPzJ5ct4phatQoti5yn1dRpsgVwTx" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
     <script>
     // Escape text for insertion into HTML.
@@ -25,9 +25,30 @@
     }
     // Clean rendered Markdown before it goes into the page. If DOMPurify
     // did not load, show the markup as text instead of rendering it.
+    // Images are shown only from this site; others become plain links, so
+    // the browser does not fetch them on its own.
     function sanitizeHtml(html) {
         if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
-            return window.DOMPurify.sanitize(html);
+            const template = document.createElement('template');
+            // No id or name: they would create page globals (DOM clobbering).
+            template.innerHTML = window.DOMPurify.sanitize(html, {FORBID_ATTR: ['id', 'name']});
+            template.content.querySelectorAll('img').forEach(function(img) {
+                const src = img.getAttribute('src') || '';
+                let url = null;
+                try { url = new URL(src, window.location.href); } catch (e) { url = null; }
+                // Keep only images uploaded to this app; anything else becomes a link.
+                if (url && url.origin === window.location.origin && !url.search && !url.hash &&
+                    /^\/uploads\/[0-9a-f]{32}\.(png|jpe?g|gif|bmp|webp)$/i.test(url.pathname)) return;
+                const link = document.createElement('a');
+                if (url && (url.protocol === 'http:' || url.protocol === 'https:')) {
+                    link.href = url.href;
+                    link.rel = 'noopener noreferrer';
+                    link.target = '_blank';
+                }
+                link.textContent = img.getAttribute('alt') || src;
+                img.replaceWith(link);
+            });
+            return template.innerHTML;
         }
         return escapeHtml(html);
     }
@@ -58,6 +79,28 @@
     }
     </style>
     <script>
+    // Page state, declared up front so no element id can stand in for it.
+    window.__activeStream = null;
+    window.__pendingEdit = false;
+
+    // Copy buttons on code blocks (rendered as HTML strings, so one
+    // delegated listener serves them all).
+    document.addEventListener('click', function copyCodeOnClick(event) {
+        const button = event.target.closest && event.target.closest('.code-copy-btn');
+        if (!button) return;
+        const wrapper = button.closest('.code-block-wrapper');
+        const code = wrapper && wrapper.querySelector('code');
+        if (!code || !navigator.clipboard) return;
+        const tooltip = button.querySelector('.code-copy-tooltip');
+        navigator.clipboard.writeText(code.textContent)
+            .then(() => {
+                if (!tooltip) return;
+                tooltip.textContent = 'Copied!';
+                setTimeout(() => { tooltip.textContent = 'Copy'; }, 2000);
+            })
+            .catch(err => console.error('Failed to copy code: ', err));
+    });
+
     // Test function to verify JavaScript is working
     console.log('DeepSeek-Wrapper JavaScript loaded successfully');
 
@@ -91,8 +134,60 @@
         return d.toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric', year: d.getFullYear()!==today.getFullYear()? 'numeric': undefined });
     }
 
+    // Message times are stored as ISO 8601 UTC; show them in the reader's
+    // time zone and locale. Older values (plain "HH:MM:SS") are shown as is.
+    function parseTimestamp(value){
+        if (!value || value.indexOf('T') === -1) return null;
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    function formatTimestamp(value){
+        const d = parseTimestamp(value);
+        return d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : (value || '');
+    }
+    function setTimestamp(el, value){
+        if (!el) return;
+        el.setAttribute('data-time', value || '');
+        const d = parseTimestamp(value);
+        el.title = d ? d.toLocaleString() : '';
+        el.textContent = formatTimestamp(value);
+    }
+    // Server-rendered messages: localize their times and add the date separators
+    // that live messages get as they arrive.
+    // Hide a date label when every message under it is hidden (history window).
+    function syncDateSeparators(container){
+        if (!container) return;
+        container.querySelectorAll('.date-separator').forEach(sep => {
+            let el = sep.nextElementSibling, visible = false;
+            while (el && !el.classList.contains('date-separator')) {
+                if (el.classList.contains('msg-row') && el.style.display !== 'none') { visible = true; break; }
+                el = el.nextElementSibling;
+            }
+            sep.style.display = visible ? '' : 'none';
+        });
+    }
+
+    function localizeRenderedMessages(container){
+        let lastLabel = null;
+        container.querySelectorAll('.msg-row[data-time]').forEach(function(row){
+            setTimestamp(row.querySelector('.timestamp'), row.getAttribute('data-time'));
+            const d = parseTimestamp(row.getAttribute('data-time'));
+            if (!d) return;
+            const label = formatDateSeparator(d.getTime());
+            if (label !== lastLabel){
+                const sep = document.createElement('div');
+                sep.className = 'date-separator';
+                sep.setAttribute('data-label', label);
+                sep.innerHTML = `<span>${label}</span>`;
+                row.parentNode.insertBefore(sep, row);
+                lastLabel = label;
+            }
+        });
+    }
+
     function maybeInsertDateSeparator(container, ts){
-        const lastSep = container.querySelector('.date-separator:last-of-type');
+        const separators = container.querySelectorAll('.date-separator');
+        const lastSep = separators.length ? separators[separators.length - 1] : null;
         const label = formatDateSeparator(ts);
         const needs = !lastSep || lastSep.getAttribute('data-label') !== label;
         if (needs){
@@ -108,6 +203,11 @@
         if (input) input.focus();
     }
     window.onload = function() {
+        localizeRenderedMessages(document.getElementById('chat-history'));
+        syncDateSeparators(document.getElementById('chat-history'));
+        // Replies rendered by the server get the same code-block controls.
+        document.querySelectorAll('#chat-history .content').forEach(decorateCodeBlocks);
+        highlightCodeBlocks();
         scrollChat();
         focusInput();
         autoResizeTextarea(document.getElementById('user_message'));
@@ -279,7 +379,10 @@
         const modeParam = regenerate ? '&regenerate=true' : (editing ? '&edit=true' : '');
 
         // Create and handle the EventSource for streaming
-        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}${modeParam}&_=${Date.now()}`, {
+        // The reader's time zone, so the model's "today" is the reader's date.
+        let tzParam = '';
+        try { tzParam = '&tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch (_) {}
+        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}${modeParam}${tzParam}&_=${Date.now()}`, {
             withCredentials: true
         });
         
@@ -338,7 +441,7 @@
                             <div class="msg-row user" data-timestamp="${Date.now()}">
                                 <div class="bubble user-msg">
                                     <span class="content">${escapeHtml(data.message.content).replace(/\n/g, '<br>')}</span>
-                                    <span class="timestamp">${escapeHtml(data.message.timestamp)}</span>
+                                    <span class="timestamp" data-time="${escapeHtml(data.message.timestamp)}" title="${escapeHtml(parseTimestamp(data.message.timestamp) ? parseTimestamp(data.message.timestamp).toLocaleString() : '')}">${escapeHtml(formatTimestamp(data.message.timestamp))}</span>
                                     <div class="message-actions">
                                         <button class="action-btn copy-btn" onclick="copyMessage(this)" aria-label="Copy message">
                                             <span class="action-tooltip">Copy</span>
@@ -459,13 +562,49 @@
                             // Use the accumulated content for final rendering (more reliable)
                             const finalContent = data.message.content || assistantMsgElement.dataset.fullContent || '';
                             try {
-                                assistantMsgElement.innerHTML = renderMarkdown(finalContent);
+                                if (typeof data.content_html === 'string') {
+                                    // The server's rendering: the same HTML the reply has after a reload.
+                                    assistantMsgElement.innerHTML = data.content_html;
+                                    decorateCodeBlocks(assistantMsgElement);
+                                    highlightCodeBlocks();
+                                } else {
+                                    assistantMsgElement.innerHTML = renderMarkdown(finalContent);
+                                }
                             } catch (error) {
                                 console.warn('Final markdown rendering error:', error);
                                 assistantMsgElement.innerHTML = escapeHtml(finalContent).replace(/\n/g, '<br>');
                             }
                             assistantMsgElement.classList.remove('streaming-content');
                             delete assistantMsgElement.dataset.fullContent;
+                            if (Array.isArray(data.message.tools) && data.message.tools.length) {
+                                const note = document.createElement('p');
+                                note.className = 'tools-used';
+                                note.style.cssText = 'font-size:0.85em;opacity:0.75;margin-top:0.5em';
+                                const em = document.createElement('em');
+                                em.textContent = 'Tools used: ' + data.message.tools.map(t => {
+                                    const args = Object.entries(t.arguments || {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+                                    const mark = t.success === true ? 'ok' : (t.success === false ? 'failed' : '?');
+                                    return `${t.name}(${args}) ${mark}`;
+                                }).join('; ');
+                                note.appendChild(em);
+                                assistantMsgElement.appendChild(note);
+                            }
+                            if (data.message.usage) {
+                                const u = data.message.usage;
+                                const prompt = u.prompt_tokens || 0, completion = u.completion_tokens || 0;
+                                const note = document.createElement('p');
+                                note.className = 'usage-note';
+                                note.style.cssText = 'font-size:0.8em;opacity:0.6;margin-top:0.25em';
+                                note.textContent = `${(prompt + completion).toLocaleString('en-US')} tokens ` +
+                                    `(${prompt.toLocaleString('en-US')} in, ${completion.toLocaleString('en-US')} out)`;
+                                assistantMsgElement.appendChild(note);
+                            }
+                            if (data.message.truncated) {
+                                const note = document.createElement('p');
+                                note.className = 'stopped-note';
+                                note.innerHTML = '<em>This reply was cut off before it finished.</em>';
+                                assistantMsgElement.appendChild(note);
+                            }
                         }
                         if (currentAssistantBubble) {
                             const wrapper = currentAssistantBubble.querySelector('.thinking-wrapper');
@@ -481,7 +620,7 @@
                             }
                         }
                         if(currentAssistantBubble){
-                            currentAssistantBubble.querySelector('.timestamp').textContent = data.message.timestamp;
+                            setTimestamp(currentAssistantBubble.querySelector('.timestamp'), data.message.timestamp);
                             // Mark thinking bar complete and aria updates
                             const thinkingBar = currentAssistantBubble.querySelector('.thinking-bar');
                             if (thinkingBar) {
@@ -501,9 +640,23 @@
                         errorBanner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> ${escapeHtml(data.error)}`;
                         document.querySelector('.chat-container').appendChild(errorBanner); // Append to chat container
                         setTimeout(() => errorBanner.remove(), 5000); // Auto-remove after 5s
-                        
-                        endStream();
-                        focusInput();
+
+                        // Same clean-up as Stop: show the partial reply, end the
+                        // thinking state, then say what went wrong in the bubble.
+                        if (window.__activeStream) {
+                            window.__activeStream.stop();
+                        } else {
+                            endStream();
+                            focusInput();
+                        }
+                        if (assistantMsgElement) {
+                            const notes = assistantMsgElement.querySelectorAll('.stopped-note');
+                            const note = notes.length ? notes[notes.length - 1] : document.createElement('p');
+                            note.className = 'stopped-note';
+                            note.innerHTML = '<em></em>';
+                            note.firstChild.textContent = 'Error communicating with AI: ' + data.error;
+                            assistantMsgElement.appendChild(note);
+                        }
                         break;
                 }
             } catch (error) {
@@ -559,12 +712,72 @@
             const existing = document.getElementById('hljs-script');
             if (existing) { existing.addEventListener('load', () => resolve(true)); return; }
             const s = document.createElement('script');
-            s.src = 'https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js';
+            s.src = 'https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js';
+            s.integrity = 'sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix';
+            s.crossOrigin = 'anonymous';
             s.id = 'hljs-script';
             s.defer = true;
             s.onload = () => resolve(true);
             s.onerror = () => resolve(false);
             document.head.appendChild(s);
+        });
+    }
+
+    // Wrap each code block with a copy button and language label. Used for
+    // replies rendered here and for those rendered by the server.
+    function decorateCodeBlocks(container) {
+    // Add copy buttons to code blocks
+    container.querySelectorAll('pre').forEach(preBlock => {
+        if (preBlock.parentNode && preBlock.parentNode.classList &&
+            preBlock.parentNode.classList.contains('code-block-wrapper')) return;  // already done
+        // Create wrapper for the code block
+        const wrapper = document.createElement('div');
+        wrapper.className = 'code-block-wrapper';
+
+        // Create copy button
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'code-copy-btn';
+        copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+        copyBtn.setAttribute('aria-label', 'Copy code');
+
+        // Create tooltip
+        const tooltip = document.createElement('span');
+        tooltip.className = 'code-copy-tooltip';
+        tooltip.textContent = 'Copy';
+        copyBtn.appendChild(tooltip);
+
+        // Clicks are handled by one delegated listener (see
+        // copyCodeOnClick): this button is serialized to HTML, which
+        // would drop a listener attached here.
+        copyBtn.type = 'button';
+
+        // Create language label if language is specified
+        const codeBlock = preBlock.querySelector('code');
+        if (codeBlock && codeBlock.className.includes('language-')) {
+            const langClass = Array.from(codeBlock.classList).find(cl => cl.startsWith('language-'));
+            if (langClass) {
+                const lang = langClass.replace('language-', '');
+                if (lang && lang !== 'plaintext') {
+                    const langLabel = document.createElement('span');
+                    langLabel.className = 'code-lang-label';
+                    langLabel.textContent = lang;
+                    wrapper.appendChild(langLabel);
+                }
+            }
+        }
+
+        // Add elements to DOM
+        wrapper.appendChild(copyBtn);
+        preBlock.parentNode.insertBefore(wrapper, preBlock);
+        wrapper.appendChild(preBlock);
+    });
+    }
+
+    async function highlightCodeBlocks() {
+        if (!window.hljs) await ensureHljs();
+        if (!window.hljs) return;
+        document.querySelectorAll('pre code:not(.hljs)').forEach((block) => {
+            try { window.hljs.highlightElement(block); } catch (_) {}
         });
     }
 
@@ -577,151 +790,24 @@
 
         // Keep logs quiet in production UI
 
-        // Configure marked renderer for better handling of all elements
-        const renderer = new marked.Renderer();
-
-        // Custom heading renderer
-        renderer.heading = function(text, level) {
-            const sizes = {
-                1: '1.5em',
-                2: '1.3em',
-                3: '1.15em',
-                4: '1.1em',
-                5: '1em',
-                6: '1em'
-            };
-            const fontSize = sizes[level] || '1em';
-            return `<h${level} style="margin: 1em 0 0.5em 0; font-weight: 600; font-size: ${fontSize};">${text}</h${level}>\n`;
-        };
-
-        // Custom list renderer
-        renderer.list = function(body, ordered, start) {
-            const tag = ordered ? 'ol' : 'ul';
-            const attrs = ordered && start && start !== 1 ? ` start="${start}"` : '';
-            return `<${tag}${attrs}>\n${body}</${tag}>\n`;
-        };
-
-        renderer.listitem = function(text) {
-            return `<li>${text}</li>\n`;
-        };
-
-        // Custom paragraph renderer
-        renderer.paragraph = function(text) {
-            return `<p style="margin: 0.5em 0;">${text}</p>\n`;
-        };
-
-        // Custom strong/bold renderer
-        renderer.strong = function(text) {
-            return `<strong style="font-weight: 600;">${text}</strong>`;
-        };
-
-        // Custom emphasis renderer
-        renderer.em = function(text) {
-            return `<em style="font-style: italic;">${text}</em>`;
-        };
-
-        // Configure Marked.js for enhanced markdown support
-        marked.setOptions({
-            gfm: true,
-            breaks: true,
-            headerIds: false,
-            langPrefix: 'language-',
-            pedantic: false,
-            smartLists: true,
-            smartypants: true,
-            renderer: renderer,
-            highlight: function(code, lang) {
-                // Use highlight.js for code syntax highlighting
-                if (window.hljs) {
-                    try {
-                        const language = window.hljs.getLanguage(lang) ? lang : 'plaintext';
-                        return window.hljs.highlight(code, { language }).value;
-                    } catch (error) {
-                        console.warn('Code highlighting error:', error);
-                        return code;
-                    }
-                }
-                return code;
-            }
-        });
-
         try {
             // Parse Markdown to HTML
             // Minimal logging to avoid console noise
 
-            const html = marked.parse(text);
+            // Default renderer: the finished reply is replaced by the server's HTML,
+            // so this only renders the live preview. Highlighting runs afterwards.
+            const html = marked.parse(text, {gfm: true, breaks: true});
             
 
             // Add container for processing
             const container = document.createElement('div');
             container.innerHTML = sanitizeHtml(html);
 
-            // Add copy buttons to code blocks
-            container.querySelectorAll('pre').forEach(preBlock => {
-                // Create wrapper for the code block
-                const wrapper = document.createElement('div');
-                wrapper.className = 'code-block-wrapper';
-
-                // Create copy button
-                const copyBtn = document.createElement('button');
-                copyBtn.className = 'code-copy-btn';
-                copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
-                copyBtn.setAttribute('aria-label', 'Copy code');
-
-                // Create tooltip
-                const tooltip = document.createElement('span');
-                tooltip.className = 'code-copy-tooltip';
-                tooltip.textContent = 'Copy';
-                copyBtn.appendChild(tooltip);
-
-                // Add click event to copy the code
-                copyBtn.addEventListener('click', function() {
-                    const code = preBlock.querySelector('code').textContent;
-                    navigator.clipboard.writeText(code)
-                        .then(() => {
-                            tooltip.textContent = 'Copied!';
-                            setTimeout(() => {
-                                tooltip.textContent = 'Copy';
-                            }, 2000);
-                        })
-                        .catch(err => {
-                            console.error('Failed to copy code: ', err);
-                        });
-                });
-
-                // Create language label if language is specified
-                const codeBlock = preBlock.querySelector('code');
-                if (codeBlock && codeBlock.className.includes('language-')) {
-                    const langClass = Array.from(codeBlock.classList).find(cl => cl.startsWith('language-'));
-                    if (langClass) {
-                        const lang = langClass.replace('language-', '');
-                        if (lang && lang !== 'plaintext') {
-                            const langLabel = document.createElement('span');
-                            langLabel.className = 'code-lang-label';
-                            langLabel.textContent = lang;
-                            wrapper.appendChild(langLabel);
-                        }
-                    }
-                }
-
-                // Add elements to DOM
-                wrapper.appendChild(copyBtn);
-                preBlock.parentNode.insertBefore(wrapper, preBlock);
-                wrapper.appendChild(preBlock);
-            });
+            decorateCodeBlocks(container);
 
             // Highlight code blocks after rendering (lazy-load hljs if needed).
             // Skipped while a reply streams; only blocks not yet highlighted are touched.
-            if (highlight) setTimeout(async () => {
-                if (!window.hljs) {
-                    await ensureHljs();
-                }
-                if (window.hljs) {
-                    document.querySelectorAll('pre code:not(.hljs)').forEach((block) => {
-                        try { window.hljs.highlightElement(block); } catch (_) {}
-                    });
-                }
-            }, 0);
+            if (highlight) setTimeout(highlightCodeBlocks, 0);
 
             return container.innerHTML;
         } catch (error) {
@@ -846,7 +932,7 @@
                 </button>
                 {% if messages %}
             {% for msg in messages %}
-                <div class="msg-row {{ msg.role }}"{% if msg.file %} data-file="true"{% endif %}>
+                <div class="msg-row {{ msg.role }}"{% if msg.file %} data-file="true"{% endif %} data-time="{{ msg.timestamp }}">
                             {% if msg.role == 'assistant' %}
                             <div class="avatar">
                                 <span class="avatar-icon">
@@ -921,9 +1007,6 @@
 
         <form id="chat-form" method="post" onsubmit="sendChat(); return false;">
             <textarea id="user_message" name="user_message" placeholder="Type your message... (Shift+Enter for newline)" required rows="1" oninput="autoResizeTextarea(this)" onkeydown="handleKey(event)" aria-label="Message input"></textarea>
-            <input type="hidden" id="user_name_hidden" name="user_name" />
-            <input type="hidden" id="user_avatar_hidden" name="user_avatar" />
-            <input type="hidden" id="system_prompt_hidden" name="system_prompt" />
             <button id="send-btn" type="submit" {% if loading %}disabled{% endif %} aria-label="Send message">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
             </button>
@@ -938,7 +1021,7 @@
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.49"></path></svg>
                 Attach File
             </label>
-            <input type="file" id="file-input" name="file" accept="image/*,.pdf,.txt,.doc,.docx" />
+            <input type="file" id="file-input" name="file" accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.py,.ini,.toml,.sql" />
             <button id="upload-btn" type="submit" style="display:none;">Upload File</button> <!-- Hidden, triggered by JS if needed or label click -->
             <progress id="upload-progress" value="0" max="100" style="display:none;"></progress>
             <span id="upload-status"></span>
@@ -1027,8 +1110,10 @@
             uploadProgress.style.display = 'none'; // Hide progress after completion/error
             if (xhr.status === 200) {
                 const data = JSON.parse(xhr.responseText);
-                uploadStatus.textContent = '✓ Uploaded: ' + data.filename.substring(0,25)+(data.filename.length > 25 ? '...' : '');
+                const nameChars = Array.from(data.filename);  // whole characters, so emoji are not split
+                uploadStatus.textContent = '✓ Uploaded: ' + nameChars.slice(0, 25).join('') + (nameChars.length > 25 ? '...' : '');
                 if (data.warning) uploadStatus.textContent += ' (' + data.warning + ')';
+                if (data.truncated) uploadStatus.textContent += ' (long file: only the beginning is sent to the model)';
                 if (data.content_type.startsWith('image/')) {
                     const img = document.createElement('img');
                     img.src = data.url;
@@ -1040,7 +1125,10 @@
                 // Add file message to chat history via SSE or similar mechanism if desired
                 // For now, just confirm upload
             } else {
-                uploadStatus.textContent = '✗ Upload failed';
+                // Show the server's reason ("File too large", "File type not allowed").
+                let reason = '';
+                try { reason = JSON.parse(xhr.responseText).error || ''; } catch (_) {}
+                uploadStatus.textContent = '✗ Upload failed' + (reason ? ': ' + reason : '');
             }
             // Reset file input for next upload
             fileInput.value = ''; 
@@ -1278,32 +1366,9 @@
     
     uploadArea.addEventListener('click', function() { fileInput.click(); });
     
+    // Export from the server's copy of the conversation (raw Markdown, reasoning, files, dates).
     document.getElementById('export-btn').addEventListener('click', function() {
-        const messages = Array.from(document.querySelectorAll('.msg-row'));
-        let text = `# DeepSeek Wrapper Export - ${new Date().toLocaleString()}\n\n`;
-        messages.forEach(msg => {
-            const isUser = msg.classList.contains('user');
-            const role = isUser ? 'User' : 'Assistant';
-            const contentEl = msg.querySelector('.content');
-            const time = msg.querySelector('.timestamp').textContent;
-            
-            // Create a temporary div to get innerText without HTML tags from markdown
-            const tempDiv = document.createElement('div');
-            tempDiv.innerHTML = contentEl.innerHTML.replace(/<br\s*\/?>/ig, '\n'); // Convert <br> to newlines
-            const content = tempDiv.innerText || tempDiv.textContent || '';
-            
-            text += `## ${role} (${time})\n\n${content.trim()}\n\n---\n\n`;
-        });
-        
-        const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `deepseek-wrapper-export-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.md`;
-        document.body.appendChild(a); // Required for Firefox
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        window.location.href = '/api/export?format=md';
     });
     
     document.addEventListener('keydown', function(e) {
@@ -1343,6 +1408,7 @@
             items.forEach((el, idx) => {
                 el.style.display = (idx < items.length - win) ? 'none' : '';
             });
+            syncDateSeparators(chat);
         }
 
         // Initial
@@ -1352,6 +1418,7 @@
         btn.addEventListener('click', () => {
             Array.from(chat.querySelectorAll('.msg-row')).forEach(el => el.style.display = '');
             btn.style.display = 'none';
+            syncDateSeparators(chat);
         });
 
         // Re-apply after new messages
@@ -1451,13 +1518,6 @@
         return button;
     }
     
-    window.addEventListener('DOMContentLoaded', function() {
-        // Set hidden fields from localStorage
-        document.getElementById('user_name_hidden').value = localStorage.getItem('ds_username') || 'User';
-        document.getElementById('user_avatar_hidden').value = localStorage.getItem('ds_avatar') || 'U';
-        document.getElementById('system_prompt_hidden').value = localStorage.getItem('ds_system_prompt') || 'You are DeepSeek Chat, a helpful AI assistant.';
-    });
-
     // Handle settings modal tabs
     document.querySelectorAll('.modal-tab-btn').forEach(button => {
         button.addEventListener('click', () => {

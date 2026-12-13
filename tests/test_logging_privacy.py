@@ -37,3 +37,13 @@ def test_tool_arguments_are_not_logged(caplog):
 def test_importing_the_web_app_does_not_force_debug_logging(web_app):
     assert logging.getLogger().level != logging.DEBUG or logging.getLogger().handlers == []
     assert logging.getLogger("deepseek_wrapper").level == logging.INFO
+
+
+def test_logged_api_key_shows_at_most_its_last_four_characters():
+    from deepseek_wrapper.web import masked_api_key
+
+    key = "sk-0123456789abcdefWXYZ"
+    assert masked_api_key(key) == "****WXYZ"
+    assert key[:4] not in masked_api_key(key)
+    assert masked_api_key("short") == "****"
+    assert masked_api_key(None) == "****"

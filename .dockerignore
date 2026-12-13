@@ -1,0 +1,21 @@
+# Keep secrets, local state and build output out of the image.
+.env
+.env.*
+!.env.example
+config.json
+.venv/
+venv/
+.git/
+.github/
+.claude-reports/
+uploads/
+conversations/
+htmlcov/
+dist/
+build/
+**/__pycache__/
+*.egg-info/
+.pytest_cache/
+.coverage
+tests/
+docs/

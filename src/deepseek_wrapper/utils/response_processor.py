@@ -1,5 +1,35 @@
 import re
-from typing import Optional
+from bisect import bisect_left
+
+_CALCULATION = re.compile(
+    r'(?:=|equals|is)\s*([\d.]+\s*(?:hours|minutes|seconds|days|km|miles|meters|\w+))', re.IGNORECASE)
+_ANY_CALCULATION = re.compile(r'(?:=|equals|is)\s*[\d.]+', re.IGNORECASE)
+
+
+def _last_calculation_on_its_line(response: str):
+    """The first calculation with no other calculation after it on the same line.
+
+    Positions of all calculations and line ends are collected once, so each
+    candidate is checked with binary searches instead of rescanning the line.
+    """
+    later = [m.start() for m in _ANY_CALCULATION.finditer(response)]
+    line_ends = [m.start() for m in re.finditer("\n", response)] + [len(response)]
+    pos = 0
+    while True:
+        match = _CALCULATION.search(response, pos)
+        if not match:
+            return None
+        line_end = line_ends[bisect_left(line_ends, match.end())]
+        i = bisect_left(later, match.end())
+        if i == len(later) or later[i] >= line_end:
+            return match
+        pos = match.start() + 1
+
+_ANSWER_LABEL = re.compile(
+    r'^[ \t]*(?:final answer|answer|conclusion|result)[ \t]*:[ \t]*((?s:.*?))(?=\n[ \t]*\n|\Z)',
+    re.IGNORECASE | re.MULTILINE,
+)
+
 
 def extract_final_answer(response: str) -> str:
     """
@@ -7,7 +37,7 @@ def extract_final_answer(response: str) -> str:
     
     This function attempts to identify and extract just the conclusion or final answer
     from a detailed reasoning process, looking for patterns like "Answer:", 
-    the last step in a numbered sequence, or the last paragraph.
+    or the last step in a numbered sequence.
     
     Args:
         response: The full response from the model including reasoning steps
@@ -19,10 +49,12 @@ def extract_final_answer(response: str) -> str:
     if not response or response.strip() == "":
         return response
     
-    # Look for explicit "Answer:" or "Conclusion:" markers
-    answer_match = re.search(r'(?:Answer|Conclusion|Therefore|Thus|Hence|Result):?\s*(.*?)(?:\n\n|$)', response, re.IGNORECASE | re.DOTALL)
-    if answer_match:
-        return answer_match.group(1).strip()
+    # Look for an explicit label such as "Answer:" at the start of a line, and
+    # use the last one. Words that merely contain a label ("results",
+    # "enthusiasm") do not count.
+    answer_matches = _ANSWER_LABEL.findall(response)
+    if answer_matches and answer_matches[-1].strip():
+        return answer_matches[-1].strip()
     
     # Look for the last step in a step-by-step solution
     step_matches = re.findall(r'Step\s+\d+:?\s*(.*?)(?=Step\s+\d+:|$)', response, re.IGNORECASE | re.DOTALL)
@@ -30,7 +62,7 @@ def extract_final_answer(response: str) -> str:
         return step_matches[-1].strip()
     
     # Look for a final calculated value
-    calculation_match = re.search(r'(?:=|equals|is)\s*([\d.]+\s*(?:hours|minutes|seconds|days|km|miles|meters|\w+))(?!.*(?:=|equals|is)\s*[\d.]+)', response, re.IGNORECASE)
+    calculation_match = _last_calculation_on_its_line(response)
     if calculation_match:
         # Find the sentence containing this calculation
         sentences = re.split(r'(?<=[.!?])\s+', response)
@@ -38,12 +70,7 @@ def extract_final_answer(response: str) -> str:
             if calculation_match.group(1) in sentence:
                 return sentence.strip()
     
-    # Fall back to the last non-empty paragraph if no other patterns match
-    paragraphs = [p.strip() for p in response.split('\n\n') if p.strip()]
-    if paragraphs:
-        return paragraphs[-1]
-    
-    # If all else fails, return the original response
+    # No clear answer: keep the whole response rather than guess a fragment
     return response
 
 def process_model_response(response: str, model_name: str, extract_answer_only: bool = False) -> str:
@@ -60,9 +87,7 @@ def process_model_response(response: str, model_name: str, extract_answer_only: 
     """
     if not extract_answer_only:
         return response
-    
-    # Only extract answers for the reasoner model
-    if "reasoner" in model_name.lower():
-        return extract_final_answer(response)
-    
-    return response 
+
+    # Applies to any model: callers skip it when the model already returned
+    # its reasoning separately (reasoning_content), so the answer is clean.
+    return extract_final_answer(response) 

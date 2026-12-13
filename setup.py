@@ -2,28 +2,32 @@ from setuptools import setup, find_packages
 
 setup(
     name="deepseek-wrapper",
-    version="0.1.1",
+    version="0.2.1",
     description="Python wrapper for DeepSeek LLM API (local and remote)",
     author="TM Hospitality Strategies",
     author_email="email@info.com",
     url="https://github.com/TMHSDigital/deepseek-wrapper",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
-    include_package_data=True,
+    # The web UI's templates and static files are data of deepseek_wrapper,
+    # not packages of their own; list them here so every install ships them.
+    package_data={"deepseek_wrapper": ["templates/*.html", "static/*"]},
     install_requires=[
         "httpx>=0.27.0",
         "python-dotenv>=1.0.1",
         "pytz>=2024.1",
-        "requests>=2.32.0",
+        "requests>=2.33.0",
     ],
     extras_require={
         # Web UI: uvicorn deepseek_wrapper.web:app
         "web": [
             "fastapi>=0.110.0",
+            # Minimums are the first releases with the security fixes the web UI relies on.
+            "starlette>=1.3.1",
             "uvicorn[standard]>=0.29.0",
             "jinja2>=3.1.2",
-            "markdown>=3.4.0",
-            "python-multipart>=0.0.6",
+            "markdown>=3.8.1",
+            "python-multipart>=0.0.31",
             "itsdangerous>=2.1.2",
         ],
         # Text extraction from uploaded PDF and Word files
@@ -38,7 +42,10 @@ setup(
             "pre-commit>=3.0.0",
         ],
     },
-    python_requires=">=3.9",
+    entry_points={
+        "console_scripts": ["deepseek-wrapper=deepseek_wrapper.__main__:main"],
+    },
+    python_requires=">=3.10",
     classifiers=[
         "Programming Language :: Python :: 3",
         "License :: OSI Approved :: Apache Software License",

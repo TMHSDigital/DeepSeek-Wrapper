@@ -24,26 +24,26 @@ def test_creating_a_config_does_not_write_the_file(config_file):
     DeepSeekConfig()
     assert not config_file.exists()
 
-    write(config_file, {"default_model": "deepseek-reasoner", "custom": 1})
+    write(config_file, {"default_model": "deepseek-v4-pro", "custom": 1})
     before = config_file.read_text()
     DeepSeekConfig()
     assert config_file.read_text() == before
 
 
 def test_precedence_argument_env_file_default(config_file, monkeypatch):
-    assert DeepSeekConfig().default_model == "deepseek-chat"  # default
+    assert DeepSeekConfig().default_model == "deepseek-flash"  # default
 
-    write(config_file, {"default_model": "deepseek-reasoner", "base_url": "https://file.example/v1", "timeout": 12})
+    write(config_file, {"default_model": "deepseek-v4-pro", "base_url": "https://file.example/v1", "timeout": 12})
     cfg = DeepSeekConfig()
-    assert (cfg.default_model, cfg.base_url, cfg.timeout) == ("deepseek-reasoner", "https://file.example/v1", 12.0)
+    assert (cfg.default_model, cfg.base_url, cfg.timeout) == ("deepseek-v4-pro", "https://file.example/v1", 12.0)
 
-    monkeypatch.setenv("DEEPSEEK_DEFAULT_MODEL", "deepseek-coder")
+    monkeypatch.setenv("DEEPSEEK_DEFAULT_MODEL", "deepseek-env-model")
     monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://env.example/v1")
     cfg = DeepSeekConfig()
-    assert (cfg.default_model, cfg.base_url) == ("deepseek-coder", "https://env.example/v1")
+    assert (cfg.default_model, cfg.base_url) == ("deepseek-env-model", "https://env.example/v1")
 
-    cfg = DeepSeekConfig(default_model="deepseek-chat", base_url="https://arg.example/v1", timeout=30.0)
-    assert (cfg.default_model, cfg.base_url, cfg.timeout) == ("deepseek-chat", "https://arg.example/v1", 30.0)
+    cfg = DeepSeekConfig(default_model="deepseek-flash", base_url="https://arg.example/v1", timeout=30.0)
+    assert (cfg.default_model, cfg.base_url, cfg.timeout) == ("deepseek-flash", "https://arg.example/v1", 30.0)
 
 
 def test_legacy_base_url_variable_still_works(config_file, monkeypatch):
@@ -55,21 +55,21 @@ def test_update_merges_and_never_writes_env_values_or_key(config_file, monkeypat
     write(config_file, {"extract_answer_only": True, "custom": "kept"})
     monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://env.example/v1")
 
-    assert config_manager.update_config("default_model", "deepseek-reasoner")
+    assert config_manager.update_config("default_model", "deepseek-v4-pro")
 
     assert json.loads(config_file.read_text()) == {
         "extract_answer_only": True,
         "custom": "kept",
-        "default_model": "deepseek-reasoner",
+        "default_model": "deepseek-v4-pro",
     }
 
 
 def test_set_default_model_persists(config_file):
     cfg = DeepSeekConfig()
-    assert cfg.set_default_model("deepseek-reasoner")
+    assert cfg.set_default_model("deepseek-v4-pro")
 
-    assert json.loads(config_file.read_text()) == {"default_model": "deepseek-reasoner"}
-    assert DeepSeekConfig().default_model == "deepseek-reasoner"
+    assert json.loads(config_file.read_text()) == {"default_model": "deepseek-v4-pro"}
+    assert DeepSeekConfig().default_model == "deepseek-v4-pro"
 
 
 def test_config_file_location(tmp_path, monkeypatch):
@@ -80,3 +80,27 @@ def test_config_file_location(tmp_path, monkeypatch):
 
     monkeypatch.setenv("DEEPSEEK_CONFIG_FILE", str(tmp_path / "elsewhere.json"))
     assert config_manager.config_file_path() == str(tmp_path / "elsewhere.json")
+
+
+def test_unparseable_config_file_is_not_overwritten(config_file):
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    broken = '{"default_model": "my-model", "timeout": 120,}'
+    config_file.write_text(broken)
+
+    assert config_manager.update_config("extract_answer_only", True) is False
+    assert config_file.read_text() == broken
+
+
+def test_config_writes_leave_no_temp_files(config_file):
+    write(config_file, {"custom": 1})
+    assert config_manager.update_config("default_model", "m") is True
+    assert json.loads(config_file.read_text()) == {"custom": 1, "default_model": "m"}
+    assert [p.name for p in config_file.parent.iterdir()] == ["config.json"]
+
+
+@pytest.mark.parametrize("bad", ["thirty", None, 0, -5, True])
+def test_invalid_timeout_falls_back_to_default(config_file, bad):
+    write(config_file, {"timeout": bad, "max_retries": "x"})
+    config = DeepSeekConfig()
+    assert config.timeout == 30.0
+    assert config.max_retries == 3

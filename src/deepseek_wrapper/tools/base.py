@@ -1,11 +1,26 @@
 import json
+import re
 import logging
+import threading
 import time
 import datetime
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Union, Callable, TypeVar, Generic
+from typing import Any, Dict, List, Optional, TypeVar, Generic
 
 logger = logging.getLogger(__name__)
+
+# Query-string parameters that carry API keys in the tools' requests.
+_SECRET_PARAMS = re.compile(r"(?i)\b(appid|app_id|key|api_key|apikey|cx|access_token|token)=[^&\s'\")]+")
+
+
+def redact_secrets(text: str) -> str:
+    """Mask API keys that appear as URL parameters (for example in a requests error message)."""
+    return _SECRET_PARAMS.sub(lambda m: m.group(1) + "=****", text or "")
+
+
+# Guards every tool's request_timestamps list.
+_RATE_LIMIT_LOCK = threading.Lock()
+
 
 class ToolResult:
     """Represents the result of running a tool."""
@@ -209,8 +224,10 @@ class Tool(ABC, Generic[T]):
             
             return tool_result
         except Exception as e:
-            self.logger.error(f"Error running tool '{self.name}': {str(e)}", exc_info=True)
-            return ToolResult.error_result(str(e))
+            # The message (shown to the model) can hold user data such as an email
+            # address or a place name; the log gets only the tool and error type.
+            self.logger.error("Tool '%s' failed (%s)", self.name, type(e).__name__)
+            return ToolResult.error_result(redact_secrets(str(e)))
     
     def clear_cache(self):
         """Clear the tool's cache."""
@@ -263,8 +280,43 @@ class Tool(ABC, Generic[T]):
             status["api_key_valid"] = self.has_valid_api_key
         elif hasattr(self, "has_valid_credentials"):
             status["has_valid_credentials"] = self.has_valid_credentials
+        configured = self.is_configured()
+        if configured is not None:
+            status["configured"] = configured
             
         return status
+
+    def _apply_rate_limit(self) -> None:
+        """Wait if this tool made ``self.rate_limit`` requests in the last minute.
+
+        Tools that call rate-limited APIs set ``rate_limit`` and
+        ``request_timestamps``; calls from several worker threads are safe.
+        """
+        limit = getattr(self, "rate_limit", None)
+        if not limit:
+            return
+        with _RATE_LIMIT_LOCK:
+            now = time.time()
+            recent = [t for t in getattr(self, "request_timestamps", []) if now - t < 60]
+            wait = 60 - (now - min(recent)) if len(recent) >= limit else 0
+            # Reserve the slot now so concurrent callers count it.
+            recent.append(now + max(wait, 0))
+            self.request_timestamps = recent
+        if wait > 0:
+            self.logger.warning(f"Rate limit hit, sleeping for {wait:.2f} seconds")
+            time.sleep(wait)
+
+    #: Settings (environment variables) the tool reads, mapped to whether it
+    #: needs them to work. The web UI derives its Settings handling from this.
+    settings: Dict[str, bool] = {}
+
+    def is_configured(self) -> Optional[bool]:
+        """Whether the tool has the settings it needs; None when it cannot tell.
+
+        Tools whose credentials are not an ``api_key`` override this so that
+        the status shown in Settings is right.
+        """
+        return None
     
     def __repr__(self) -> str:
         return f"{self.name}(description='{self.description}')"

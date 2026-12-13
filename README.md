@@ -5,8 +5,8 @@
 [![CI](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/TMHSDigital/DeepSeek-Wrapper/branch/main/graph/badge.svg)](https://codecov.io/gh/TMHSDigital/DeepSeek-Wrapper)
 [![License](https://img.shields.io/github/license/TMHSDigital/DeepSeek-Wrapper)](LICENSE)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/downloads/)
-[![pre-commit.ci status](https://results.pre-commit.ci/badge/github/TMHSDigital/DeepSeek-Wrapper/main.svg)](https://results.pre-commit.ci/latest/github/TMHSDigital/DeepSeek-Wrapper/main)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![pre-commit](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/TMHSDigital/DeepSeek-Wrapper/actions/workflows/pre-commit.yml)
 [![Latest Release](https://img.shields.io/github/v/release/TMHSDigital/DeepSeek-Wrapper?logo=github)](https://github.com/TMHSDigital/DeepSeek-Wrapper/releases)
 ![Tests](https://img.shields.io/github/actions/workflow/status/TMHSDigital/DeepSeek-Wrapper/ci.yml?branch=main&label=tests)
 ![Coverage](https://img.shields.io/codecov/c/gh/TMHSDigital/DeepSeek-Wrapper?label=coverage)
@@ -33,9 +33,9 @@
 | [Features](docs/features.md) | Detailed feature list |
 | [API Reference](docs/api-reference.md) | API documentation for developers |
 | [Deployment Guide](docs/deployment.md) | Deployment options and configurations |
-| [FAQ](docs/faq.md) | Frequently asked questions |
+| [FAQ](docs/faq.md) | Frequently asked questions, including [what data goes where](docs/faq.md#what-data-goes-where) |
 
-For DeepSeek AI model capabilities, see [DeepSeek documentation](docs/deepseek-docs.md).
+For the parts of the DeepSeek API this wrapper uses, see [DeepSeek API notes](docs/deepseek-docs.md); the full reference is at https://api-docs.deepseek.com/.
 
 ## Version Progress
 
@@ -106,8 +106,10 @@ A modern, session-based chat interface for DeepSeek, built with FastAPI and Jinj
 
 **To run locally:**
 ```bash
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
+(or `python -m deepseek_wrapper web`; during development, `uvicorn deepseek_wrapper.web:app --reload`, which
+drops in-memory chats whenever code changes)
 Then open [http://localhost:8000](http://localhost:8000) in your browser.
 
 **Web UI Features:**
@@ -129,9 +131,8 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
 - **Tool configuration in settings panel with API key management**
 
 Note on models:
-- Default documented model: `deepseek-chat`
-- You can change the runtime model via the REST API: `POST /api/set-model` (✓)
-- The UI Model tab is informational for now (X) and won’t switch the backend model yet
+- Default model: `deepseek-flash`; the list of models comes from the DeepSeek API (see [Models](#models))
+- Change the runtime model with `POST /api/set-model` or the Model tab in Settings
 
 For a comprehensive guide to using the web interface, see the [Web UI Guide](docs/web-ui-guide.md).
 
@@ -156,7 +157,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 "DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
 
 bash:
@@ -166,7 +167,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 echo "DEEPSEEK_API_KEY=sk-your-key" > .env
-uvicorn deepseek_wrapper.web:app --reload
+deepseek-wrapper web --open
 ```
 
 For detailed installation instructions, see the [Getting Started Guide](docs/getting-started.md).
@@ -176,16 +177,19 @@ For detailed installation instructions, see the [Getting Started Guide](docs/get
 ```python
 from deepseek_wrapper import DeepSeekClient
 client = DeepSeekClient()
-result = client.generate_text("Hello world!", max_tokens=32)
-print(result)
+reply = client.chat_completion([{"role": "user", "content": "Hello world!"}])
+print(reply)
 
 # Async usage
 import asyncio
 async def main():
-    result = await client.async_generate_text("Hello async world!", max_tokens=32)
-    print(result)
+    reply = await client.async_chat_completion([{"role": "user", "content": "Hello async world!"}])
+    print(reply)
 # asyncio.run(main())
 ```
+
+`generate_text` calls DeepSeek's FIM (fill-in-the-middle) completion endpoint, which is in beta and only
+served on the beta base URL: `DeepSeekClient(DeepSeekConfig(base_url="https://api.deepseek.com/beta"))`.
 
 ### Real-Time Date Awareness
 
@@ -240,17 +244,19 @@ print(response)
 
 # See which tools were used
 for tool in tool_usage:
-    print(f"Used {tool['tool']} with args: {tool['arguments']}")
+    print(f"Used {tool['name']} with args: {tool['arguments']}")
 ```
 
 For a complete API reference and advanced usage, see the [API Reference](docs/api-reference.md).
 
 ## Configuration
 - Set `DEEPSEEK_API_KEY` in your `.env` or environment
-- Optionally set `DEEPSEEK_BASE_URL`, `timeout`, `max_retries`
+- Optionally set `DEEPSEEK_BASE_URL` and `DEEPSEEK_DEFAULT_MODEL` in `.env` or the environment
+- `timeout` and `max_retries` are not read from the environment: set them in `config.json` (see
+  `config.example.json`) or pass them to `DeepSeekConfig(...)`. `max_retries` is the total number of attempts.
 - See `.env.example`
 
-**Default model:** `deepseek-chat` (per DeepSeek docs)
+**Default model:** `deepseek-flash` (see [Models](#models))
 
 For deployment options and environment configurations, see the [Deployment Guide](docs/deployment.md).
 
@@ -276,18 +282,10 @@ pytest --cov=src/deepseek_wrapper
 
 Licensed under the Apache-2.0 license. See [LICENSE](LICENSE).
 
-## Model Selection (Coming Soon)
+## Models
 
-> **Note:** The model selection feature is currently under development and **IS NOT functional yet**. 
+The model list comes from the DeepSeek API (`GET /models`), so new models show up without a code change. If that request fails, the app offers its built-in list: `deepseek-flash` (the default) and `deepseek-v4-pro`. Both show their reasoning in the Thinking panel.
 
-The DeepSeek Wrapper will soon support switching between different DeepSeek models:
-- deepseek-chat
-- deepseek-coder
-- deepseek-llm-67b-chat
-- deepseek-llm-7b-chat
-- deepseek-reasoner
+Choose the model with `DEEPSEEK_DEFAULT_MODEL`, at runtime with `POST /api/set-model`, or in the Model tab of Settings. Any model ID the API offers can be used.
 
-When complete, users will be able to:
-1. Select different models through the settings panel
-2. See the currently active model in the UI
-3. Configure model-specific settings, such as extracting only final answers from reasoning models
+DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. If one of these, or an older name such as `deepseek-coder`, is set in the environment or the config file, the app logs a warning and uses `deepseek-flash` instead.
