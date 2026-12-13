@@ -129,7 +129,12 @@ For high-traffic deployments, consider:
 
 ## Monitoring
 
-For production deployments, set up monitoring:
+`GET /healthz` answers `200` with `{"status": "ok", "version": ..., "api_key_set": ...}` as long as the app is up; it
+reads no session and makes no API call, so it suits liveness probes. `GET /healthz?deep=1` also checks that the
+DeepSeek API accepts the key (cached for 30 seconds) and answers `503` when it does not, for readiness probes or
+alerts. The Docker image runs `/healthz` as its `HEALTHCHECK`, sending the first `ALLOWED_HOSTS` name as `Host`.
+
+For production deployments, also set up monitoring of:
 
 1. Application logs
 2. Server metrics (CPU, memory, disk usage)

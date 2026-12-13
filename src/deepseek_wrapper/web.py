@@ -6,6 +6,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.config import MissingAPIKeyError
+from deepseek_wrapper.errors import DeepSeekAuthError
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ import secrets
 import stat
 import tempfile
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from typing import Optional
@@ -1202,6 +1204,59 @@ async def set_deepseek_key(request: Request):
                              "see the server log."}, status_code=500)
     logger.info("DeepSeek API key saved from the web UI (%s)", masked_api_key(key))
     return JSONResponse({"success": True})
+
+
+def package_version():
+    """The installed deepseek-wrapper version, or "unknown" when running from a source tree."""
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+        return version("deepseek-wrapper")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+HEALTH_DEEP_TTL = 30.0  # seconds a deep check result is reused
+_health_deep = {"at": None, "result": None}
+_health_lock = threading.Lock()
+
+
+def check_api():
+    """Ask the DeepSeek API for its model list: "ok", "rejected" (key refused) or "unreachable"."""
+    if client is None:
+        return "no_api_key"
+    try:
+        client._fetch_models()
+        return "ok"
+    except DeepSeekAuthError:
+        return "rejected"
+    except Exception as e:
+        logger.warning("Health check: the DeepSeek API could not be reached (%s)", type(e).__name__)
+        return "unreachable"
+
+
+@app.get("/healthz")
+async def healthz(deep: bool = Query(False)):
+    """Liveness for containers and load balancers; ``?deep=1`` also checks the DeepSeek API.
+
+    Never reads the session, and the deep result is cached for HEALTH_DEEP_TTL
+    seconds so the endpoint cannot be used to flood the API.
+    """
+    body = {"status": "ok", "version": package_version(), "api_key_set": client is not None}
+    if not deep:
+        return JSONResponse(body)
+    now = time.monotonic()
+    with _health_lock:
+        fresh = _health_deep["at"] is not None and now - _health_deep["at"] < HEALTH_DEEP_TTL
+        result = _health_deep["result"] if fresh else None
+    if result is None:
+        result = await asyncio.to_thread(check_api)
+        with _health_lock:
+            _health_deep.update(at=time.monotonic(), result=result)
+    body["api"] = result
+    if result != "ok":
+        body["status"] = "degraded"
+        return JSONResponse(body, status_code=503)
+    return JSONResponse(body)
 
 
 @app.get("/api/key-status")

@@ -445,6 +445,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | GET | `/api/config` |
 | ✓ | POST | `/api/set-config` |
 | ✓ | GET | `/api/export` (`?format=md` or `json`) |
+| ✓ | GET | `/healthz` (`?deep=1` also checks the DeepSeek API) |
 | X | POST | `/api/chat` |
 | X | POST | `/api/generate` |
 | X | GET | `/api/generate/stream` |
@@ -498,6 +499,10 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
   `max_tokens` (1 to 32768).
 - `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
 - `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.
+- `GET /healthz`: `{"status": "ok", "version": "...", "api_key_set": true}` with 200, without a session or an API
+  call. `?deep=1` also asks the DeepSeek API for its model list and adds `"api"`: `"ok"`, `"rejected"` (the key was
+  refused), `"unreachable"` or `"no_api_key"`; anything but `"ok"` answers 503 with `"status": "degraded"`. The deep
+  result is reused for 30 seconds.
 
 ### Chat (✓ POST `/chat`)
 Form field `user_message` with current session history; returns the rendered HTML page.
