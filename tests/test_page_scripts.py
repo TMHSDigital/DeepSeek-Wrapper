@@ -41,3 +41,14 @@ def test_cdn_assets_are_pinned_with_integrity_hashes(web_client):
         assert 'crossorigin="anonymous"' in tag, tag
     # The npm "highlight.js" package has no browser build at lib/highlight.min.js (404).
     assert "highlight.js@11.9.0/lib/" not in page
+
+
+def test_load_settings_declares_the_history_window_it_reads(web_client):
+    """#31: loadSettings read `historyWindow` from another function's scope and threw."""
+    script = web_client.get("/static/settings-modal.js").text.replace("\r\n", "\n")
+    load_settings = script[script.index("function loadSettings()"):]
+    load_settings = load_settings[:load_settings.index("\n}\n")]
+
+    assert "const historyWindow" in load_settings
+    assert load_settings.index("const historyWindow") < load_settings.index("String(historyWindow)")
+

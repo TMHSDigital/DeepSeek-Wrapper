@@ -101,7 +101,6 @@ def test_theme_toggle_runs_without_errors(page):
     assert page.errors == []
 
 
-@pytest.mark.xfail(strict=True, reason="#31: loadSettings reads an undefined variable")
 def test_settings_modal_opens_and_lists_models(page):
     page.click("#settings-btn")
     page.wait_for_selector("#settings-modal.show", timeout=5000)
