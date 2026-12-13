@@ -101,7 +101,6 @@ def test_theme_toggle_runs_without_errors(page):
     assert page.errors == []
 
 
-@pytest.mark.xfail(strict=True, reason="#31: loadSettings reads an undefined variable")
 def test_settings_modal_opens_and_lists_models(page):
     page.click("#settings-btn")
     page.wait_for_selector("#settings-modal.show", timeout=5000)
@@ -111,6 +110,22 @@ def test_settings_modal_opens_and_lists_models(page):
         "els => els.map(e => e.dataset.model)"
     )
     assert "deepseek-flash" in names
+    assert page.errors == []
+
+
+def test_settings_modal_shows_saved_preferences(page):
+    """#31: opening Settings threw before the saved preferences were filled in."""
+    page.evaluate(
+        "() => { localStorage.setItem('ds_history_window', '100');"
+        " localStorage.setItem('ds_auto_scroll', 'true');"
+        " localStorage.setItem('ds_details_default', 'true'); }"
+    )
+    page.click("#settings-btn")
+    page.wait_for_selector("#settings-modal.show", timeout=5000)
+
+    assert page.input_value("#appearance-history-window") == "100"
+    assert page.is_checked("#behavior-auto-scroll")
+    assert page.is_checked("#behavior-details-default")
     assert page.errors == []
 
 
