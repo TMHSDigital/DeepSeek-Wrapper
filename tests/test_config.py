@@ -98,6 +98,31 @@ def test_config_writes_leave_no_temp_files(config_file):
     assert [p.name for p in config_file.parent.iterdir()] == ["config.json"]
 
 
+@pytest.mark.parametrize("content", ["[]", '"text"', "3"])
+def test_config_file_that_is_not_an_object_is_ignored_and_kept(config_file, content):
+    """#145: valid JSON of the wrong shape is treated like an unreadable file."""
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text(content)
+
+    assert config_manager.load_config()["default_model"] == config_manager.DEFAULT_CONFIG["default_model"]
+    assert config_manager.update_config("extract_answer_only", True) is False
+    assert config_file.read_text() == content
+
+
+def test_a_failed_config_write_keeps_the_old_file(config_file, monkeypatch):
+    """#145"""
+    write(config_file, {"custom": 1})
+    before = config_file.read_text()
+
+    def fail(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config_manager.os, "replace", fail)
+    assert config_manager.update_config("default_model", "m") is False
+    assert config_file.read_text() == before
+    assert [p.name for p in config_file.parent.iterdir()] == ["config.json"]
+
+
 @pytest.mark.parametrize("bad", ["thirty", None, 0, -5, True])
 def test_invalid_timeout_falls_back_to_default(config_file, bad):
     write(config_file, {"timeout": bad, "max_retries": "x"})

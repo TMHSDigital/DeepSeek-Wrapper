@@ -77,3 +77,26 @@ def test_success_after_transient_failure(client):
         assert client.chat_completion([{"role": "user", "content": "hi"}]) == "hello"
 
     assert post.call_count == 2
+
+
+@pytest.mark.parametrize("value, attempts", [(2, 2), (0, 3), (True, 3), ("3", 3), (None, 3)])
+def test_retry_uses_the_default_for_an_unusable_max_retries(monkeypatch, value, attempts):
+    """#145: retry() takes the attempt count from self.config.max_retries only when it is a whole number >= 1."""
+    from types import SimpleNamespace
+
+    from deepseek_wrapper.utils import retry
+
+    monkeypatch.setattr("deepseek_wrapper.utils.time.sleep", lambda s: None)
+    calls = []
+
+    class Flaky:
+        config = SimpleNamespace(max_retries=value)
+
+        @retry(max_attempts=3)
+        def call(self):
+            calls.append(1)
+            raise DeepSeekAPIError("busy", status_code=503)
+
+    with pytest.raises(DeepSeekAPIError):
+        Flaky().call()
+    assert len(calls) == attempts
