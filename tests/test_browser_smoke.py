@@ -9,6 +9,7 @@ They need Playwright and a browser: ``pip install playwright`` and
 ``python -m playwright install chromium``. Without them the tests are
 skipped. CI runs them in the "Browser smoke test" job.
 """
+import json
 import os
 import socket
 import threading
@@ -422,3 +423,18 @@ def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_
 
     assert "Sea captain" in names and "Pirate" not in names and "Translator" not in names
     assert errors == []
+
+
+def test_import_button_replaces_the_conversation(page):
+    """#152"""
+    exported = [{"role": "user", "content": "imported question", "timestamp": "2026-12-01T10:00:00Z"},
+                {"role": "assistant", "content": "imported answer", "timestamp": "2026-12-01T10:00:05Z"}]
+    page.on("dialog", lambda dialog: dialog.accept())
+    with page.expect_navigation():
+        page.set_input_files("#import-file", files=[{"name": "chat.json", "mimeType": "application/json",
+                                                       "buffer": json.dumps(exported).encode()}])
+    page.wait_for_load_state("networkidle")
+
+    text = page.inner_text("#chat-history")
+    assert "imported question" in text and "imported answer" in text
+    assert page.errors == []

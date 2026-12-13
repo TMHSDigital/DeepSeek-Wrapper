@@ -330,6 +330,31 @@
     document.getElementById('export-btn').addEventListener('click', function() {
         window.location.href = '/api/export?format=md';
     });
+
+    // Import a conversation exported as JSON; it replaces the current one (#152).
+    const importInput = document.getElementById('import-file');
+    document.getElementById('import-btn').addEventListener('click', function() { importInput.click(); });
+    importInput.addEventListener('change', async function() {
+        const file = importInput.files && importInput.files[0];
+        importInput.value = '';
+        if (!file) return;
+        if (!window.confirm(`Replace the current conversation with "${file.name}"?`)) return;
+        try {
+            const response = await fetch('/api/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: await file.text(),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok && data.success) {
+                window.location.reload();
+                return;
+            }
+            showToast(data.error || 'Could not import that file.', 'error');
+        } catch (error) {
+            showToast('Could not import that file.', 'error');
+        }
+    });
     
     document.addEventListener('keydown', function(e) {
         if (e.altKey && e.key === 't') { e.preventDefault(); document.getElementById('theme-toggle').click(); }
@@ -408,6 +433,8 @@
             { id:'model', label:'Open Model tab', hint:'Go to Model', run: () => { openSettingsModal(); document.querySelector('.modal-tab-btn[data-tab="model"]').click(); } },
             { id:'theme', label:'Toggle Theme', hint:'Alt+T', run: () => document.getElementById('theme-toggle').click() },
             { id:'export', label:'Export Conversation', hint:'Alt+E', run: () => document.getElementById('export-btn').click() },
+            { id:'export-json', label:'Export Conversation (JSON)', hint:'For Import', run: () => { window.location.href = '/api/export?format=json'; } },
+            { id:'import', label:'Import Conversation', hint:'From a JSON export', run: () => document.getElementById('import-btn').click() },
             { id:'focus', label:'Focus Input', hint:'Alt+S', run: () => document.getElementById('user_message').focus() },
             { id:'regenerate', label:'Regenerate Last Reply', hint:'Ask again', run: () => regenerateLast() },
             { id:'edit', label:'Edit Last Message', hint:'Edit & resend', run: () => editLast() },

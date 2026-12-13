@@ -303,6 +303,7 @@ DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved 
 
 - **Starting a new conversation**: Click the reset icon next to Send, or choose "Reset Conversation" in the command palette
 - **Saving a conversation**: Export it as Markdown (Alt+E); conversations are kept in the server's memory only, until you reset or the server restarts
+- **Keeping a conversation to continue later**: choose "Export Conversation (JSON)" in the command palette (Ctrl+K). Later, click **Import** in the top bar and pick that file: it replaces the current conversation, which you can then continue. Uploaded files come back only if they are still on the server.
 
 ## Keyboard Shortcuts
 

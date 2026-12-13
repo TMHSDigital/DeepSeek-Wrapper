@@ -1148,6 +1148,121 @@ def export_markdown(history):
     return "\n".join(lines)
 
 
+MAX_IMPORT_BYTES = 5 * 1024 * 1024
+MAX_IMPORT_MESSAGES = 2000
+MAX_IMPORT_TEXT = 200_000
+
+
+class ConversationImportError(ValueError):
+    """An imported conversation that cannot be used; its message is shown to the user."""
+
+
+def _text(value, field, limit=MAX_IMPORT_TEXT, required=False):
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or len(value) > limit:
+        raise ConversationImportError(f"{field} must be text of at most {limit:,} characters")
+    return value
+
+
+def _count(value, field):
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ConversationImportError(f"{field} must be a whole number")
+    return value
+
+
+def clean_imported_message(raw, index):
+    """Rebuild one exported message from the fields the app uses, or raise ConversationImportError.
+
+    Returns None for an upload whose stored file is gone.
+    """
+    where = f"message {index + 1}"
+    if not isinstance(raw, dict):
+        raise ConversationImportError(f"{where} is not an object")
+    role = raw.get("role")
+    if role not in ("user", "assistant"):
+        raise ConversationImportError(f"{where}: role must be user or assistant")
+    msg = {"role": role, "content": _text(raw.get("content") or "", f"{where} content", required=True)}
+    timestamp = _text(raw.get("timestamp"), f"{where} timestamp", limit=64)
+    msg["timestamp"] = timestamp or now_str()
+    if role == "user":
+        msg["id"] = uuid.uuid4().hex
+        if raw.get("upload_text") is True:
+            msg["upload_text"] = True
+        if raw.get("file") is not None:
+            file = raw["file"]
+            if not isinstance(file, dict):
+                raise ConversationImportError(f"{where}: file must be an object")
+            stored = file.get("stored_name")
+            path = os.path.join(UPLOAD_DIR, stored) if is_stored_upload_name(stored) else None
+            if not path or not os.path.isfile(path):
+                return None  # the file is not here any more
+            msg["file"] = {"filename": display_filename(_text(file.get("filename"), f"{where} filename", 255)),
+                           "stored_name": stored,
+                           "content_type": _text(file.get("content_type"), f"{where} content type", 255) or ""}
+        return msg
+    for field in ("reasoning", "error"):
+        value = _text(raw.get(field), f"{where} {field}")
+        if value:
+            msg[field] = value
+    if raw.get("stopped") is True:
+        msg["stopped"] = True
+    if raw.get("truncated") in TRUNCATED_REASONS:
+        msg["truncated"] = raw["truncated"]
+    if raw.get("left_out") is not None:
+        msg["left_out"] = _count(raw["left_out"], f"{where} left_out")
+    if raw.get("usage") is not None:
+        usage = raw["usage"]
+        if not isinstance(usage, dict):
+            raise ConversationImportError(f"{where}: usage must be an object")
+        msg["usage"] = {k: _count(usage.get(k, 0), f"{where} {k}") for k in ("prompt_tokens", "completion_tokens")}
+    if raw.get("tools") is not None:
+        tools = raw["tools"]
+        if not isinstance(tools, list) or len(tools) > 50:
+            raise ConversationImportError(f"{where}: tools must be a list")
+        msg["tools"] = []
+        for tool in tools:
+            if not isinstance(tool, dict):
+                raise ConversationImportError(f"{where}: each tool must be an object")
+            args = tool.get("arguments") or {}
+            if not isinstance(args, dict) or not all(
+                    isinstance(k, str) and isinstance(v, (str, int, float, bool)) for k, v in args.items()):
+                raise ConversationImportError(f"{where}: tool arguments must be simple values")
+            msg["tools"].append({"name": _text(tool.get("name"), f"{where} tool name", 100, required=True),
+                                 "arguments": {k: (_text(v, f"{where} tool argument", 2000) if isinstance(v, str)
+                                                   else v) for k, v in args.items()},
+                                 "success": tool.get("success") if isinstance(tool.get("success"), bool) else None})
+    return msg
+
+
+@app.post("/api/import")
+async def import_conversation(request: Request):
+    """Replace this browser's conversation with one exported as JSON (GET /api/export?format=json)."""
+    if not is_json_request(request):
+        return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
+    body = await request.body()
+    if len(body) > MAX_IMPORT_BYTES:
+        return JSONResponse({"success": False, "error": "The file is larger than 5 MB"}, status_code=413)
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return JSONResponse({"success": False, "error": "The file is not valid JSON"}, status_code=400)
+    if not isinstance(data, list) or not data:
+        return JSONResponse({"success": False, "error": "Expected a conversation exported as JSON (a list of "
+                             "messages)"}, status_code=400)
+    if len(data) > MAX_IMPORT_MESSAGES:
+        return JSONResponse({"success": False, "error": f"At most {MAX_IMPORT_MESSAGES:,} messages can be "
+                             "imported"}, status_code=400)
+    try:
+        cleaned = [clean_imported_message(raw, i) for i, raw in enumerate(data)]
+    except ConversationImportError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+    history = [m for m in cleaned if m is not None]
+    save_history(request, history)
+    return JSONResponse({"success": True, "messages": len(history),
+                         "missing_files": sum(1 for m in cleaned if m is None)})
+
+
 @app.get("/api/export")
 async def export_conversation(request: Request, format: str = Query("md")):
     """Download this browser's conversation as Markdown (format=md) or JSON (format=json)."""

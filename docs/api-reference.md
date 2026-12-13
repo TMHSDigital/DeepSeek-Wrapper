@@ -446,6 +446,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | POST | `/api/set-config` |
 | ✓ | GET | `/api/export` (`?format=md` or `json`) |
 | ✓ | GET | `/healthz` (`?deep=1` also checks the DeepSeek API) |
+| ✓ | POST | `/api/import` |
 | X | POST | `/api/chat` |
 | X | POST | `/api/generate` |
 | X | GET | `/api/generate/stream` |
@@ -499,6 +500,11 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
   `max_tokens` (1 to 32768).
 - `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
 - `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.
+- `POST /api/import`: the list `GET /api/export?format=json` returns; replaces this browser's conversation. Only known
+  fields are kept (role, content, timestamp, reasoning, usage, tools, truncated, stopped, error, left_out, uploads);
+  user messages get new ids; uploads whose stored file is gone are dropped. Answers
+  `{"success": true, "messages": N, "missing_files": M}`, or 400 (with the first problem found and nothing changed),
+  413 (over 5 MB) or 415 (not JSON).
 - `GET /healthz`: `{"status": "ok", "version": "...", "api_key_set": true}` with 200, without a session or an API
   call. `?deep=1` also asks the DeepSeek API for its model list and adds `"api"`: `"ok"`, `"rejected"` (the key was
   refused), `"unreachable"` or `"no_api_key"`; anything but `"ok"` answers 503 with `"status": "degraded"`. The deep
