@@ -186,10 +186,11 @@ class WeatherTool(Tool[Dict[str, Any]]):
         # Errors propagate so Tool.run reports a failed, uncached result.
         # Validate the key on first use or once the last check has expired
         # (_test_api_key returns the cached result while it is fresh).
-        if not self.api_key or not self._test_api_key():
-            self.logger.warning("No valid OpenWeatherMap API key, using fallback response")
-            return self._generate_fallback_response(location, forecast_days, units)
-        
+        if not self.api_key:
+            raise ValueError("No OpenWeatherMap API key configured")
+        if not self._test_api_key():
+            raise ValueError("Invalid API key for weather service")
+
         # Get current weather or forecast based on parameters
         if forecast_days == 0:
             result = self._get_current_weather(location, units)
@@ -427,39 +428,6 @@ class WeatherTool(Tool[Dict[str, Any]]):
         index = round(degrees / 22.5) % 16
         return directions[index]
     
-    def _generate_fallback_response(self, location: str, forecast_days: int, units: str) -> Dict[str, Any]:
-        """Generate a fallback response when no API key is available."""
-        if forecast_days == 0:
-            return {
-                "location": location,
-                "success": False,
-                "error": "No OpenWeatherMap API key configured",
-                "description": "To use this tool, please set the OPENWEATHERMAP_API_KEY environment variable.",
-                "temperature": "N/A",
-                "feels_like": "N/A",
-                "humidity": "N/A",
-                "pressure": "N/A",
-                "wind_speed": "N/A",
-                "wind_direction": "N/A",
-                "cloudiness": "N/A",
-                "sunrise": "N/A",
-                "sunset": "N/A",
-                "timestamp": time.time(),
-                "formatted_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            }
-        else:
-            return {
-                "location": location,
-                "success": False,
-                "error": "No OpenWeatherMap API key configured",
-                "forecast_days": forecast_days,
-                "units": units,
-                "forecast": [],
-                "description": "To use this tool, please set the OPENWEATHERMAP_API_KEY environment variable.",
-                "timestamp": time.time(),
-                "formatted_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            }
-            
     def get_status(self) -> Dict[str, Any]:
         """Get additional status information specific to the weather tool."""
         status = super().get_status()

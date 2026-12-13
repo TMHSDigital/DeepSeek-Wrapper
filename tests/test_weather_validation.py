@@ -43,9 +43,12 @@ def test_validation_is_not_repeated_within_the_ttl():
 
 
 def test_rejected_key_is_marked_invalid():
-    tool = _tool()
+    tool = WeatherTool(api_key="a" * 32, use_cache=True, retry_attempts=0)
     with patch(GET, return_value=_response(401)) as get:
-        tool.run(location="Paris")
+        result = tool.run(location="Paris")
+    assert not result.success
+    assert result.error == "Invalid API key for weather service"
+    assert tool.get_cache_stats()["size"] == 0
     assert tool.has_valid_api_key is False
     assert get.call_count == 1  # no weather request with a rejected key
 

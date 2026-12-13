@@ -60,13 +60,17 @@ def test_email_sends_through_smtp_when_not_dry_run(email, monkeypatch):
     server.send_message.assert_called_once()
 
 
-def test_weather_without_key_makes_no_request(monkeypatch):
+@pytest.mark.parametrize("forecast_days", [0, 2])
+def test_weather_without_key_makes_no_request(monkeypatch, forecast_days):
     monkeypatch.delenv("OPENWEATHERMAP_API_KEY", raising=False)
+    tool = WeatherTool()
     with patch("deepseek_wrapper.tools.weather.requests.get") as get:
-        result = WeatherTool().run(location="Paris")
+        result = tool.run(location="Paris", forecast_days=forecast_days)
 
     get.assert_not_called()
-    assert "No OpenWeatherMap API key configured" in str(result.content or result.error)
+    assert not result.success
+    assert result.error == "No OpenWeatherMap API key configured"
+    assert tool.get_cache_stats()["size"] == 0
 
 
 @pytest.mark.parametrize("status, message", [(401, "Invalid API key"), (404, "not found"), (429, "Rate limit")])
