@@ -89,3 +89,17 @@ def test_client_routes_say_the_key_is_missing(keyless, web_client, method, path)
     resp = getattr(web_client, method)(path, **kwargs)
     assert resp.status_code == 503
     assert resp.json()["needs_api_key"] is True
+
+
+def test_key_must_be_sent_as_json(keyless, web_client):
+    resp = web_client.post("/api/deepseek-key", content="api_key=sk-test-0123456789",
+                           headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert resp.status_code == 415
+    assert keyless.client is None
+
+
+@pytest.mark.parametrize("body", ["{not json", "[]", '"sk-test-0123456789"'])
+def test_malformed_key_requests_are_refused(keyless, web_client, body):
+    resp = web_client.post("/api/deepseek-key", content=body, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 400
+    assert keyless.client is None
