@@ -90,6 +90,31 @@ def test_cleanup_removes_only_expired_entries(clock):
     assert tool.run(x="new").content == {"x": "new", "y": 0} and tool.calls == 2
 
 
+def test_cache_stats_count_expired_and_valid_entries(clock):
+    """#144"""
+    tool = _Counter(cache_ttl=60)
+    tool.run(x="old")
+    clock.now += 70
+    tool.run(x="new")
+
+    stats = tool.get_cache_stats()
+    assert (stats["size"], stats["valid_entries"], stats["expired_entries"]) == (2, 1, 1)
+    assert (stats["hits"], stats["misses"]) == (0, 2)
+
+
+def test_run_drops_expired_entries_every_20_misses(clock):
+    """#144: a busy tool's cache does not keep growing with expired results."""
+    tool = _Counter(cache_ttl=60)
+    for i in range(11):
+        tool.run(x=f"old{i}")
+    clock.now += 61
+    for i in range(9):  # the 20th miss triggers the cleanup
+        tool.run(x=f"new{i}")
+
+    assert len(tool.cache) == 9
+    assert tool.get_cache_stats()["expired_entries"] == 0
+
+
 def test_missing_required_parameter_is_refused_without_running():
     tool = _Counter()
     result = tool.run(y=1)
@@ -187,9 +212,9 @@ def test_shared_rate_limit_fails_fast_once_the_limit_is_reached(monkeypatch):
     assert len(tool.request_timestamps) == 2
 
 
-def test_tools_without_a_rate_limit_never_wait(monkeypatch):
-    from deepseek_wrapper.tools import base
-    monkeypatch.setattr(base.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError("slept")))
+def test_tools_without_a_rate_limit_accept_any_number_of_calls():
+    """#144: replaces a check on sleep, which the limiter no longer calls."""
     tool = _Counter()
     for _ in range(100):
-        tool._apply_rate_limit()
+        tool._apply_rate_limit()  # raises RuntimeError when over a limit
+    assert not getattr(tool, "request_timestamps", [])
