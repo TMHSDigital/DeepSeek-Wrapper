@@ -66,4 +66,4 @@ def test_the_stream_sends_the_browsers_zone_to_the_model(web_app, web_client, mo
 
 
 def test_the_page_sends_its_time_zone(web_client):
-    assert "resolvedOptions().timeZone" in web_client.get("/").text
+    assert "resolvedOptions().timeZone" in web_client.page()

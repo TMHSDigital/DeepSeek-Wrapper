@@ -316,7 +316,7 @@ def test_web_search_needs_both_the_key_and_the_engine_id(web_app, monkeypatch):
 
 
 def test_settings_modal_can_save_every_tool_setting(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     for field in ("websearch-engine-id", "wolfram-app-id", "email-smtp-port"):
         assert f'id="{field}"' in page
     script = web_client.get("/static/settings-modal.js").text

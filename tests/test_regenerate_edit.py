@@ -30,7 +30,7 @@ def test_regenerate_replaces_the_last_reply(chat, web_client):
 
     assert sent[-1] == [("user", "first"), ("assistant", "reply 1"), ("user", "second")]
     assert events[-1]["message"]["content"] == "reply 3"
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "reply 2" not in page and "reply 3" in page
     assert page.count(">second<") == 1
 
@@ -42,7 +42,7 @@ def test_edit_replaces_the_last_user_message(chat, web_client):
     stream(user_message="second, fixed", edit="true")
 
     assert sent[-1] == [("user", "first"), ("assistant", "reply 1"), ("user", "second, fixed")]
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "secnod" not in page and "reply 2" not in page and "second, fixed" in page
 
 
@@ -54,7 +54,7 @@ def test_regenerate_without_history_is_refused(chat):
 
 
 def test_chat_page_offers_regenerate_and_edit(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "regenerateLast" in page and "editLast" in page
     assert "'&regenerate=true'" in page and "'&edit=true'" in page

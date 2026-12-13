@@ -85,5 +85,5 @@ def test_generation_settings_are_range_checked(web_client, key, value):
 
 
 def test_settings_modal_has_generation_fields(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     assert 'id="model-temperature"' in page and 'id="model-max-tokens"' in page

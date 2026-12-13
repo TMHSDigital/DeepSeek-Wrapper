@@ -3,7 +3,7 @@ import re
 
 def test_head_script_does_not_touch_body_elements_before_they_exist(web_client):
     """Script in <head> runs before the body is parsed; it must wait for DOMContentLoaded."""
-    page = web_client.get("/").text
+    page = web_client.page()
     head = page.split("</head>", 1)[0]
 
     # Remove DOMContentLoaded handlers, then look for direct lookups of body elements.
@@ -13,7 +13,7 @@ def test_head_script_does_not_touch_body_elements_before_they_exist(web_client):
 
 
 def test_theme_toggle_is_wired_after_its_button(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     button = page.index('id="theme-toggle"')
     wiring = page.index("themeToggle.addEventListener('click'")
@@ -21,7 +21,7 @@ def test_theme_toggle_is_wired_after_its_button(web_client):
 
 
 def test_saving_a_model_refreshes_the_header_indicator(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "async function loadCurrentModel()" in page
 
     # Windows checkouts may have CRLF line endings.
@@ -33,7 +33,7 @@ def test_saving_a_model_refreshes_the_header_indicator(web_client):
 
 
 def test_cdn_assets_are_pinned_with_integrity_hashes(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     tags = re.findall(r"<(?:script|link)\b[^>]*https://cdn\.jsdelivr\.net[^>]*>", page)
     assert len(tags) >= 4
     for tag in tags:
@@ -41,3 +41,14 @@ def test_cdn_assets_are_pinned_with_integrity_hashes(web_client):
         assert 'crossorigin="anonymous"' in tag, tag
     # The npm "highlight.js" package has no browser build at lib/highlight.min.js (404).
     assert "highlight.js@11.9.0/lib/" not in page
+
+
+def test_page_has_no_inline_script_blocks(web_client):
+    """#107: the page's script lives in static files, not in the template."""
+    import re
+
+    html = web_client.get("/").text
+    scripts = re.findall(r"<script\b([^>]*)>", html)
+    assert scripts and all("src=" in attrs for attrs in scripts), scripts
+    for src in re.findall(r'<script src="(/static/[^"]+)"', html):
+        assert web_client.get(src).status_code == 200, src

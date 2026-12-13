@@ -24,7 +24,7 @@ def test_chat_route_uses_the_streaming_call_and_saves_reasoning(web_app, web_cli
     sent = seen[0]
     assert sent[0]["role"] == "system" and "Today is" in sent[0]["content"]
     assert sent[-1] == {"role": "user", "content": "hi"}
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "Hello there" in page
     assert "thinking" in page
 

@@ -31,7 +31,7 @@ def test_streamed_replies_are_kept_across_turns(web_app, web_client, stream_repl
     _stream(web_client, "question one")
     _stream(web_client, "question two")
 
-    page = web_client.get("/").text
+    page = web_client.page()
     for text in ("question one", "first answer", "question two", "second answer"):
         assert text in page
 
@@ -56,7 +56,7 @@ def test_long_conversations_survive_and_cookie_stays_small(web_app, web_client, 
     for i in range(6):
         _stream(web_client, f"message {i} " + "q" * 1500)
 
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "message 0 " in page and "message 5 " in page
     assert len(web_client.cookies.get("session", "")) < 1000
 
@@ -65,7 +65,7 @@ def test_reset_clears_the_conversation(web_app, web_client, stream_replies):
     _stream(web_client, "remember me")
     web_client.post("/reset")
 
-    assert "remember me" not in web_client.get("/").text
+    assert "remember me" not in web_client.page()
 
 
 def test_conversations_are_separate_per_browser(web_app, stream_replies):
@@ -110,7 +110,7 @@ def test_custom_system_prompt_is_sent_first(web_app, web_client, monkeypatch):
 
 
 def test_chat_page_sends_the_saved_system_prompt(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "localStorage.getItem('ds_system_prompt')" in page
     assert "${promptParam}" in page
@@ -136,7 +136,7 @@ def test_new_chat_during_a_reply_stays_empty(web_app, web_client, monkeypatch):
     _stream_with_change_midway(web_app, web_client, monkeypatch,
                                lambda cid: web_app.conversations.save(cid, []))
 
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "old question" not in page
     assert "partial rest" not in page
 
@@ -163,7 +163,7 @@ def test_new_chat_during_a_non_streaming_reply_stays_empty(web_app, web_client, 
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     web_client.post("/chat", data={"user_message": "old question"})
 
-    assert "old question" not in web_client.get("/").text
+    assert "old question" not in web_client.page()
 
 
 def test_message_times_are_stored_as_utc_iso_timestamps(web_app):
@@ -179,7 +179,7 @@ def test_message_times_are_stored_as_utc_iso_timestamps(web_app):
 def test_rendered_messages_carry_their_timestamp(web_app, web_client, stream_replies):
     _stream(web_client, "hi")
 
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert page.count('data-time="20') == 2  # the user message and the reply
 

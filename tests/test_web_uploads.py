@@ -250,14 +250,14 @@ def test_html_uploads_are_still_refused(web_client):
 
 def test_file_input_accepts_what_the_server_accepts(web_app, web_client):
     import re
-    accept = re.search(r'id="file-input"[^>]*accept="([^"]+)"', web_client.get("/").text).group(1).split(",")
+    accept = re.search(r'id="file-input"[^>]*accept="([^"]+)"', web_client.page()).group(1).split(",")
     listed = {a for a in accept if a.startswith(".")}
     assert listed == web_app.ALLOWED_UPLOAD_EXTENSIONS - web_app.IMAGE_UPLOAD_EXTENSIONS
     assert "image/*" in accept
 
 
 def test_page_shows_the_servers_upload_error(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "JSON.parse(xhr.responseText).error" in page
 
 

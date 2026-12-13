@@ -53,7 +53,7 @@ def test_chat_history_is_rendered_as_text(web_app, web_client, monkeypatch):
 
     web_client.post("/chat", data={"user_message": "a < b & <u>c</u>"})
     web_client.post("/upload", files={"file": ("notes <b onclick=x>1.txt", b"hi", "text/plain")})
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "a &lt; b &amp; &lt;u&gt;c&lt;/u&gt;" in page
     assert "<u>c</u>" not in page
@@ -91,7 +91,7 @@ def test_uploads_are_served_with_safe_headers(web_app, tmp_path):
 
 
 def test_chat_page_sanitizes_rendered_markdown(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "dompurify@" in page and 'integrity="sha384-' in page
     assert "container.innerHTML = sanitizeHtml(html);" in page
@@ -165,7 +165,7 @@ def test_replies_cannot_set_element_ids():
 
 
 def test_page_globals_are_declared_before_use(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "window.__activeStream = null;" in page
     assert page.index("window.__activeStream = null;") < page.index("if (window.__activeStream)")
     assert "FORBID_ATTR: ['id', 'name']" in page

@@ -35,7 +35,7 @@ def test_disconnect_stops_upstream_and_keeps_partial_reply(web_app, web_client, 
     assert upstream["closed"] and upstream["sent"] == 3
 
     monkeypatch.setattr(Request, "is_disconnected", lambda self: _false())
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "one two" in page and "Stopped" in page
 
 
@@ -44,7 +44,7 @@ async def _false():
 
 
 def test_chat_page_has_a_stop_control(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "window.__activeStream.stop()" in page
     assert "'Stop generating'" in page

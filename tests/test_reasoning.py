@@ -69,6 +69,6 @@ def test_web_stream_sends_reasoning_separately_and_never_back(web_app, web_clien
     assert all("reasoning" not in m for m in sent[1])
     assert all("step <1>" not in m["content"] for m in sent[1])
 
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "<summary>Reasoning</summary>" in page
     assert "step &lt;1&gt;" in page

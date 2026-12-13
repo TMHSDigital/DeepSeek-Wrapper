@@ -64,9 +64,22 @@ def web_app(tmp_path, monkeypatch):
 
 @pytest.fixture
 def web_client(web_app):
+    import re
+
     from fastapi.testclient import TestClient
 
-    return TestClient(web_app.app, base_url="http://localhost")
+    class PageClient(TestClient):
+        def page(self):
+            """The chat page with the text of its own /static scripts appended.
+
+            The page's script lives in static files, so checks on what the page
+            runs look at those files too.
+            """
+            html = self.get("/").text
+            scripts = re.findall(r'<script src="(/static/[^"]+)"', html)
+            return html + "".join("\n" + self.get(src).text for src in scripts)
+
+    return PageClient(web_app.app, base_url="http://localhost")
 
 
 @pytest.fixture

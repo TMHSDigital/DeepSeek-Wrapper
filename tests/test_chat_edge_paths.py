@@ -44,7 +44,7 @@ def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_
     # The partial text is kept and the error is recorded beside it, not as the answer (#87).
     assert reply["content"] == "".join(e["text"] for e in before_error)
     assert reply["error"] == "upstream down" and reply["stopped"] is True
-    page = web_client.get("/").text
+    page = web_client.page()
     assert "Error communicating with AI: upstream down" in page
 
 
@@ -107,7 +107,7 @@ def test_a_reply_cut_off_at_the_limit_is_marked(web_app, web_client, model):
 
     assert events[-1]["type"] == "complete" and events[-1]["message"]["truncated"] == "length"
     assert _history(web_app)[-1]["truncated"] == "length"
-    assert "cut off before it finished" in web_client.get("/").text
+    assert "cut off before it finished" in web_client.page()
 
 
 def test_tools_used_are_saved_and_shown_under_the_reply(web_app, web_client, model):
@@ -119,7 +119,7 @@ def test_tools_used_are_saved_and_shown_under_the_reply(web_app, web_client, mod
     events = _events(web_client.get("/chat/stream", params={"user_message": "weather?"}))
 
     assert events[-1]["message"]["tools"] == [{"name": "weather", "arguments": {"location": "Paris"}, "success": True}]
-    assert "Tools used: weather(location: Paris) ok" in web_client.get("/").text
+    assert "Tools used: weather(location: Paris) ok" in web_client.page()
 
 
 def test_token_usage_is_summed_and_shown(web_app, web_client, model):
@@ -131,7 +131,7 @@ def test_token_usage_is_summed_and_shown(web_app, web_client, model):
     events = _events(web_client.get("/chat/stream", params={"user_message": "go"}))
 
     assert events[-1]["message"]["usage"] == {"prompt_tokens": 1300, "completion_tokens": 45}
-    assert "1,345 tokens (1,300 in, 45 out)" in web_client.get("/").text
+    assert "1,345 tokens (1,300 in, 45 out)" in web_client.page()
 
 
 def test_no_fixed_delay_before_the_reply(web_app, web_client, model, monkeypatch):

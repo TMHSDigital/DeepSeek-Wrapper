@@ -59,7 +59,7 @@ def test_config_file_is_read_once_until_it_changes(tmp_path, monkeypatch):
 
 
 def test_chat_page_throttles_streaming_renders(web_client):
-    page = web_client.get("/").text
+    page = web_client.page()
 
     assert "requestAnimationFrame" in page
     assert "renderMarkdown(target.dataset.fullContent || '', { highlight: false })" in page
