@@ -66,3 +66,37 @@ def test_no_deprecated_ast_nodes_are_used(calc):
 
 def test_constants(calc):
     assert calc.run(expression="tau / 2").content["result"] == pytest.approx(math.pi)
+
+
+def test_expression_length_is_capped(calc):
+    at_limit = "1" + "+1" * 249  # 499 characters
+    assert calc.run(expression=at_limit).content["result"] == 250
+
+    result = calc.run(expression=at_limit + "+1")  # 501 characters
+    assert not result.success
+    assert "too long" in result.error
+
+
+def test_large_bases_cannot_be_raised_to_a_power(calc):
+    assert calc.run(expression="10000000000 ** 2").success  # 1e10 is allowed
+
+    result = calc.run(expression="10000000001 ** 2")
+    assert not result.success
+    assert "Base too large" in result.error
+
+
+@pytest.mark.parametrize("expression", [
+    "(1).real",
+    "abs.__class__",
+    "[1, 2][0]",
+    "(lambda: 1)()",
+    "[x for x in (1, 2)]",
+    "1 if 1 else 2",
+    "{1: 2}",
+    "sqrt(16).__class__",
+])
+def test_anything_but_arithmetic_is_refused(calc, expression):
+    result = calc.run(expression=expression)
+
+    assert not result.success
+    assert "Unsupported" in result.error
