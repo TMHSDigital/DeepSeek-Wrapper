@@ -4,6 +4,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-13
+
+### Breaking changes
+
+- Tools with a per-minute rate limit (weather, web search, Wolfram Alpha) now return a failed result straight away when the limit is reached, saying how long to wait, instead of pausing the call for up to a minute. Callers that relied on the wait should retry after the time given. (4312a42)
+- The weather tool returns a failed result when no OpenWeatherMap key is set or the key is rejected, instead of a successful result holding an error and "N/A" values. (#35)
+
+### Features
+
+- Terminal commands: `deepseek-wrapper ask` answers one prompt (piped text is included; `--json` and `--no-stream` available) and `deepseek-wrapper chat` is an interactive chat with `/reset` and `/exit`. (#149)
+- Saved system prompts: a Prompt menu in the top bar switches between the default prompt and named prompts, managed in Settings. (#150)
+- Import a conversation from a JSON export to continue it later; "Export Conversation (JSON)" is in the command palette. (#152)
+- The web UI starts without `DEEPSEEK_API_KEY` and asks for the key on the page. (#134)
+- `GET /healthz` (and `?deep=1` to check the DeepSeek API) for containers and load balancers; the Docker image has a `HEALTHCHECK`. (#151)
+- A reply says when the oldest messages of a long chat were not sent to the model because of `MAX_CONTEXT_TOKENS`. (#148)
+- Token usage shows prompt tokens served from DeepSeek's context cache. (#153)
+- The Wolfram Alpha tool retries once after a timeout, a dropped connection or a server error. (4312a42)
+
+### Fixes
+
+- Settings opens again, including in browsers that kept an older copy of the page scripts: static files now load from versioned URLs. (#31)
+- Saving Settings with an empty system prompt no longer stores a generic prompt in place of the server's default. (#107)
+- The Model tab no longer says model selection is not functional. (8529a01)
+
+### Documentation
+
+- `LICENSE` now holds the complete Apache-2.0 text. (#20, #25)
+
+### Internal
+
+- The page scripts live in static files instead of the template, and page preferences are read through one table. (#107)
+- The weather, web search and Wolfram Alpha tools share one retry loop. (#105)
+- More tests for sync streaming errors, the tool cache, config files, exports, request and upload checks, and the calculator. (#143, #144, #145, #146)
+
 ## [0.3.0] - 2026-12-13
 
 ### Breaking changes
@@ -155,6 +189,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.4.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.4.0
 [0.3.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.3.0
 [0.2.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.1
 [0.2.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.0
