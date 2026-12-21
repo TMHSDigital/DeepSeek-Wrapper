@@ -42,7 +42,7 @@ def test_page_does_not_ask_when_a_key_is_set(web_client):
 
 
 def test_chat_without_a_key_explains_what_to_do(keyless, web_client):
-    resp = web_client.get("/chat/stream", params={"user_message": "hi"})
+    resp = web_client.post("/chat/stream", json={"user_message": "hi"})
     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "error"
     assert "No DeepSeek API key is set" in events[-1]["error"]

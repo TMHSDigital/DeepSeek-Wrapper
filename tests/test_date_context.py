@@ -35,7 +35,7 @@ def test_system_prompt_is_identical_across_requests(web_app, web_client, monkeyp
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     for text in ("one", "two"):
-        body = web_client.get("/chat/stream", params={"user_message": text}).text
+        body = web_client.post("/chat/stream", json={"user_message": text}).text
         assert json.loads(body.strip().splitlines()[-1][6:])["type"] == "complete"
     assert prompts[0] == prompts[1]
 
@@ -59,8 +59,8 @@ def test_the_stream_sends_the_browsers_zone_to_the_model(web_app, web_client, mo
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    web_client.get("/chat/stream", params={"user_message": "hi", "tz": "America/Los_Angeles"})
-    web_client.get("/chat/stream", params={"user_message": "hi", "tz": "<script>"})
+    web_client.post("/chat/stream", json={"user_message": "hi", "tz": "America/Los_Angeles"})
+    web_client.post("/chat/stream", json={"user_message": "hi", "tz": "<script>"})
     assert "America/Los_Angeles" in prompts[0]
     assert "server time zone" in prompts[1]  # an invalid zone is ignored
 

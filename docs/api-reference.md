@@ -434,7 +434,7 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | ✓ | POST | `/chat` |
 | ✓ | POST | `/reset` |
 | ✓ | POST | `/upload` |
-| ✓ | GET | `/chat/stream` |
+| ✓ | POST | `/chat/stream` |
 | ✓ | POST | `/save_api_keys` |
 | ✓ | POST | `/api/save-api-keys` |
 | ✓ | GET | `/api/key-status` |
@@ -455,9 +455,21 @@ This section documents the actual FastAPI endpoints exposed by the app and marks
 | X | GET/POST/DELETE | `/api/conversations*` |
 | X | GET/POST/DELETE | `/api/webhooks*` |
 
-### Streaming chat (✓ GET `/chat/stream`)
+### Streaming chat (✓ POST `/chat/stream`)
 
-Server-Sent Events stream of assistant output. Message types:
+Server-Sent Events stream of assistant output. The request is a JSON body (`Content-Type: application/json`,
+415 otherwise), so the message and system prompt never appear in the URL, access logs or browser history:
+
+```json
+{ "user_message": "hello", "system_prompt": "Answer like a pirate.", "tz": "Europe/Berlin" }
+{ "regenerate": true }
+{ "user_message": "fixed version", "edit": true }
+```
+
+The chat page reads the stream with `fetch()` (`EventSource` can only send GET) and stops it by aborting the
+request. `GET /chat/stream` is not accepted (405). Requests from other sites are refused (403).
+
+Message types:
 
 ```json
 { "type": "user_msg_received", "message": {"role":"user","content":"...","id":"...","timestamp":"2026-12-12T10:00:00Z"} }
@@ -479,14 +491,16 @@ same before the reply). Timestamps are ISO 8601 in
 UTC. When the client closes the stream (Stop), no `complete` is sent and the partial reply is saved with
 `stopped: true`; after an `error` event the partial reply is saved with `stopped: true` and `error`.
 
-Query params:
-- `user_message`: the message to answer. Optional when the last stored message is an unanswered user message
-  (it is answered), or with `regenerate=true`.
-- `system_prompt`: optional
-- `regenerate=true`: drop the last exchange and answer its user message again
-- `edit=true`: replace the last user message with `user_message` and answer it
+Body fields:
+- `user_message`: the message to answer, at most 200,000 characters. Optional when the last stored message is an
+  unanswered user message (it is answered), or with `regenerate: true`.
+- `system_prompt`: optional, at most 200,000 characters
+- `regenerate: true`: drop the last exchange and answer its user message again
+- `edit: true`: replace the last user message with `user_message` and answer it
+- `tz`: optional IANA time zone of the reader, so the model's "today" is the reader's date
 
-Errors before the stream starts (nothing to regenerate, no message) are JSON responses with status 400 or 500.
+Errors before the stream starts (malformed body, message too long, nothing to regenerate, no message) are JSON
+responses `{"error": "..."}` with status 400, 413, 415 or 500.
 
 ### Settings and status routes
 

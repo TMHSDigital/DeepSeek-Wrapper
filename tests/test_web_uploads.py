@@ -105,7 +105,7 @@ def test_uploaded_file_text_reaches_the_model(web_app, web_client, monkeypatch):
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    stream = web_client.get("/chat/stream", params={"user_message": "Summarize the file"})
+    stream = web_client.post("/chat/stream", json={"user_message": "Summarize the file"})
     events = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "complete"
 
@@ -128,7 +128,7 @@ def _model_file_message(web_app, web_client, monkeypatch, body):
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    stream = web_client.get("/chat/stream", params={"user_message": "What is the last line?"})
+    stream = web_client.post("/chat/stream", json={"user_message": "What is the last line?"})
     events = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "complete"
     [msg] = [m["content"] for m in seen if m["role"] == "user" and m["content"].startswith("[File: long.txt]")]

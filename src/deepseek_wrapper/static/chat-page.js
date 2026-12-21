@@ -289,22 +289,33 @@
         if (!regenerate) input.value = '';
         autoResizeTextarea(input); // Reset height after clearing
         
-        // Encode user_message for URL query parameter
-        const encodedUserMessage = encodeURIComponent(userMessageValue);
-
+        // The message and system prompt travel in the POST body, never in the
+        // URL, so they stay out of access logs and browser history.
+        const streamBody = { user_message: userMessageValue };
         // Send the custom system prompt from Settings, if one is set
         const systemPrompt = getPref('ds_system_prompt').trim();
-        const promptParam = systemPrompt ? `&system_prompt=${encodeURIComponent(systemPrompt)}` : '';
-        const modeParam = regenerate ? '&regenerate=true' : (editing ? '&edit=true' : '');
-
-        // Create and handle the EventSource for streaming
+        if (systemPrompt) streamBody.system_prompt = systemPrompt;
+        if (regenerate) streamBody.regenerate = true;
+        if (editing) streamBody.edit = true;
         // The reader's time zone, so the model's "today" is the reader's date.
-        let tzParam = '';
-        try { tzParam = '&tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch (_) {}
-        const eventSource = new EventSource(`/chat/stream?user_message=${encodedUserMessage}${promptParam}${modeParam}${tzParam}&_=${Date.now()}`, {
-            withCredentials: true
+        try {
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (tz) streamBody.tz = tz;
+        } catch (_) {}
+
+        // fetch() and a stream reader, not EventSource: EventSource can only
+        // make GET requests, which would put the message in the URL.
+        const abortController = new AbortController();
+        const streamRequest = fetch('/chat/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+            body: JSON.stringify(streamBody),
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: abortController.signal
         });
-        
+        let streamFinished = false;  // a 'complete' or 'error' event arrived
+
         let assistantMsgElement = null;
         let contextNote = '';  // set when older messages were not sent to the model
         let currentAssistantBubble = null;
@@ -318,8 +329,8 @@
 
         window.__activeStream = {
             stop() {
-                // Closing the stream tells the server to stop; it keeps the partial reply.
-                eventSource.close();
+                // Aborting the request tells the server to stop; it keeps the partial reply.
+                abortController.abort();
                 if (assistantMsgElement) {
                     const partial = assistantMsgElement.dataset.fullContent || '';
                     try {
@@ -350,10 +361,8 @@
             }
         };
         
-        eventSource.addEventListener('message', function(e) {
+        function handleStreamEvent(data) {
             try {
-                const data = JSON.parse(e.data);
-                
                 switch(data.type) {
                     case 'user_msg_received':
                         maybeInsertDateSeparator(chatHistory, Date.now());
@@ -481,7 +490,7 @@
                         break;
                         
                     case 'complete':
-                        eventSource.close();
+                        streamFinished = true;
                         if (assistantMsgElement) {
                             // Use the accumulated content for final rendering (more reliable)
                             const finalContent = data.message.content || assistantMsgElement.dataset.fullContent || '';
@@ -568,7 +577,7 @@
                         break;
                         
                     case 'error':
-                        eventSource.close();
+                        streamFinished = true;
                         const errorBanner = document.createElement('div');
                         errorBanner.className = 'error-banner';
                         errorBanner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> ${escapeHtml(data.error)}`;
@@ -596,18 +605,60 @@
             } catch (error) {
                 console.error("Error processing event:", error);
             }
-        });
-        
-        eventSource.addEventListener('error', function(e) {
-            console.error('EventSource error:', e);
-            eventSource.close();
+        }
+
+        function connectionFailed(message) {
             endStream();
             focusInput();
             const errorBanner = document.createElement('div');
             errorBanner.className = 'error-banner';
-            errorBanner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> Connection error. Please try again.`;
+            errorBanner.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> ${escapeHtml(message)}`;
             document.querySelector('.chat-container').appendChild(errorBanner);
             setTimeout(() => errorBanner.remove(), 5000);
+        }
+
+        // Read the Server-Sent Events from the response body, one event at a time.
+        streamRequest.then(async (response) => {
+            if (!response.ok) {
+                let message = 'Connection error. Please try again.';
+                try {
+                    const err = await response.json();
+                    if (typeof err.error === 'string') message = err.error;
+                } catch (_) {}
+                connectionFailed(message);
+                return;
+            }
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+                let boundary;
+                while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+                    const eventText = buffer.slice(0, boundary);
+                    buffer = buffer.slice(boundary + 2);
+                    const data = eventText.split('\n')
+                        .filter(line => line.startsWith('data:'))
+                        .map(line => line.slice(5).replace(/^ /, ''))
+                        .join('\n');
+                    if (!data) continue;
+                    let event;
+                    try { event = JSON.parse(data); } catch (error) {
+                        console.error('Error processing event:', error);
+                        continue;
+                    }
+                    handleStreamEvent(event);
+                }
+            }
+            // The server closed the stream without saying it was done.
+            if (!streamFinished) throw new Error('stream ended early');
+        }).catch((error) => {
+            // Stop aborts the request on purpose; that is not a failure.
+            if (error.name === 'AbortError' || streamFinished) return;
+            console.error('Chat stream error:', error);
+            connectionFailed('Connection error. Please try again.');
         });
     }
     

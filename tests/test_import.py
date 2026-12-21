@@ -21,7 +21,7 @@ def _import(client, payload, **kwargs):
 
 
 def test_export_then_import_round_trips_the_conversation(web_app, web_client, model):
-    web_client.get("/chat/stream", params={"user_message": "first question"})
+    web_client.post("/chat/stream", json={"user_message": "first question"})
     exported = web_client.get("/api/export?format=json").json()
     web_client.post("/reset")
     assert "first question" not in web_client.get("/").text
@@ -41,7 +41,7 @@ def test_export_then_import_round_trips_the_conversation(web_app, web_client, mo
 
 def test_imported_conversation_can_be_continued(web_app, web_client, model):
     _import(web_client, [{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "reply"}])
-    resp = web_client.get("/chat/stream", params={"user_message": "next"})
+    resp = web_client.post("/chat/stream", json={"user_message": "next"})
     assert '"type": "complete"' in resp.text
     assert [m["content"] for m in web_client.get("/api/export?format=json").json()] == \
         ["earlier", "reply", "next", "the answer"]

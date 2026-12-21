@@ -37,7 +37,7 @@ def test_stream_and_chat_send_the_same_messages(web_app, web_client, monkeypatch
 
     web_client.post("/chat", data={"user_message": "first"})
     web_client.post("/reset")
-    web_client.get("/chat/stream", params={"user_message": "first"})
+    web_client.post("/chat/stream", json={"user_message": "first"})
     assert seen[0] == seen[1]
 
 

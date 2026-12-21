@@ -28,7 +28,7 @@ def test_disconnect_stops_upstream_and_keeps_partial_reply(web_app, web_client, 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
     monkeypatch.setattr(Request, "is_disconnected", disconnected_after_two)
 
-    events = _events(web_client.get("/chat/stream", params={"user_message": "count"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "count"}))
 
     assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == ["one ", "two "]
     assert not any(e["type"] == "complete" for e in events)
@@ -56,7 +56,7 @@ import pytest
 
 
 def _request(session):
-    scope = {"type": "http", "method": "GET", "path": "/chat/stream", "headers": [],
+    scope = {"type": "http", "method": "POST", "path": "/chat/stream", "headers": [],
              "query_string": b"", "session": session}
     return Request(scope)
 
@@ -65,7 +65,7 @@ async def _open_stream(web_app, session, **params):
     args = dict(user_message=None, system_prompt=None,
                 regenerate=False, edit=False, tz=None)
     args.update(params)
-    response = await web_app.chat_stream(_request(session), **args)
+    response = await web_app.open_chat_stream(_request(session), web_app.ChatStreamRequest(**args))
     return response.body_iterator
 
 
@@ -155,6 +155,5 @@ async def test_without_a_message_after_a_reply_is_refused(web_app, upstream):
     session = {}
     gen = await _open_stream(web_app, session, user_message="question")
     [e async for e in gen]
-    response = await web_app.chat_stream(_request(session), user_message=None, system_prompt=None,
-                                         regenerate=False, edit=False, tz=None)
+    response = await web_app.open_chat_stream(_request(session), web_app.ChatStreamRequest())
     assert response.status_code == 400

@@ -34,7 +34,7 @@ def model(web_app, monkeypatch):
 @pytest.mark.parametrize("before_error", [[], [{"type": "content", "text": "half "}]])
 def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_error):
     model["events"] = before_error + [DeepSeekAPIError("upstream down", status_code=503)]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "hi"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "hi"}))
 
     assert events[-1] == {"type": "error", "error": "upstream down"}
     assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == [e["text"] for e in before_error]
@@ -50,24 +50,24 @@ def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_
 
 def test_a_failed_reply_is_not_sent_back_to_the_model(web_app, web_client, model):
     model["events"] = [DeepSeekAPIError("upstream down", status_code=503)]
-    web_client.get("/chat/stream", params={"user_message": "hi"})
+    web_client.post("/chat/stream", json={"user_message": "hi"})
     messages = web_app.build_api_messages(_history(web_app))
     assert [m["content"] for m in messages[1:]] == ["hi"]
 
 
 def test_edit_without_a_message_is_refused(web_app, web_client, model):
     model["events"] = [{"type": "content", "text": "answer"}]
-    web_client.get("/chat/stream", params={"user_message": "first"})
+    web_client.post("/chat/stream", json={"user_message": "first"})
     before = _history(web_app)
 
-    resp = web_client.get("/chat/stream", params={"edit": "true"})
+    resp = web_client.post("/chat/stream", json={"edit": "true"})
 
     assert resp.status_code == 400
     assert _history(web_app) == before
 
 
 def test_no_message_and_no_history_is_refused(web_client, model):
-    resp = web_client.get("/chat/stream")
+    resp = web_client.post("/chat/stream", json={})
 
     assert resp.status_code == 400
 
@@ -75,7 +75,7 @@ def test_no_message_and_no_history_is_refused(web_client, model):
 def test_answer_extraction_replaces_the_streamed_text(web_app, web_client, model):
     update_config("extract_answer_only", True)
     model["events"] = [{"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "q"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "q"}))
 
     assert {"type": "replace_content", "content": "42"} in events
     assert _history(web_app)[-1]["content"] == "42"
@@ -85,7 +85,7 @@ def test_no_answer_extraction_when_reasoning_is_separate(web_app, web_client, mo
     update_config("extract_answer_only", True)
     model["events"] = [{"type": "reasoning", "text": "thinking"},
                        {"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "q"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "q"}))
 
     assert not any(e["type"] == "replace_content" for e in events)
     assert _history(web_app)[-1]["content"] == "Let me think.\n\nAnswer: 42"
@@ -103,7 +103,7 @@ def test_post_chat_error_is_shown_and_stored(web_app, web_client, model):
 
 def test_a_reply_cut_off_at_the_limit_is_marked(web_app, web_client, model):
     model["events"] = [{"type": "content", "text": "Half an answer"}, {"type": "finish", "reason": "length"}]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "write a lot"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "write a lot"}))
 
     assert events[-1]["type"] == "complete" and events[-1]["message"]["truncated"] == "length"
     assert _history(web_app)[-1]["truncated"] == "length"
@@ -116,7 +116,7 @@ def test_tools_used_are_saved_and_shown_under_the_reply(web_app, web_client, mod
         {"type": "tool_result", "name": "weather", "success": True},
         {"type": "content", "text": "Sunny."},
     ]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "weather?"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "weather?"}))
 
     assert events[-1]["message"]["tools"] == [{"name": "weather", "arguments": {"location": "Paris"}, "success": True}]
     assert "Tools used: weather(location: Paris) ok" in web_client.page()
@@ -128,7 +128,7 @@ def test_token_usage_is_summed_and_shown(web_app, web_client, model):
         {"type": "content", "text": "Done."},
         {"type": "usage", "prompt_tokens": 1200, "completion_tokens": 40},
     ]
-    events = _events(web_client.get("/chat/stream", params={"user_message": "go"}))
+    events = _events(web_client.post("/chat/stream", json={"user_message": "go"}))
 
     assert events[-1]["message"]["usage"] == {"prompt_tokens": 1300, "completion_tokens": 45}
     assert "1,345 tokens (1,300 in, 45 out)" in web_client.page()
@@ -144,14 +144,14 @@ def test_no_fixed_delay_before_the_reply(web_app, web_client, model, monkeypatch
 
     monkeypatch.setattr(web_app.asyncio, "sleep", recording_sleep)
     model["events"] = [{"type": "content", "text": "hi"}]
-    _events(web_client.get("/chat/stream", params={"user_message": "hello"}))
+    _events(web_client.post("/chat/stream", json={"user_message": "hello"}))
     assert all(d == 0 for d in delays)
 
 
 def test_export_from_server_history(web_app, web_client, model):
     model["events"] = [{"type": "reasoning", "text": "thinking"},
                        {"type": "content", "text": "```py\nprint(1)\n```"}]
-    web_client.get("/chat/stream", params={"user_message": "code?"})
+    web_client.post("/chat/stream", json={"user_message": "code?"})
 
     md = web_client.get("/api/export?format=md")
     assert md.status_code == 200 and "attachment" in md.headers["content-disposition"]
@@ -176,7 +176,7 @@ def test_export_lists_uploads_by_name_without_their_text(web_client):
 def test_export_keeps_the_error_of_a_failed_reply(web_client, model):
     """#146"""
     model["events"] = [{"type": "content", "text": "partial "}, RuntimeError("upstream timed out")]
-    web_client.get("/chat/stream", params={"user_message": "hi"})
+    web_client.post("/chat/stream", json={"user_message": "hi"})
 
     md = web_client.get("/api/export?format=md").text
     assert "partial" in md

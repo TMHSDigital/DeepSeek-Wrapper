@@ -126,11 +126,10 @@ def test_other_same_site_addresses_are_not_images(source):
     assert "<img" not in render_markdown(source)
 
 
-def test_chat_stream_refuses_non_eventsource_requests(web_client):
-    for dest in ("image", "document", "iframe"):
-        resp = web_client.get("/chat/stream", params={"user_message": "x"},
-                              headers={"sec-fetch-dest": dest, "sec-fetch-site": "same-origin"})
-        assert resp.status_code == 403
+def test_chat_stream_cannot_be_opened_by_a_get(web_client):
+    # An image, link or frame can only make a GET; the stream answers only POST.
+    resp = web_client.get("/chat/stream", params={"user_message": "x", "edit": "true"})
+    assert resp.status_code == 405
 
 
 def test_pages_limit_image_sources(web_client):

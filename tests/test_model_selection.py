@@ -4,7 +4,7 @@ from deepseek_wrapper.config_manager import load_config
 
 
 def _stream(client, message):
-    resp = client.get("/chat/stream", params={"user_message": message})
+    resp = client.post("/chat/stream", json={"user_message": message})
     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "complete"
 

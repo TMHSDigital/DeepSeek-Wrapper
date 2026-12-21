@@ -71,7 +71,7 @@ def test_generation_settings_are_saved_and_used(web_app, web_client, monkeypatch
 
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
-    web_client.get("/chat/stream", params={"user_message": "hi"})
+    web_client.post("/chat/stream", json={"user_message": "hi"})
     assert seen["temperature"] == 0.2 and seen["max_tokens"] == 4000
 
 

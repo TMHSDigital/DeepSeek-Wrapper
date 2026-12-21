@@ -49,7 +49,7 @@ def model(web_app, monkeypatch):
 
 
 def _complete(client):
-    resp = client.get("/chat/stream", params={"user_message": "q"})
+    resp = client.post("/chat/stream", json={"user_message": "q"})
     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
     assert events[-1]["type"] == "complete"
     return events[-1]["message"]

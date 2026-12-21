@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request, Form, UploadFile, File, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
@@ -81,7 +82,6 @@ def allowed_hosts():
 
 # Requests that change state must come from this app's own pages.
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-STATEFUL_GET_PATHS = {"/chat/stream"}
 
 
 def is_cross_site(request: Request) -> bool:
@@ -103,12 +103,8 @@ CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:"
 
 @app.middleware("http")
 async def reject_cross_site_requests(request: Request, call_next):
-    if (request.method not in SAFE_METHODS or request.url.path in STATEFUL_GET_PATHS) and is_cross_site(request):
+    if request.method not in SAFE_METHODS and is_cross_site(request):
         return JSONResponse({"error": "Cross-site request refused"}, status_code=403)
-    # The chat stream is opened by the page's EventSource (destination "empty"),
-    # never by an image, a link or a frame.
-    if request.url.path in STATEFUL_GET_PATHS and request.headers.get("sec-fetch-dest") not in (None, "empty"):
-        return JSONResponse({"error": "Request refused"}, status_code=403)
     response = await call_next(request)
     response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     if request.url.path.startswith("/static/"):
@@ -972,15 +968,58 @@ async def stream_reply_events(messages):
             yield event
 
 
-@app.get("/chat/stream")
-async def chat_stream(request: Request, user_message: str = None, system_prompt: str = Query(None),
-                      regenerate: bool = Query(False), edit: bool = Query(False), tz: str = Query(None)):
+# Longest message or system prompt the chat stream accepts (the same as an imported message).
+MAX_MESSAGE_CHARS = 200_000
+# Largest POST /chat/stream body: a message and a system prompt at their limits, JSON-escaped.
+MAX_STREAM_BODY_BYTES = 4 * 1024 * 1024
+
+
+class ChatStreamRequest(BaseModel):
+    """JSON body of POST /chat/stream."""
+
+    user_message: Optional[str] = Field(None, max_length=MAX_MESSAGE_CHARS)
+    system_prompt: Optional[str] = Field(None, max_length=MAX_MESSAGE_CHARS)
+    regenerate: bool = False
+    edit: bool = False
+    tz: Optional[str] = Field(None, max_length=100)
+
+
+@app.post("/chat/stream")
+async def chat_stream(request: Request):
     """Stream chat responses using Server-Sent Events.
+
+    The message and system prompt arrive in a JSON body, never in the URL,
+    so they stay out of access logs, proxy logs and browser history. Only
+    ``application/json`` is accepted, which a plain HTML form on another site
+    cannot send.
+    """
+    if not is_json_request(request):
+        return JSONResponse({"error": "Expected application/json"}, status_code=415)
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_STREAM_BODY_BYTES:
+        return JSONResponse({"error": "The message is too long"}, status_code=413)
+    raw = await request.body()
+    if len(raw) > MAX_STREAM_BODY_BYTES:
+        return JSONResponse({"error": "The message is too long"}, status_code=413)
+    try:
+        body = ChatStreamRequest.model_validate_json(raw or b"{}")
+    except ValidationError as exc:
+        too_long = any(e.get("type") == "string_too_long" for e in exc.errors())
+        error = (f"The message is longer than {MAX_MESSAGE_CHARS:,} characters" if too_long
+                 else "Expected a JSON object with user_message, system_prompt, regenerate, edit and tz")
+        return JSONResponse({"error": error}, status_code=400)
+    return await open_chat_stream(request, body)
+
+
+async def open_chat_stream(request: Request, body: ChatStreamRequest):
+    """Answer ``body`` as a Server-Sent Events stream.
 
     ``regenerate=true`` drops the last exchange and answers its user message
     again; ``edit=true`` replaces the last user message with ``user_message``
     (dropping the reply to it) and answers that.
     """
+    user_message, system_prompt = body.user_message, body.system_prompt
+    regenerate, edit, tz = body.regenerate, body.edit, body.tz
     try:
         history = load_history(request)
         if regenerate or edit:
@@ -991,7 +1030,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
             if regenerate:
                 user_message = history[last_user]["content"]
             elif not user_message:
-                return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
+                return JSONResponse({"error": "No message provided"}, status_code=400)
             # Drop the exchange being redone, but keep files uploaded after it:
             # the page still shows them and the model should still see them.
             history = history[:last_user] + [m for m in history[last_user + 1:] if is_upload_message(m)]
@@ -1001,7 +1040,7 @@ async def chat_stream(request: Request, user_message: str = None, system_prompt:
                 user_message = history[-1]["content"]
                 history = history[:-1]
             else:
-                return JSONResponse({"error": "No message provided in query parameters"}, status_code=400)
+                return JSONResponse({"error": "No message provided"}, status_code=400)
         
         formatted_history, left_out = build_api_messages_counted(history, system_prompt,
                                                                   user_tz=valid_time_zone(tz))

@@ -20,7 +20,7 @@ def model(web_app, monkeypatch):
 
 
 def _events(client, message):
-    resp = client.get("/chat/stream", params={"user_message": message})
+    resp = client.post("/chat/stream", json={"user_message": message})
     return [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
 
 
