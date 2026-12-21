@@ -459,3 +459,34 @@ def test_streamed_reply_shows_cache_hits(live_server, web_app, monkeypatch):
         browser.close()
 
     assert note == "1,345 tokens (1,300 in, 1,100 from cache, 45 out)"
+
+
+def test_stop_button_stops_a_reply_while_the_message_box_is_empty(page, web_app, monkeypatch):
+    # The message box is required and is emptied on send; the Stop button
+    # must still work instead of being blocked by form validation.
+    finished = []
+
+    async def slow_events(messages, **kwargs):
+        import asyncio
+
+        for i in range(200):
+            yield {"type": "content", "text": f"chunk{i} "}
+            await asyncio.sleep(0.05)
+        finished.append(True)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", slow_events)
+    page.fill("#user_message", "count slowly")
+    page.click("#send-btn")
+    page.wait_for_function("document.getElementById('chat-history').innerText.includes('chunk2')",
+                           timeout=15000)
+    assert page.input_value("#user_message") == ""
+
+    page.click("#send-btn")
+
+    page.wait_for_function("!window.__activeStream", timeout=5000)
+    history = page.inner_text("#chat-history")
+    assert "Stopped" in history
+    assert "chunk199" not in history
+    assert page.get_attribute("#send-btn", "aria-label") == "Send message"
+    assert finished == []
+    assert page.errors == []

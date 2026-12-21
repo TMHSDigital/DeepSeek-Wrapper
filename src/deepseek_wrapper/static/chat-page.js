@@ -171,6 +171,16 @@
         btn.dataset.streaming = streaming ? 'true' : 'false';
     }
 
+    // While a reply streams, the Stop button stops it here, on click: the
+    // message box is required and is empty by then, so the browser's form
+    // validation would block the submit that would otherwise call sendChat().
+    document.addEventListener('click', function(e) {
+        if (!window.__activeStream) return;
+        if (!(e.target instanceof Element) || !e.target.closest('#send-btn')) return;
+        e.preventDefault();
+        window.__activeStream.stop();
+    });
+
     document.addEventListener('keydown', function(e) {
         if (e.key !== 'Escape') return;
         if (window.__activeStream) {
