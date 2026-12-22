@@ -871,7 +871,10 @@ async def chat_page(request: Request, error=None):
 
 
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
+async def home(request: Request, new: bool = Query(False)):
+    """The browser's open chat, or an empty one with ``?new=1``."""
+    if new:
+        open_conversation(request, uuid.uuid4().hex)
     return await chat_page(request)
 
 
@@ -957,8 +960,9 @@ async def reset(request: Request):
         conversations.forget(cid)
     except ChatNotFound:
         pass  # already gone, for example deleted in another tab
-    open_conversation(request, uuid.uuid4().hex)
-    return RedirectResponse("/", status_code=303)
+    # The address asks for the empty chat, not the session cookie: a late answer to the
+    # page being left could write the old chat back into that cookie.
+    return RedirectResponse("/?new=1", status_code=303)
 
 
 def chat_retention_days():

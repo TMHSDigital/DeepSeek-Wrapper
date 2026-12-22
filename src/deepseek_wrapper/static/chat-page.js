@@ -143,6 +143,7 @@
     document.addEventListener('DOMContentLoaded', function() {
         const chat = document.getElementById('chat-history');
         if ('chatSaved' in document.body.dataset) markChatSaved();
+        else if (window.location.search) history.replaceState(null, '', '/');  // a reload must not ask for a new chat again
         localizeRenderedMessages(chat);
         syncDateSeparators(chat);
         // Replies rendered by the server get the same code-block controls.
@@ -153,6 +154,7 @@
         // Images and fonts that load late change the height; stay at the end.
         chat.addEventListener('load', () => { if (following) scrollToLatest(); }, true);
         window.addEventListener('resize', () => { if (following) scrollToLatest(); });
+        document.fonts?.ready.then(() => { if (following) scrollToLatest(); });
         document.getElementById('scroll-bottom').addEventListener('click', scrollToLatest);
         chat.addEventListener('click', event => { if (event.target.closest('.retry-btn')) retryLast(); });
         refreshLastMessageActions();
@@ -310,7 +312,7 @@
         const input = document.getElementById('user_message');
         window.__pendingEdit = false;
         input.value = '';
-        input.placeholder = 'Ask anything';
+        input.placeholder = 'Write a message';
         autoResizeTextarea(input);
     }
 

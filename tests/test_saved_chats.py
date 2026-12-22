@@ -342,3 +342,18 @@ def test_visitors_through_a_proxy_on_this_computer_get_no_saved_chats(web_app, h
     local = TestClient(web_app.app, base_url="http://localhost", client=("127.0.0.1", 50000))
     assert local.get("/api/conversations").json()["available"] is True
     assert local.get("/api/conversations", headers={header: "203.0.113.9"}).json()["available"] is False
+
+
+def test_new_chat_is_empty_even_if_a_late_answer_restores_the_old_cookie(web_app, local):
+    client = local()
+    _ask(client, "old question")
+    old_cookies = dict(client.cookies)
+    answer = client.post("/reset", follow_redirects=False)
+    client.cookies.clear()
+    client.cookies.update(old_cookies)
+
+    page = client.get(answer.headers["location"]).text
+
+    assert "old question" not in page
+    [saved] = _chats(client)
+    assert saved["id"] not in page
