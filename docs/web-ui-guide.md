@@ -8,7 +8,7 @@
   light and dark switch and More (export, import, all commands)
 - **Message box**: Attach, the model, the system prompt for the next message, and Send
 
-On a phone the sidebar is behind the **Chats** button at the top.
+On a phone the sidebar is behind the button at the top left.
 
 ## Sending a message
 
@@ -16,7 +16,7 @@ On a phone the sidebar is behind the **Chats** button at the top.
 2. While the reply arrives, Send becomes **Stop** (or press Esc); what was written so far is kept
 3. Under the last reply is **Regenerate**; under your last message, **Edit**
 
-The page moves along with the reply until you scroll up. **Go to the latest** takes you back to the end.
+The page moves along with the reply until you scroll up. The round arrow button takes you back to the end.
 
 If a reply fails, a red box says what happened and what to do, with a **Try again** button. If your message never reached
 the app, it is put back in the message box.
@@ -27,7 +27,7 @@ Your chats are saved on the computer that runs the app and listed in the sidebar
 also after a restart. Each keeps its last 500 messages. To delete one, point at it and choose **Delete** (always visible on
 a touch screen); files you attached to it are deleted too.
 
-Settings, **Saved chats** shows the folder, deletes all chats at once, and switches saving off. While it is off, a new chat
+Settings, **Chats** shows the folder, deletes all chats at once, and switches saving off. While it is off, a new chat
 is only kept in the server's memory, until you start another one or the app stops. Chats saved earlier stay until you
 delete them.
 
@@ -51,7 +51,7 @@ Each code block has a copy button and shows its language.
 
 ### Long conversations
 
-Messages are grouped by day, and only the most recent ones are shown at first. **Show older messages** at the top brings back the rest. Settings, Look sets how many are shown (30, 50 or 100).
+Messages are grouped by day, and only the most recent ones are shown at first. **Show older messages** at the top brings back the rest. Settings, Appearance sets how many are shown (30, 50 or 100).
 
 The model only receives as much of a long conversation as fits in `MAX_CONTEXT_TOKENS` (64,000 by default). When older messages had to be left out, the reply says so underneath, for example "The 12 oldest messages in this chat were not sent to the model". Start a new chat, or raise `MAX_CONTEXT_TOKENS`, to change that.
 
@@ -61,7 +61,7 @@ Ctrl+K opens a searchable list of everything the page can do.
 
 ### Accessibility and Motion Preferences
 
-Settings, Look has switches for less motion, times that are always visible, and compact spacing. The system's own
+Settings, Appearance has switches for less motion, times that are always visible, and compact spacing. The system's own
 "reduce motion" setting is followed too.
 
 ### Watching the model think
@@ -73,7 +73,7 @@ itself, as it arrives and afterwards. To have it open every time, turn on "Show 
 
 To provide context from a document:
 
-1. Click **Attach** in the message box, drop a file on the page, or paste an image
+1. Click the paperclip in the message box, drop a file on the page, or paste an image
 2. Pick a [supported file](#supported-file-types)
 3. Ask about it: its text is sent with your next message
 
@@ -225,8 +225,8 @@ DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved 
 
 ### Export and import
 
-- **More**, **Export as Markdown** (Alt+E) saves the open chat to read or share
-- **More**, **Export as JSON** saves it so that **Import a JSON export** can bring it back, here or on another computer.
+- The **...** menu at the bottom of the sidebar, **Export as Markdown** (Alt+E) saves the open chat to read or share
+- The same menu, **Export as JSON** saves it so that **Import a JSON export** can bring it back, here or on another computer.
   Uploaded files come back only if they are still on the server.
 
 ## Keyboard Shortcuts

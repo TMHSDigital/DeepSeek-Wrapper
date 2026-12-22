@@ -13,6 +13,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - A failed reply says what happened and what to do, and has a Try again button. A message that never reached the app goes back into the message box.
 - The page follows a new reply until you scroll up. This is now on by default.
 - Two tabs can hold two different chats.
+- New look for the chat page and Settings, in light and dark: questions head their answers, saved chats are grouped by day, a line in the sidebar shows which question you are reading, and an empty chat starts at the message box. The fonts are part of the app and load nothing from other sites.
 - `DeepSeek Chat.cmd` starts the chat on Windows with a double-click and opens it in the browser.
 
 ### Fixes
@@ -22,6 +23,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - "Show older messages" no longer hides them again when a new message arrives.
 - The page fits a phone: Settings, the theme button and long messages are no longer cut off.
 - Esc closes Settings.
+- New chat always opens an empty chat. When clicked right after a reply, it could go on with the old one.
 
 ### Documentation
 

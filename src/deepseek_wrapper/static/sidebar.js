@@ -25,12 +25,8 @@
             item.appendChild(button);
             return item;
         });
-        if (!items.length) {
-            const none = document.createElement('li');
-            none.className = 'none';
-            none.textContent = 'Your questions appear here.';
-            items.push(none);
-        }
+        // A single question is the whole chat: there is nothing to jump to yet.
+        byId('questions').hidden = items.length < 2;
         questionList.replaceChildren(...items);
         markCurrent();
     }
@@ -84,15 +80,31 @@
 
     // Saved chats
 
-    function shortDate(value) {
+    // The heading a chat is listed under: a day, then the week, then the month.
+    function period(value) {
         const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return '';
+        if (Number.isNaN(date.getTime())) return 'Undated';
         const now = new Date();
-        if (date.toDateString() === now.toDateString()) {
-            return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-        }
+        const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        const days = Math.round((midnight(now) - midnight(date)) / 86400000);
+        if (days <= 0) return 'Today';
+        if (days === 1) return 'Yesterday';
+        if (days < 7) return 'Last 7 days';
         const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric';
-        return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year });
+        return date.toLocaleDateString(undefined, { month: 'long', year });
+    }
+
+    function savedItems(chats) {
+        let last = null;
+        return chats.flatMap(saved => {
+            const label = period(saved.updated);
+            if (label === last) return [savedItem(saved)];
+            last = label;
+            const heading = document.createElement('li');
+            heading.className = 'day';
+            heading.textContent = label;
+            return [heading, savedItem(saved)];
+        });
     }
 
     function button(label, onClick, className) {
@@ -109,14 +121,13 @@
         const link = document.createElement('a');
         link.href = '/c/' + saved.id;
         link.textContent = saved.title;
-        link.title = saved.title;
+        const updated = new Date(saved.updated);
+        link.title = saved.title + (Number.isNaN(updated.getTime()) ? '' : '\n' + updated.toLocaleString());
         if (saved.id === document.body.dataset.chatId) link.setAttribute('aria-current', 'page');
-        const time = document.createElement('time');
-        time.dateTime = saved.updated;
-        time.textContent = shortDate(saved.updated);
         const remove = button('Delete', () => confirmDelete(item, saved), 'delete');
         remove.setAttribute('aria-label', `Delete chat: ${saved.title}`);
-        item.append(link, time, remove);
+        remove.title = 'Delete';
+        item.append(link, remove);
         return item;
     }
 
@@ -175,7 +186,7 @@
         const chats = data.conversations || [];
         byId('saved-chats').hidden = !data.available;
         // Leave the list alone while a delete is being confirmed in it.
-        if (!savedList.querySelector('.confirm')) savedList.replaceChildren(...chats.map(savedItem));
+        if (!savedList.querySelector('.confirm')) savedList.replaceChildren(...savedItems(chats));
         savedNote.replaceChildren();
         if (!data.saving || !chats.length) {
             savedNote.append(data.saving ? 'Your chats are saved on this computer. ' : 'New chats are not being saved. ',

@@ -37,13 +37,13 @@ No, the wrapper needs to connect to the DeepSeek API servers, which requires an 
 In the web UI, click **New chat** in the sidebar. The chat you leave stays in the list of saved chats, unless saving is off. Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
 
 ### Can I upload files to provide context?
-Yes, with **Attach File** under the message box. The text of PDF, DOCX and plain-text files (such as .txt, .md, .csv, .json and .py) is sent with your next message. See [the full list](web-ui-guide.md#supported-file-types).
+Yes, with the paperclip in the message box. The text of PDF, DOCX and plain-text files (such as .txt, .md, .csv, .json and .py) is sent with your next message. See [the full list](web-ui-guide.md#supported-file-types).
 
 ### How do I set a custom system prompt?
 In the web UI, open Settings and enter it under **Prompt**. In the API, include the `system_prompt` parameter in your request.
 
 ### Can I export my conversations?
-Yes: **More**, then **Export as Markdown** (or Alt+E). **Export as JSON** makes a file that **Import a JSON export** can bring back, also on another computer.
+Yes: the **...** menu at the bottom of the sidebar, then **Export as Markdown** (or Alt+E). **Export as JSON** makes a file that **Import a JSON export** can bring back, also on another computer.
 
 ## Troubleshooting
 
@@ -112,7 +112,7 @@ Outside services the app contacts:
 What the app keeps:
 
 - **Chats**: as plain, unencrypted files in `SAVED_CHATS_DIR` (default `./saved_chats`, which git ignores), one per chat
-  with its last 500 messages, until you delete them. Settings, Saved chats shows the folder, switches saving off and deletes them all.
+  with its last 500 messages, until you delete them. Settings, Chats shows the folder, switches saving off and deletes them all.
   Only a browser on the computer that runs the app sees them, unless `SAVE_CHATS=true`. That includes other people who use
   the same computer while the app runs. With saving off, a chat is only in the server's memory, until New chat or a restart.
 - **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted with their chat, or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).

@@ -70,6 +70,7 @@ window.openSettingsModal = function(tab = 'general') {
     loadModelOptions();
     loadSavedChatsSettings();
     switchTab(tab);
+    modal.querySelector('.modal-tab-btn.active').focus();
 };
 
 window.closeSettingsModal = function() {
@@ -311,7 +312,10 @@ function switchTab(tabName) {
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-selected', String(active));
         btn.tabIndex = active ? 0 : -1;
-        if (active) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (active) {
+            btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            document.getElementById('settings-page').textContent = btn.textContent;
+        }
     });
     document.querySelectorAll('.modal-tab-content').forEach(content => {
         content.classList.toggle('active', content.id === `${tabName}-tab`);

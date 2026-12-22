@@ -533,6 +533,7 @@ def test_the_chat_sits_beside_the_sidebar_and_fills_the_window(page):
 def test_on_a_phone_the_sidebar_waits_behind_a_button(page):
     page.set_viewport_size({"width": 390, "height": 844})
     ask(page, "hello " + "averylongword" * 12)
+    ask(page, "a second question")  # one question alone has no list to jump in
 
     assert page.locator("#page").bounding_box()["width"] == 390
     assert page.evaluate("document.documentElement.scrollWidth") == 390

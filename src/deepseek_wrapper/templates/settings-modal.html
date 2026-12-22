@@ -1,16 +1,19 @@
 <dialog id="settings-modal" class="settings" aria-labelledby="settings-title">
     <form id="settings-form" novalidate>
         <header>
-            <h2 id="settings-title">Settings</h2>
-            <button type="button" class="quiet" data-close-settings>Close</button>
+            <strong id="settings-page" aria-hidden="true">Prompt</strong>
+            <button type="button" class="quiet icon icon-only i-close" title="Close" data-close-settings>Close</button>
         </header>
 
+        <div class="settings-side">
+        <h2 id="settings-title">Settings</h2>
         <div class="modal-tabs" role="tablist" aria-label="Settings">
             <button type="button" role="tab" class="modal-tab-btn active" id="general-tab-btn" data-tab="general" aria-controls="general-tab" aria-selected="true">Prompt</button>
             <button type="button" role="tab" class="modal-tab-btn" id="model-tab-btn" data-tab="model" aria-controls="model-tab" aria-selected="false" tabindex="-1">Replies</button>
-            <button type="button" role="tab" class="modal-tab-btn" id="appearance-tab-btn" data-tab="appearance" aria-controls="appearance-tab" aria-selected="false" tabindex="-1">Look</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="appearance-tab-btn" data-tab="appearance" aria-controls="appearance-tab" aria-selected="false" tabindex="-1">Appearance</button>
             <button type="button" role="tab" class="modal-tab-btn" id="tools-tab-btn" data-tab="tools" aria-controls="tools-tab" aria-selected="false" tabindex="-1">Tools</button>
-            <button type="button" role="tab" class="modal-tab-btn" id="chats-tab-btn" data-tab="chats" aria-controls="chats-tab" aria-selected="false" tabindex="-1">Saved chats</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="chats-tab-btn" data-tab="chats" aria-controls="chats-tab" aria-selected="false" tabindex="-1">Chats</button>
+        </div>
         </div>
 
         <div class="modal-content">
@@ -40,13 +43,16 @@
                     <div id="model-selection-container">Loading models</div>
                     <button type="button" id="refresh-models">Refresh the list</button>
                 </fieldset>
+                <div class="field-pair">
                 <label class="field">Temperature (0 to 2)
                     <input type="number" id="model-temperature" min="0" max="2" step="0.1" placeholder="0.7">
                     <small>Lower is more focused, higher more varied. Reasoning models ignore it.</small>
                 </label>
                 <label class="field">Maximum reply length (tokens)
                     <input type="number" id="model-max-tokens" min="1" max="32768" step="1" placeholder="2048">
+                    <small>2,000 tokens are roughly 1,500 English words.</small>
                 </label>
+                </div>
                 <label class="check"><input type="checkbox" id="behavior-auto-scroll">
                     <span>Follow new replies<small>The page scrolls along with the reply until you scroll up.</small></span></label>
                 <label class="check"><input type="checkbox" id="behavior-details-default">

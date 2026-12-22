@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>DeepSeek Wrapper</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231583a0' stroke-width='2.4'%3E%3Ccircle cx='12' cy='5' r='3'/%3E%3Cpath d='M12 8v6'/%3E%3Ccircle cx='12' cy='18' r='4.8' fill='%231583a0' stroke='%231583a0'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="{{ static_url('style.css') }}">
+    <link rel="stylesheet" href="{{ static_url('icons.css') }}">
     <link rel="stylesheet" href="{{ static_url('settings-modal.css') }}">
     <script src="{{ static_url('prefs.js') }}"></script>
     <script id="hljs-script" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
@@ -20,29 +22,29 @@
 
     <aside id="sidebar" class="rail" aria-label="Chats">
         <div class="rail-top">
-            <h1 class="app-title">DeepSeek Wrapper</h1>
-            <button type="button" id="sidebar-close" class="phone-only">Close</button>
+            <h1 class="app-title icon">DeepSeek Wrapper</h1>
+            <button type="button" id="sidebar-close" class="phone-only icon icon-only i-close" title="Close">Close</button>
         </div>
-        <form id="reset-form" method="post" action="/reset"><button type="submit" class="new-chat">New chat</button></form>
-        <nav id="questions" class="rail-part" aria-labelledby="questions-title">
-            <h2 id="questions-title">This chat</h2>
+        <form id="reset-form" method="post" action="/reset"><button type="submit" class="new-chat icon i-plus">New chat</button></form>
+        <nav id="questions" class="rail-part" aria-labelledby="questions-title" hidden>
+            <h2 id="questions-title">In this chat</h2>
             <ol id="question-list"></ol>
         </nav>
         <nav id="saved-chats" class="rail-part" aria-labelledby="saved-title" hidden>
-            <h2 id="saved-title">Saved chats</h2>
+            <h2 id="saved-title" class="visually-hidden">Saved chats</h2>
             <ul id="saved-list"></ul>
             <p id="saved-note"></p>
         </nav>
         <div class="rail-foot">
-            <button type="button" id="settings-btn">Settings</button>
-            <button type="button" id="theme-toggle" title="Switch between light and dark (Alt+T)">Dark</button>
+            <button type="button" id="settings-btn" class="icon i-settings">Settings</button>
+            <button type="button" id="theme-toggle" class="icon icon-only" title="Switch between light and dark (Alt+T)">Dark</button>
             <details class="menu" id="more-menu">
-                <summary>More</summary>
+                <summary class="icon icon-only i-more" title="Export, import and more">More</summary>
                 <div>
-                    <button type="button" id="export-btn" title="Alt+E">Export as Markdown</button>
+                    <button type="button" id="export-btn">Export as Markdown <kbd>Alt+E</kbd></button>
                     <button type="button" id="export-json-btn">Export as JSON</button>
                     <button type="button" id="import-btn">Import a JSON export</button>
-                    <button type="button" id="palette-btn">All commands (Ctrl+K)</button>
+                    <button type="button" id="palette-btn">All commands <kbd>Ctrl+K</kbd></button>
                 </div>
             </details>
         </div>
@@ -52,9 +54,9 @@
 
     <div class="page" id="page">
         <header class="phone-bar phone-only">
-            <button type="button" id="sidebar-open" aria-controls="sidebar" aria-expanded="false">Chats</button>
+            <button type="button" id="sidebar-open" class="icon icon-only i-list" title="Chats and settings" aria-controls="sidebar" aria-expanded="false">Chats</button>
             <strong>DeepSeek Wrapper</strong>
-            <button type="submit" form="reset-form">New chat</button>
+            <button type="submit" form="reset-form" class="icon icon-only i-plus" title="New chat">New chat</button>
         </header>
         {% if needs_api_key %}
         <section class="api-key-banner" id="api-key-banner" aria-label="DeepSeek API key">
@@ -89,33 +91,33 @@
             </div>
             {% else %}
             <div class="empty-chat">
-                <h2>What are you working on?</h2>
-                <p>Ask a question, paste code, or attach a file.</p>
-                <div class="starters">
-                    <button type="button" data-start="Explain what this code does:&#10;">Explain a piece of code</button>
-                    <button type="button" data-start="Write a short Python script that ">Write a short script</button>
-                    <button type="button" data-start="Summarize the attached file." data-attach>Summarize a file</button>
-                </div>
+                <h2>Ask DeepSeek</h2>
+                <p>Type a question, paste some code or attach a file.</p>
             </div>
             {% endfor %}
         </main>
 
         <div class="composer">
-            <button type="button" id="scroll-bottom">Go to the latest</button>
+            <button type="button" id="scroll-bottom" class="icon icon-only i-down" title="Go to the latest message">Go to the latest</button>
             <form id="chat-form" method="post" action="/chat">
                 <div id="upload-line" hidden>
                     <span id="upload-status" role="status"></span>
                     <progress id="upload-progress" value="0" max="100" hidden></progress>
                 </div>
-                <textarea id="user_message" name="user_message" placeholder="Ask anything" required rows="1" aria-label="Message" title="Enter sends, Shift+Enter starts a new line"></textarea>
+                <textarea id="user_message" name="user_message" placeholder="Write a message" required rows="1" aria-label="Message" title="Enter sends, Shift+Enter starts a new line"></textarea>
                 <div class="under">
-                    <button type="button" id="attach-btn" class="quiet" title="Attach a file (Alt+U)">Attach</button>
+                    <button type="button" id="attach-btn" class="quiet icon icon-only i-attach" title="Attach a file (Alt+U)">Attach</button>
                     <input type="file" id="file-input" name="file" hidden accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.py,.ini,.toml,.sql">
                     <select id="model-picker" aria-label="Model" title="Model" disabled><option>Loading models</option></select>
                     <select id="prompt-picker" aria-label="System prompt for the next message" title="System prompt for the next message"></select>
-                    <button id="send-btn" class="main" type="submit" aria-label="Send message">Send</button>
+                    <button id="send-btn" class="main icon icon-only i-send" type="submit" aria-label="Send message">Send</button>
                 </div>
             </form>
+            <div class="starters">
+                <button type="button" data-start="Explain what this code does:&#10;">Explain a piece of code</button>
+                <button type="button" data-start="Write a short Python script that ">Write a short script</button>
+                <button type="button" data-start="Summarize the attached file." data-attach>Summarize a file</button>
+            </div>
             <div id="sending-status" class="visually-hidden" role="status"></div>
         </div>
     </div>
