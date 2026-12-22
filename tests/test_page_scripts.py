@@ -66,10 +66,15 @@ def test_preferences_are_read_only_through_prefs_js():
 
 def test_static_files_are_versioned_by_content(web_client):
     """#31: a browser that cached a script before an update must not keep running it."""
+    import os
     import re
 
     html = web_client.get("/").text
     urls = re.findall(r'(?:src|href)="(/static/[^"]+)"', html)
+    # The preloaded font has the address style.css uses for it, or it would be fetched twice.
+    fonts = [u for u in urls if u.endswith(".woff2")]
+    assert all(os.path.basename(u) in web_client.get("/static/style.css").text for u in fonts)
+    urls = [u for u in urls if u not in fonts]
     assert urls and all(re.search(r"\?v=[0-9a-f]{12}$", u) for u in urls), urls
     resp = web_client.get(urls[0])
     assert resp.status_code == 200

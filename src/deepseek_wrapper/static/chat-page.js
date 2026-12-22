@@ -24,10 +24,11 @@
         try {
             await navigator.clipboard.writeText(text);
             button.textContent = 'Copied';
+            button.dataset.copied = '';
         } catch (err) {
             button.textContent = 'Could not copy';
         }
-        setTimeout(() => { button.textContent = label; }, 1500);
+        setTimeout(() => { button.textContent = label; delete button.dataset.copied; }, 1500);
     }
 
     // Copy buttons on code blocks (rendered as HTML strings, so one
@@ -91,7 +92,7 @@
         el.setAttribute('data-time', value || '');
         const d = parseTimestamp(value);
         el.title = d ? d.toLocaleString() : '';
-        el.textContent = d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : (value || '');
+        el.textContent = d ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : (value || '');
     }
 
     function dateSeparator(label){
@@ -134,6 +135,28 @@
         if (!lastSep || lastSep.getAttribute('data-label') !== label) container.appendChild(dateSeparator(label));
     }
 
+    // Fold a question that would fill the screen, such as pasted code.
+    function foldLongQuestion(row) {
+        const content = row.querySelector('.content');
+        if (row.dataset.file || row.querySelector('.fold-btn') || content.scrollHeight < 340) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fold-btn';
+        const label = () => {
+            const open = row.classList.contains('unfolded');
+            button.textContent = open ? 'Show less' : 'Show all';
+            button.setAttribute('aria-expanded', String(open));
+        };
+        button.addEventListener('click', () => {
+            row.classList.toggle('unfolded');
+            label();
+            if (!row.classList.contains('unfolded')) row.scrollIntoView({ block: 'nearest' });
+        });
+        row.classList.add('long');
+        label();
+        content.after(button);
+    }
+
     function focusInput() {
         // On a touch screen this would open the keyboard over the reply.
         if (window.matchMedia('(hover: none)').matches) return;
@@ -146,6 +169,7 @@
         else if (window.location.search) history.replaceState(null, '', '/');  // a reload must not ask for a new chat again
         localizeRenderedMessages(chat);
         syncDateSeparators(chat);
+        chat.querySelectorAll('.msg-row.user').forEach(foldLongQuestion);
         // Replies rendered by the server get the same code-block controls.
         chat.querySelectorAll('.msg-row.assistant .content').forEach(decorateCodeBlocks);
         highlightCodeBlocks();
@@ -158,9 +182,10 @@
         document.getElementById('scroll-bottom').addEventListener('click', scrollToLatest);
         chat.addEventListener('click', event => { if (event.target.closest('.retry-btn')) retryLast(); });
         refreshLastMessageActions();
-        scrollToLatest();
-        focusInput();
         autoResizeTextarea(document.getElementById('user_message'));
+        scrollToLatest();
+        delete document.documentElement.dataset.loading;
+        focusInput();
         loadCurrentModel();
     });
 
@@ -207,12 +232,15 @@
     function addMessageRow(role, timestamp) {
         const chat = document.getElementById('chat-history');
         const empty = chat.querySelector('.empty-chat');
-        if (empty) empty.remove();
+        if (empty) {
+            empty.remove();
+            autoResizeTextarea(document.getElementById('user_message'));  // it is taller on an empty page
+        }
         maybeInsertDateSeparator(chat, Date.now());
         const row = document.createElement('div');
         row.className = 'msg-row ' + role;
         row.innerHTML = '<div class="content"></div><div class="notes"></div><div class="message-actions">' +
-            '<button type="button" class="action-btn copy-btn">Copy</button><span class="timestamp"></span></div>';
+            '<button type="button" class="action-btn copy-btn" title="Copy">Copy</button><span class="timestamp"></span></div>';
         setTimestamp(row.querySelector('.timestamp'), timestamp);
         chat.appendChild(row);
         return row;
@@ -257,7 +285,7 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'action-btn ' + className;
-            button.textContent = label;
+            button.textContent = button.title = label;
             button.addEventListener('click', run);
             row.querySelector('.copy-btn').after(button);
         };
@@ -453,6 +481,7 @@
                     delivered = true;
                     const userRow = addMessageRow('user', data.message.timestamp);
                     userRow.querySelector('.content').textContent = data.message.content;
+                    foldLongQuestion(userRow);
                     if (data.saved) markChatSaved();
                     else if (data.saved === false) {
                         showToast('This chat could not be saved. Check that the disk is not full or read-only.', 'error');
@@ -468,7 +497,7 @@
                     assistantMsgElement.classList.add('streaming-content');
                     liveStatus = document.createElement('p');
                     liveStatus.className = 'live-status';
-                    row.prepend(liveStatus);
+                    row.append(liveStatus);
                     setLiveStatus('Thinking');
                     followReply();
                     break;
@@ -492,7 +521,9 @@
                         requestAnimationFrame(() => {
                             target._renderPending = false;
                             if (!target.classList.contains('streaming-content')) return;  // already finished
-                            target.innerHTML = renderMarkdown(target.dataset.fullContent || '', { highlight: false });
+                            // Half of a closing ``` would show as a stray line of the code.
+                            const soFar = (target.dataset.fullContent || '').replace(/\n`{1,2}$/, '');
+                            target.innerHTML = renderMarkdown(soFar, { highlight: false });
                             followReply();
                         });
                     }

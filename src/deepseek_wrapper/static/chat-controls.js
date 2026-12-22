@@ -270,6 +270,7 @@
                 button.addEventListener('click', () => { palette.close(); run(); });
                 return button;
             }));
+            if (!list.childNodes.length) list.innerHTML = '<p>No command with that name.</p>';
         }
         function open() {
             if (palette.open) return palette.close();

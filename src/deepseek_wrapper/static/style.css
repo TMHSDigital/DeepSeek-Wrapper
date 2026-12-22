@@ -7,7 +7,7 @@
 @font-face { font-family: "Atkinson Mono"; src: url("atkinson-mono-latin.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
 
 :root {
-    --bg: #fcfdfd;
+    --bg: #fff;
     --raised: #fff;
     --rail: #edf2f4;
     --hover: #e0e9ec;
@@ -29,9 +29,11 @@
     --bad-bg: #fbeeea;
     --shadow: 0 1px 2px rgb(10 40 50 / .06), 0 10px 30px rgb(10 40 50 / .12);
     --shade: rgb(10 32 40 / .38);
-    --gap: 32px;
+    --focus: rgb(14 94 115 / .16);
+    --gap: 16px;
     --column: 740px;
     --font: "Schibsted Grotesk", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --ease: cubic-bezier(.2, .8, .3, 1);
     --mono: "Atkinson Mono", Consolas, "SFMono-Regular", Menlo, monospace;
     color-scheme: light;
 }
@@ -58,12 +60,14 @@
     --bad-bg: #2f1f1d;
     --shadow: 0 0 0 1px rgb(255 255 255 / .03), 0 12px 32px rgb(0 0 0 / .45);
     --shade: rgb(2 8 11 / .62);
+    --focus: rgb(132 203 221 / .16);
     color-scheme: dark;
 }
 [data-compact] { --gap: 12px; }
 
 *, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+[data-loading] .chat-history:not(:has(.empty-chat)) { visibility: hidden; }  /* until it is laid out and at its end */
 html, body { height: 100%; margin: 0; }
 body {
     display: grid;
@@ -72,17 +76,21 @@ body {
     color: var(--ink);
     background: var(--bg);
     overflow: hidden;
+    caret-color: var(--accent);
+    -webkit-tap-highlight-color: transparent;
 }
 button, select, input, textarea { font: inherit; color: inherit; }
 button, summary, select { cursor: pointer; }
 button { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 6px 14px; }
+button, summary, select, #saved-list a { transition: background-color .12s, border-color .12s, color .12s; }
+button:active:not(:disabled) { background: var(--on); }
 button:hover { border-color: var(--edge); background: var(--hover); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-::selection { background: var(--accent); color: var(--on-accent); }
+::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 ::placeholder { color: var(--soft); opacity: 1; }
 button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button.main:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.main:hover, button.main:active:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.quiet { border-color: transparent; background: none; }
 button.quiet:hover { background: var(--hover); }
 button.danger { color: var(--bad); border-color: currentColor; background: none; }
@@ -97,27 +105,42 @@ select {
 }
 select:hover { border-color: var(--edge); }
 option { background: var(--raised); color: var(--ink); }
+/* Browsers that can style the open list draw it like the More menu; the others keep their own. */
+@supports (appearance: base-select) {
+    select, ::picker(select) { appearance: base-select; }
+    select::picker-icon { display: none; }
+    ::picker(select) { margin-block: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); font-size: 15px; }
+    option { gap: 10px; min-height: 0; padding: 7px 14px 7px 10px; border-radius: 6px; }
+    option:hover, option:focus-visible { outline: 0; background: var(--hover); }
+    option:checked { font-weight: 600; }
+    option::checkmark { color: var(--accent); }
+}
 a { color: var(--accent); text-underline-offset: 2px; }
 progress { accent-color: var(--accent); }
+input[type="radio"] { appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border: 1px solid var(--edge); border-radius: 50%; background: var(--bg); cursor: inherit; }
+input[type="radio"]:checked { border: 5px solid var(--accent); }
 .phone-only, .icon-only.phone-only { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Sidebar. The two lists scroll by themselves. */
-.rail { display: flex; flex-direction: column; height: 100dvh; min-height: 0; padding: 14px 12px 10px; background: var(--rail); border-right: 1px solid var(--line); }
+.rail { font-size: 14px; line-height: 20px; display: flex; flex-direction: column; height: 100dvh; min-height: 0; padding: 14px 12px 10px; background: var(--rail); border-right: 1px solid var(--line); }
 .rail button, .rail summary { border: 0; background: none; }
 .rail button:hover, .menu summary:hover, .menu[open] summary { background: var(--hover); }
 .rail-top { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 10px; }
-.app-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; line-height: 1.4; font-weight: 700; letter-spacing: -.005em; }
-.rail .new-chat { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; text-align: left; }
+.app-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; letter-spacing: -.005em; }
+.rail .new-chat { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; text-align: left; }
 .rail .new-chat:hover { background: var(--raised); border-color: var(--accent); color: var(--accent); }
-.rail-part { display: flex; flex-direction: column; min-height: 0; margin-top: 20px; }
-.rail-part h2, #saved-list .day { flex: none; margin: 0; padding: 0 10px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
+.rail-part { display: flex; flex-direction: column; min-height: 0; margin-top: 18px; }
+.rail-part h2, #saved-list .day { flex: none; margin: 0; padding: 0 10px 4px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .rail-part ol, .rail-part ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
-.rail-part p { margin: 0; padding: 6px 10px; font-size: 14px; color: var(--soft); }
+.rail-part p { margin: 0; padding: 6px 10px; color: var(--soft); }
 .rail .rail-part p button { padding: 0; border-radius: 2px; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 
 /* The questions of the open chat hang on a sounding line, coloured down to the one being read. */
 #questions { flex: 0 1 auto; max-height: 42%; }
+/* Lists fade out where they are cut off, instead of slicing a line in half. */
+#question-list, #saved-list { padding-bottom: 16px; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+#questions:not([hidden]) + #saved-chats { margin-top: 6px; }
 #question-list li { position: relative; }
 #question-list li::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; width: 2px; background: var(--line); }
 #question-list li:first-child::before { top: 17px; }
@@ -125,8 +148,8 @@ progress { accent-color: var(--accent); }
 #question-list li:has(~ li > [aria-current])::before { background: var(--accent); }
 #question-list li:has(> [aria-current])::before { background: linear-gradient(var(--accent) 17px, var(--line) 17px); }
 #question-list li:first-child:has(> [aria-current])::before { background: var(--line); }
-#question-list button { position: relative; display: block; width: 100%; padding: 6px 10px 6px 32px; text-align: left; font-size: 14px; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
-#question-list button::before { content: ""; position: absolute; left: 10px; top: 10px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--rail); }
+#question-list button { position: relative; display: block; width: 100%; padding: 6px 10px 6px 32px; text-align: left; color: var(--soft); overflow-wrap: anywhere; }
+#question-list button::before { content: ""; position: absolute; left: 10px; top: 10px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--edge); background: var(--rail); transition: background-color .15s, border-color .15s; }
 #question-list li:has(~ li > [aria-current]) button::before, #question-list [aria-current]::before { border-color: var(--accent); }
 #question-list [aria-current]::before { background: var(--accent); box-shadow: 0 0 0 3px var(--rail); }
 #question-list button:hover, #question-list [aria-current] { color: var(--ink); }
@@ -136,26 +159,26 @@ progress { accent-color: var(--accent); }
 #saved-chats { flex: 1 1 0; }
 #saved-list li { position: relative; display: flex; align-items: center; }
 #saved-list .day:not(:first-child) { padding-top: 16px; }
-#saved-list a { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; font-size: 15px; line-height: 1.45; color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#saved-list a { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #saved-list a:hover, #saved-list li:hover a { background: var(--hover); }
-#saved-list li [aria-current] { background: var(--on) !important; font-weight: 600; }
+#saved-list li [aria-current] { background: var(--on) !important; font-weight: 500; }
 #saved-list .delete { position: absolute; right: 3px; width: 28px; height: 28px; opacity: 0; color: var(--soft); }
 #saved-list .delete:hover { color: var(--bad); background: var(--bad-bg); }
 #saved-list li:hover .delete, #saved-list li:focus-within .delete { opacity: 1; }
 #saved-list li:hover a, #saved-list li:focus-within a { padding-right: 36px; }
-#saved-list .confirm { gap: 2px; padding: 2px 3px 2px 10px; border-radius: 8px; background: var(--bad-bg); font-size: 14px; }
+#saved-list .confirm { gap: 2px; padding: 2px 3px 2px 10px; border-radius: 8px; background: var(--bad-bg); }
 #saved-list .confirm span { flex: 1; white-space: nowrap; }
 #saved-list .confirm button { padding: 3px 8px; font-weight: 600; }
 #saved-list .confirm button:first-of-type { color: var(--bad); }
 #sidebar-backdrop { display: none; }
 
-.rail-foot { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; }
+.rail-foot { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 8px; }
 #settings-btn { display: flex; align-items: center; gap: 10px; margin-right: auto; padding: 6px 12px 6px 10px; }
 .menu { position: relative; }
 .menu summary { border-radius: 8px; list-style: none; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu > div { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; display: grid; width: 244px; padding: 6px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
-.menu > div button { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; text-align: left; font-size: 15px; }
+.menu > div button { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; text-align: left; }
 kbd { font: 13px var(--font); color: var(--soft); }
 
 /* Conversation */
@@ -169,44 +192,51 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .msg-row { position: relative; margin-bottom: var(--gap); scroll-margin-top: 20px; }
 .msg-row:focus { outline: none; }
 
-/* A question is a band across the column, so that it reads as the heading of its answer. */
-.msg-row.user { margin-bottom: 18px; }
-[data-compact] .msg-row.user { margin-bottom: 10px; }
-.msg-row.user .content { padding: 11px 16px; border-radius: 10px; background: var(--tint); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
-[data-compact] .msg-row.user .content { padding: 6px 14px; }
-[data-avatar] .msg-row.user:not([data-file]) .content { padding-left: 50px; }
+/* A question is a band across the column, so that it reads as the heading of its answer.
+   Its buttons have a column of their own and never cover the words. */
+.msg-row.user:not([data-file]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; margin-bottom: 16px; padding: 11px 8px 11px 16px; border-radius: 12px; background: var(--tint); }
+[data-compact] .msg-row.user:not([data-file]) { margin-bottom: 8px; padding-block: 6px; }
+.msg-row.user:not([data-file]) .content { font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.msg-row.user:not([data-file]) .message-actions { grid-area: 1 / 2; align-self: start; min-height: 26px; }
+.msg-row.user .action-btn { justify-content: center; width: 30px; height: 30px; margin-block: -2px; padding: 0; font-size: 0; }
+.msg-row.user .action-btn:hover { background: var(--on); }
+.msg-row.user .notes { grid-column: 1; }
+/* A long question, such as pasted code, is folded to its first lines. */
+.msg-row.long .content { font-weight: 400; }
+.msg-row.long:not(.unfolded) .content { max-height: 232px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 72px), transparent); }
+.fold-btn { grid-column: 1; justify-self: start; margin: 6px 0 0 -8px; padding: 3px 8px; border: 0; background: none; color: var(--accent); font-size: 14px; font-weight: 600; }
+.fold-btn:hover { background: var(--on); }
+[data-avatar] .msg-row.user:not([data-file]) { padding-left: 50px; }
 [data-avatar] .msg-row.user:not([data-file])::after { content: var(--avatar); position: absolute; left: 12px; top: 11px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; }
 [data-avatar][data-compact] .msg-row.user:not([data-file])::after { top: 6px; }
-.msg-row.user[data-file] .content { width: fit-content; max-width: 100%; padding: 8px 14px; background: none; border: 1px solid var(--line); font-size: 15px; font-weight: 400; white-space: normal; }
-.msg-row[data-file] img { display: block; max-width: 240px; max-height: 180px; border-radius: 6px; }
+.msg-row[data-file] { margin-bottom: 12px; }
+.msg-row[data-file] .content { width: fit-content; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; overflow-wrap: anywhere; }
+.msg-row[data-file] img { display: block; max-width: 240px; max-height: 180px; border-radius: 4px; }
 .msg-row[data-file] .notes { margin-top: 6px; }
+.msg-row[data-file] .message-actions { position: absolute; top: 5px; right: 0; }
 .file-note { color: var(--soft); }
 .file-text > div { white-space: pre-wrap; max-height: 260px; overflow: auto; margin-top: 8px; font: 13px/1.6 var(--mono); }
 
 .message-actions { display: flex; align-items: center; min-height: 32px; font-size: 14px; color: var(--soft); }
-.msg-row.assistant .message-actions { margin: 2px 0 0 -8px; }
-.msg-row[data-file] .message-actions { min-height: 0; }
-.streaming-content ~ .message-actions { visibility: hidden; }
+.msg-row.assistant .message-actions { margin: 0 0 0 -8px; }
+.msg-row:has(> .live-status) .message-actions { display: none; }
 .content:empty ~ .message-actions .copy-btn { display: none; }
-.action-btn, .code-copy-btn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 14px; }
+.action-btn, .code-copy-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 14px; }
 .action-btn:hover, .code-copy-btn:hover { background: var(--hover); color: var(--ink); }
-.timestamp { padding: 0 8px; }
+.timestamp { padding: 0 8px; font-size: 13px; white-space: nowrap; }
 .usage-note { margin: 0 0 0 auto; font-size: 13px; }
+/* Only the latest reply keeps its buttons in view; the others show theirs when pointed at or reached by keyboard. */
 @media (hover: hover) {
-    .msg-row.user .message-actions, .timestamp { opacity: 0; }
-    .msg-row:hover .message-actions, .msg-row:focus-within .message-actions, .msg-row:hover .timestamp, .msg-row:focus-within .timestamp { opacity: 1; }
-    :root:not([data-show-timestamps]) .msg-row.user:not([data-file]) .message-actions { position: absolute; top: 8px; right: 8px; min-height: 30px; padding-left: 10px; border-radius: 8px; background: var(--tint); }
-    :root:not([data-show-timestamps]) .msg-row.user[data-file] .message-actions { position: absolute; top: 8px; right: 0; }
-    .msg-row.user .action-btn:hover { background: var(--on); }
+    .msg-row.user .message-actions, .timestamp, .msg-row.assistant:has(~ .msg-row.assistant) .message-actions { opacity: 0; transition: opacity .12s; }
+    .msg-row:is(:hover, :focus-within) :is(.message-actions, .timestamp) { opacity: 1; }
 }
 @media (hover: none) { .timestamp { display: none; } }
-[data-show-timestamps] .timestamp { display: inline; opacity: 1; }
-[data-show-timestamps] .msg-row.user .message-actions { opacity: 1; }
+[data-show-timestamps] .msg-row :is(.message-actions, .timestamp) { display: flex; opacity: 1; }
 
 .msg-row.assistant .content { overflow-wrap: anywhere; }
 .content > :first-child { margin-top: 0; }
 .content p, .content ul, .content ol, .content blockquote { margin: 0 0 14px; max-width: 74ch; }
-.content h1, .content h2, .content h3, .content h4 { margin: 28px 0 8px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+.content h1, .content h2, .content h3, .content h4 { margin: 28px 0 10px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
 .content h1 { font-size: 24px; }
 .content h2 { font-size: 20px; }
 .content h3, .content h4 { margin-top: 22px; font-size: 17px; }
@@ -217,10 +247,10 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .content blockquote p { margin: 0; }
 .content img { max-width: 100%; }
 .content hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
-.content :not(pre) > code, .modal-content code { padding: 1px 5px; border-radius: 5px; background: var(--tint); font: .92em var(--mono); overflow-wrap: anywhere; }
-.content table { display: block; width: fit-content; max-width: 100%; margin: 4px 0 18px; overflow-x: auto; border-collapse: collapse; font-size: 15px; }
+.content :not(pre) > code, .modal-content code { padding: 1px 5px; border-radius: 5px; background: var(--code); box-shadow: inset 0 0 0 1px var(--line); font: .9em var(--mono); overflow-wrap: anywhere; }
+.content table { display: block; width: fit-content; max-width: 100%; margin: 14px 0 18px; font-variant-numeric: lining-nums; overflow-x: auto; border-collapse: collapse; font-size: 15px; }
 .content th, .content td { padding: 8px 28px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
-.content th { padding-top: 0; border-color: var(--edge); font-weight: 600; color: var(--soft); }
+.content th { padding-top: 0; border-color: var(--edge); font-size: 14px; font-weight: 600; color: var(--soft); }
 .content tr:last-child td { border-bottom: 0; }
 .content td > code { overflow-wrap: normal; }
 .code-block-wrapper { margin: 0 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--code); overflow: hidden; }
@@ -240,9 +270,10 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .reasoning-details summary, .file-text summary { display: flex; align-items: center; gap: 6px; width: fit-content; list-style: none; border-radius: 4px; }
 .reasoning-details summary::-webkit-details-marker, .file-text summary::-webkit-details-marker { display: none; }
 .reasoning-details summary:hover, .file-text summary:hover { color: var(--ink); }
-.reasoning-text { max-width: 74ch; margin: 8px 0 16px 6px; padding-left: 16px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
-.live-status { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 15px; color: var(--soft); }
-.live-status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: beat .9s ease-in-out infinite alternate; }
+.reasoning-text { max-width: 74ch; margin: 8px 0 16px 6px; padding-left: 16px; border-left: 1px solid var(--edge); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Stands where the reply's buttons will be, so nothing moves when it goes. */
+.live-status { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 0; font-size: 14px; color: var(--soft); }
+.live-status::before { content: ""; width: 8px; height: 8px; margin-left: 2px; border-radius: 50%; background: var(--accent); animation: beat .9s ease-in-out infinite alternate; }
 @keyframes beat { to { opacity: .25; scale: .7; } }
 .notes p { max-width: 74ch; margin: 0 0 6px; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
 .notes .problem { max-width: none; margin-bottom: 8px; padding: 14px 16px 16px; border-radius: 10px; background: var(--bad-bg); }
@@ -254,10 +285,11 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .starters { display: none; }
 body:has(.empty-chat) .chat-history { flex: 0 1 auto; margin-top: auto; padding-block: 0 20px; }
 body:has(.empty-chat) .composer { margin-bottom: auto; padding-bottom: 12vh; }
-.empty-chat h2 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+.empty-chat h2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
 .empty-chat p { margin: 6px 0 0; color: var(--soft); }
 body:has(.empty-chat) .starters { display: flex; flex-wrap: wrap; gap: 8px; max-width: var(--column); margin: 14px auto 0; }
-.starters button { padding: 5px 12px; background: none; font-size: 15px; color: var(--soft); }
+body:has(.empty-chat) #user_message { min-height: 52px; }
+.starters button { padding: 5px 12px; background: none; font-size: 14px; color: var(--soft); }
 .starters button:hover { background: var(--hover); color: var(--ink); }
 
 /* No API key yet */
@@ -271,26 +303,27 @@ body:has(.empty-chat) .starters { display: flex; flex-wrap: wrap; gap: 8px; max-
 
 /* Message box */
 .composer { flex: none; position: relative; padding: 0 24px 20px; }
-#chat-form { max-width: var(--column); margin: auto; padding: 13px 10px 10px 16px; border: 1px solid var(--edge); border-radius: 14px; background: var(--raised); }
-#chat-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-#user_message { display: block; width: 100%; max-height: 38dvh; padding: 0; border: 0; outline: 0; background: none; resize: none; scrollbar-width: thin; }
+/* The conversation fades out behind the box. */
+body:not(:has(.empty-chat)) .composer::before { content: ""; position: absolute; inset: auto 14px 100% 0; height: 28px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+#chat-form { max-width: var(--column); margin: auto; padding: 8px; border: 1px solid var(--edge); border-radius: 16px; background: var(--raised); transition: border-color .12s, box-shadow .12s; }
+#chat-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+#user_message { display: block; width: 100%; max-height: 38dvh; padding: 5px 8px 0; border: 0; outline: 0; background: none; resize: none; scrollbar-width: thin; }
 .under { display: flex; align-items: center; gap: 2px; margin-top: 8px; }
-#attach-btn { margin-left: -8px; }
 .under select { min-width: 0; padding-block: 5px; border-color: transparent; background-color: transparent; font-size: 14px; color: var(--soft); text-overflow: ellipsis; field-sizing: content; }
 .under select:hover { background-color: var(--hover); color: var(--ink); }
-#send-btn { margin-left: auto; border-radius: 9px; }
+#send-btn { margin-left: auto; }
 #chat-form:has(#user_message:placeholder-shown) #send-btn:not([data-streaming="true"]) { background: var(--on); border-color: var(--on); color: var(--soft); }
 #send-btn[data-streaming="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-#upload-line { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 14px; color: var(--soft); }
+#upload-line { display: flex; align-items: center; gap: 10px; padding: 4px 8px; font-size: 14px; color: var(--soft); }
 #upload-line.failed { color: var(--bad); }
-#scroll-bottom { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; z-index: 2; border-radius: 50%; box-shadow: var(--shadow); visibility: hidden; }
-#scroll-bottom.visible { visibility: visible; }
+#scroll-bottom { position: absolute; right: max(24px, calc(50% - var(--column) / 2)); bottom: calc(100% + 10px); z-index: 2; border-color: var(--edge); border-radius: 50%; box-shadow: var(--shadow); opacity: 0; translate: 0 4px; visibility: hidden; transition: opacity .15s, translate .15s var(--ease), visibility .15s, background-color .12s; }
+#scroll-bottom.visible { opacity: 1; translate: 0 0; visibility: visible; }
 #upload-area { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; font-size: 22px; font-weight: 600; background: color-mix(in srgb, var(--bg) 90%, transparent); border: 2px dashed var(--accent); }
 
 /* Short messages at the bottom of the window. A popover, so an open dialog does not cover them. */
 #toast-container { inset: auto auto 124px 50%; translate: -50% 0; margin: 0; padding: 0; border: 0; background: none; overflow: visible; }
-.toast { width: max-content; max-width: min(480px, calc(100vw - 32px)); margin: 6px auto 0; padding: 8px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 15px; box-shadow: var(--shadow); opacity: 0; transition: opacity .15s; }
-.toast.show { opacity: 1; }
+.toast { width: max-content; max-width: min(480px, calc(100vw - 32px)); margin: 6px auto 0; padding: 8px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: 15px; box-shadow: var(--shadow); opacity: 0; translate: 0 6px; transition: opacity .15s, translate .2s var(--ease); }
+.toast.show { opacity: 1; translate: 0 0; }
 .toast.error { background: var(--bad); }
 
 /* Ctrl+K */
@@ -300,8 +333,16 @@ body:has(.empty-chat) .starters { display: flex; flex-wrap: wrap; gap: 8px; max-
 #cmdk-list { max-height: 54vh; overflow: auto; padding: 6px; scrollbar-width: thin; }
 #cmdk-list button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 7px 12px; border: 0; background: none; text-align: left; }
 #cmdk-list button:hover { background: var(--hover); }
-#cmdk-list button.first { background: var(--on); }
+#cmdk-list button.first, #cmdk-list button:focus-visible { outline: 0; background: var(--on); }
+#cmdk-list:has(:focus-visible) button.first:not(:focus-visible) { background: none; }
+#cmdk-list p { margin: 0; padding: 7px 12px; color: var(--soft); }
 #cmdk-list span { color: var(--soft); font-size: 14px; }
+
+/* Things that open settle into place; they close at once. */
+dialog[open], .menu[open] > div { animation: settle .16s var(--ease); }
+dialog[open]::backdrop { animation: appear .16s; }
+@keyframes settle { from { opacity: 0; transform: translateY(6px); } }
+@keyframes appear { from { opacity: 0; } }
 
 /* Phones and narrow windows: the sidebar waits behind the button at the top. */
 @media (max-width: 800px) {
@@ -313,16 +354,21 @@ body:has(.empty-chat) .starters { display: flex; flex-wrap: wrap; gap: 8px; max-
     .rail-open #sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 3; background: var(--shade); }
     .rail button, .rail summary, #saved-list a, button, select { min-height: 40px; }
     #saved-list a { padding-block: 9px; }
+    .rail { font-size: 15px; line-height: 22px; }
     .rail-top { padding-right: 0; }
-    .phone-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 6px; background: var(--rail); border-bottom: 1px solid var(--line); }
+    .phone-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 52px; padding: 0 6px; background: var(--rail); border-bottom: 1px solid var(--line); }
     .phone-bar button { border: 0; background: none; }
+    .phone-bar strong { min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chat-history { padding: 16px 16px 8px; }
     .action-btn { min-width: 44px; }
+    .msg-row.user .action-btn { min-width: 0; width: 40px; height: 40px; min-height: 0; margin-block: -7px; }
+    .fold-btn { min-height: 36px; margin-bottom: -6px; }
+    #scroll-bottom { right: 16px; }
     .composer { padding: 0 10px max(10px, env(safe-area-inset-bottom)); }
     .under select { font-size: 15px; }
     .api-key-banner { padding: 14px 16px; }
     #question-list button { min-height: 0; padding-block: 8px; }
-    #question-list button::before { top: 12px; }
+    #question-list button::before { top: 13px; }
     /* The box stays within reach of the thumb; the suggestions move above it. */
     body:has(.empty-chat) .composer { display: flex; flex-direction: column; margin-bottom: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
     body:has(.empty-chat) #chat-form { width: 100%; margin: 0; }
@@ -332,8 +378,7 @@ body:has(.empty-chat) .starters { display: flex; flex-wrap: wrap; gap: 8px; max-
 @media (hover: none) {
     #saved-list .delete { opacity: 1; width: 40px; right: 0; }
     #saved-list a { padding-right: 42px; }
-    .msg-row.user .message-actions { margin-left: 8px; }
 }
 
-@media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
-[data-reduced-motion] *, [data-reduced-motion] ::before { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation: none !important; transition: none !important; } }
+[data-reduced-motion] *, [data-reduced-motion] ::before, [data-reduced-motion] ::backdrop { animation: none !important; transition: none !important; }

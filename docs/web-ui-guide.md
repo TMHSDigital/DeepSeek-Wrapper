@@ -14,7 +14,7 @@ On a phone the sidebar is behind the button at the top left.
 
 1. Type in the message box and press Enter (Shift+Enter starts a new line)
 2. While the reply arrives, Send becomes **Stop** (or press Esc); what was written so far is kept
-3. Under the last reply is **Regenerate**; under your last message, **Edit**
+3. Under the last reply is **Regenerate**; the pencil on your last message edits it
 
 The page moves along with the reply until you scroll up. The round arrow button takes you back to the end.
 
@@ -47,7 +47,8 @@ Replies are rendered as Markdown:
 
 ### Code Handling
 
-Each code block has a copy button and shows its language.
+Each code block has a copy button and shows its language. Point at a message to copy it, or to see its time. Older replies show
+their token count then, too. A long question, such as pasted code, is folded: **Show all** opens it.
 
 ### Long conversations
 

@@ -12,7 +12,7 @@
 .action-btn::before, .code-copy-btn::before, .reasoning-details summary::before, .file-text summary::before, .tool summary::before { width: 15px; height: 15px; }
 .app-title::before { width: 20px; height: 20px; color: var(--accent); }
 details[open] > summary:not(.icon)::before { rotate: 90deg; }
-.icon-only, #saved-list .delete { display: grid; place-content: center; flex: none; width: 36px; height: 36px; padding: 0; font-size: 0; }
+.icon-only, #saved-list .delete { display: grid; place-content: center; flex: none; width: 36px; height: 36px; padding: 0; font-size: 0; line-height: 0; }
 #saved-list .delete { width: 28px; height: 28px; }
 @media (max-width: 800px) { .icon-only { width: 40px; height: 40px; } }
 @media (forced-colors: active) { .icon::before, #saved-list .delete::before, .action-btn::before, .code-copy-btn::before, .reasoning-details summary::before, .file-text summary::before, .tool summary::before { background: ButtonText; forced-color-adjust: none; } }
@@ -34,3 +34,4 @@ details[open] > summary:not(.icon)::before { rotate: 90deg; }
 .app-title { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4'%3E%3Ccircle cx='12' cy='5' r='3'/%3E%3Cpath d='M12 8v6'/%3E%3Ccircle cx='12' cy='18' r='4.8' fill='black' stroke='none'/%3E%3C/svg%3E"); }
 #send-btn[data-streaming="true"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10H7z'/%3E%3C/svg%3E"); }
 .i-more { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round'%3E%3Cpath d='M5.5 12h.01M12 12h.01M18.5 12h.01'/%3E%3C/svg%3E"); }
+[data-copied] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17.5 19.5 7'/%3E%3C/svg%3E"); }

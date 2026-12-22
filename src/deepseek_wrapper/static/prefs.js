@@ -73,3 +73,4 @@ function applyAppearance() {
     root.style.setProperty('--avatar', JSON.stringify(avatar));
 }
 applyAppearance();
+document.documentElement.dataset.loading = '';  // chat-page.js takes it off once the conversation is in place

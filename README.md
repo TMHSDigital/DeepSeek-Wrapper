@@ -170,7 +170,7 @@ For deployment options and environment configurations, see the [Deployment Guide
 
 The model list comes from the DeepSeek API (`GET /models`), so new models show up without a code change. If that request fails, the app offers its built-in list: `deepseek-flash` (the default) and `deepseek-v4-pro`. Both show their reasoning in the Thinking panel.
 
-Choose the model with `DEEPSEEK_DEFAULT_MODEL`, at runtime with `POST /api/set-model`, or in the Model tab of Settings. Any model ID the API offers can be used.
+Choose the model with `DEEPSEEK_DEFAULT_MODEL`, at runtime with `POST /api/set-model`, or in the list in the message box. Any model ID the API offers can be used.
 
 DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. If one of these, or an older name such as `deepseek-coder`, is set in the environment or the config file, the app logs a warning and uses `deepseek-flash` instead.
 

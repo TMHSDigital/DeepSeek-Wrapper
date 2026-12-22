@@ -9,6 +9,7 @@ They need Playwright and a browser: ``pip install playwright`` and
 ``python -m playwright install chromium``. Without them the tests are
 skipped. CI runs them in the "Browser smoke test" job.
 """
+import asyncio
 import json
 import os
 import socket
@@ -211,7 +212,7 @@ def test_message_times_are_local_and_survive_a_reload(page):
 
     def shown():
         return page.evaluate("""() => {
-            const expected = d => d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+            const expected = d => d.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
             return {
                 times: [...document.querySelectorAll('#chat-history .timestamp')].map(t =>
                     [t.textContent.trim(), expected(new Date(t.getAttribute('data-time')))]),
@@ -774,3 +775,58 @@ def test_a_question_among_the_older_messages_can_be_opened(live_server, web_app,
         browser.close()
 
     assert (before, after, in_view) == (30, 50, True)
+
+
+def test_a_question_picked_in_the_sidebar_is_the_one_marked(page):
+    """Short answers leave several questions in view; the picked one counts, not the last."""
+    for text in ("first question", "second question", "third question"):
+        ask(page, text)
+
+    page.click("#question-list li:nth-child(2) button")
+    page.wait_for_timeout(200)
+
+    assert page.inner_text("#question-list [aria-current]") == "second question"
+
+
+def test_a_long_question_is_folded_until_asked_for(page):
+    text = "why does this fail?\n" + "\n".join(f"line {i}" for i in range(60))
+    ask(page, text)
+    for _ in range(2):  # as sent, and as rendered by the server
+        height = "document.querySelector('.msg-row.user .content').clientHeight"
+        assert page.evaluate(height) < 300
+        page.click("text=Show all")
+        assert page.evaluate(height) > 1000
+        page.click("text=Show less")
+        assert page.evaluate(height) < 300
+        page.reload()
+        page.wait_for_load_state("networkidle")
+    assert page.errors == []
+
+
+def test_the_buttons_of_a_question_never_cover_its_words(page):
+    page.set_viewport_size({"width": 860, "height": 700})
+    ask(page, "a question that is long enough to reach the end of its line " * 3)
+    page.hover(".msg-row.user")
+
+    words, buttons = (page.locator(f".msg-row.user {part}").bounding_box() for part in (".content", ".message-actions"))
+
+    assert words["x"] + words["width"] <= buttons["x"]
+
+
+def test_the_text_does_not_move_when_a_reply_finishes(page, web_app, monkeypatch):
+    done = threading.Event()
+
+    async def events(messages, **kwargs):
+        yield {"type": "content", "text": "The whole reply."}
+        while not done.is_set():
+            await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", events)
+    page.fill("#user_message", "hello")
+    page.click("#send-btn")
+    page.wait_for_selector(".msg-row.assistant .content p")
+    writing = page.locator(".msg-row.assistant .content p").bounding_box()
+    done.set()
+    page.wait_for_function("document.getElementById('send-btn').dataset.streaming === 'false'")
+
+    assert page.locator(".msg-row.assistant .content p").bounding_box() == writing

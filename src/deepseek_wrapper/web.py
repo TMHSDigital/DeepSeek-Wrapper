@@ -867,6 +867,7 @@ async def chat_page(request: Request, error=None):
     rendered = await asyncio.to_thread(render_history, history)
     return templates.TemplateResponse(request, "chat.html", {
         "messages": rendered, "error": error, "needs_api_key": client is None, "chat_id": cid,
+        "current_model": client.get_default_model() if client else None,
         "chat_saved": can_use_saved_chats(request) and saved_chats.has(cid)})
 
 

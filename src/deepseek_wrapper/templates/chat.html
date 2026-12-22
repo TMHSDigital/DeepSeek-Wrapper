@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>DeepSeek Wrapper</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231583a0' stroke-width='2.4'%3E%3Ccircle cx='12' cy='5' r='3'/%3E%3Cpath d='M12 8v6'/%3E%3Ccircle cx='12' cy='18' r='4.8' fill='%231583a0' stroke='%231583a0'/%3E%3C/svg%3E">
+    <link rel="preload" href="/static/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ static_url('style.css') }}">
     <link rel="stylesheet" href="{{ static_url('icons.css') }}">
     <link rel="stylesheet" href="{{ static_url('settings-modal.css') }}">
@@ -55,7 +56,7 @@
     <div class="page" id="page">
         <header class="phone-bar phone-only">
             <button type="button" id="sidebar-open" class="icon icon-only i-list" title="Chats and settings" aria-controls="sidebar" aria-expanded="false">Chats</button>
-            <strong>DeepSeek Wrapper</strong>
+            <strong id="phone-title">DeepSeek Wrapper</strong>
             <button type="submit" form="reset-form" class="icon icon-only i-plus" title="New chat">New chat</button>
         </header>
         {% if needs_api_key %}
@@ -84,7 +85,7 @@
                 <div class="content">{{ msg.content_html|safe }}</div>
                 <div class="notes">{{ (msg.notes_html or '')|safe }}</div>
                 <div class="message-actions">
-                    {% if not msg.file and not msg.upload_text %}<button type="button" class="action-btn copy-btn">Copy</button>{% endif %}
+                    {% if not msg.file and not msg.upload_text %}<button type="button" class="action-btn copy-btn" title="Copy">Copy</button>{% endif %}
                     <span class="timestamp">{{ msg.timestamp }}</span>
                     {{ (msg.usage_html or '')|safe }}
                 </div>
@@ -108,7 +109,7 @@
                 <div class="under">
                     <button type="button" id="attach-btn" class="quiet icon icon-only i-attach" title="Attach a file (Alt+U)">Attach</button>
                     <input type="file" id="file-input" name="file" hidden accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.py,.ini,.toml,.sql">
-                    <select id="model-picker" aria-label="Model" title="Model" disabled><option>Loading models</option></select>
+                    <select id="model-picker" aria-label="Model" title="Model" disabled><option>{{ current_model or 'No API key' }}</option></select>
                     <select id="prompt-picker" aria-label="System prompt for the next message" title="System prompt for the next message"></select>
                     <button id="send-btn" class="main icon icon-only i-send" type="submit" aria-label="Send message">Send</button>
                 </div>

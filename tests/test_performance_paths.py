@@ -62,5 +62,5 @@ def test_chat_page_throttles_streaming_renders(web_client):
     page = web_client.page()
 
     assert "requestAnimationFrame" in page
-    assert "renderMarkdown(target.dataset.fullContent || '', { highlight: false })" in page
+    assert "renderMarkdown(soFar, { highlight: false })" in page
     assert "pre code:not(.hljs)" in page

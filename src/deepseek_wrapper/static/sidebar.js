@@ -27,24 +27,31 @@
         });
         // A single question is the whole chat: there is nothing to jump to yet.
         byId('questions').hidden = items.length < 2;
+        byId('phone-title').textContent = items.length ? items[0].textContent : 'DeepSeek Wrapper';
         questionList.replaceChildren(...items);
         markCurrent();
     }
 
+    // The question picked from the list stays the current one until the reader scrolls on.
+    let picked = null;
+    ['wheel', 'touchmove', 'keydown', 'pointerdown'].forEach(type =>
+        chat.addEventListener(type, () => { picked = null; }, { passive: true }));
+
     function goTo(row) {
         closeSidebar();
+        picked = row;
         if (row.hidden) showOlderMessages();
         row.tabIndex = -1;
         row.focus({ preventScroll: true });
         row.scrollIntoView({ block: 'start' });
-        markCurrent(row);
+        markCurrent();
     }
 
     // The question being read: the last one that starts above the upper part of the view.
-    function markCurrent(chosen) {
+    function markCurrent() {
         const buttons = questionList.querySelectorAll('button');
         const rows = questionRows();
-        let current = rows.indexOf(chosen);
+        let current = rows.indexOf(picked);
         if (current === -1) {
             const line = chat.getBoundingClientRect().top + chat.clientHeight / 3;
             const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 4;
