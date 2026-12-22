@@ -1,7 +1,5 @@
-    // Theme Toggle, Scroll, Copy, Export, Drag/Drop, Keyboard shortcuts - existing JS
     const uploadForm = document.getElementById('upload-form');
     const fileInput = document.getElementById('file-input');
-    const uploadBtn = document.getElementById('upload-btn'); // Though hidden, might be used by JS
     const uploadProgress = document.getElementById('upload-progress');
     const uploadStatus = document.getElementById('upload-status');
     const imagePreview = document.getElementById('image-preview');
@@ -82,8 +80,6 @@
                 }
                 // Clear chips after successful upload
                 if (fileChips) fileChips.innerHTML = '';
-                // Add file message to chat history via SSE or similar mechanism if desired
-                // For now, just confirm upload
             } else {
                 // Show the server's reason ("File too large", "File type not allowed").
                 let reason = '';
@@ -135,15 +131,9 @@
         }
     });
 
-    // Auto-resize textarea on input
-    document.getElementById('user_message').addEventListener('input', function() {
-        autoResizeTextarea(this);
-    });
-    
     window.addEventListener('DOMContentLoaded', function() {
         var sendingStatus = document.getElementById('sending-status');
         if (sendingStatus) sendingStatus.style.display = 'none';
-        // Initial resize for any pre-filled content (unlikely here, but good practice)
         autoResizeTextarea(document.getElementById('user_message'));
 
         // First-run inline help visibility
@@ -171,22 +161,6 @@
         chatHistoryElem.scrollTop = chatHistoryElem.scrollHeight;
     });
     
-    function scrollChat() {
-        const chatHistoryElem = document.getElementById('chat-history');
-        const scrollBottomBtn = document.getElementById('scroll-bottom');
-        // Hide if no messages or empty chat
-        if (!chatHistoryElem || chatHistoryElem.children.length === 0 || chatHistoryElem.querySelector('.empty-chat')) {
-            scrollBottomBtn.classList.remove('visible');
-            return;
-        }
-        // Show only if not at bottom
-        const isScrolledUp = chatHistoryElem.scrollTop < chatHistoryElem.scrollHeight - chatHistoryElem.clientHeight - 100;
-        if (isScrolledUp && chatHistoryElem.scrollHeight > chatHistoryElem.clientHeight) {
-            scrollBottomBtn.classList.add('visible');
-        } else {
-            scrollBottomBtn.classList.remove('visible');
-        }
-    }
     function copyMessage(button) {
         const bubble = button.closest('.bubble');
         if (!bubble) return;
@@ -269,32 +243,7 @@
         }
     }
 
-    // Settings button direct event listener
-    document.addEventListener('DOMContentLoaded', function() {
-        // Settings button handling - one clean implementation
-        const settingsBtn = document.getElementById('settings-btn');
-        if (settingsBtn) {
-            console.log('Attaching settings button listener');
-            // Remove any existing onclick attribute to prevent conflicts
-            settingsBtn.removeAttribute('onclick');
-            
-            // Add event listener
-            settingsBtn.addEventListener('click', function(e) {
-                console.log('Settings button clicked');
-                e.preventDefault(); // Prevent any default behavior
-                
-                if (typeof window.openSettingsModal === 'function') {
-                    window.openSettingsModal();
-                } else {
-                    console.error('openSettingsModal function not found - this should not happen');
-                    alert('Settings functionality is not available. Please reload the page.');
-                }
-            });
-        }
-    });
-
     const uploadArea = document.getElementById('upload-area');
-    // const fileInput = document.getElementById('file-input'); // Already defined
     
     document.addEventListener('dragover', function(e) {
         e.preventDefault();
@@ -388,7 +337,6 @@
                 items.forEach(el => el.style.display = '');
                 return;
             }
-            // Show last 50, hide the rest
             btn.style.display = '';
             items.forEach((el, idx) => {
                 el.style.display = (idx < items.length - win) ? 'none' : '';
@@ -477,54 +425,3 @@
     
     document.addEventListener('keyup', function(e) { if (e.key === 'Tab') document.body.classList.add('keyboard-nav'); });
     document.addEventListener('mousedown', function() { document.body.classList.remove('keyboard-nav'); });
-    
-    // Tool integration handling
-    function insertToolPrompt(toolName, promptText) {
-        const messageInput = document.getElementById('user_message');
-        messageInput.value = promptText;
-        messageInput.focus();
-        
-        // Place cursor at the end of text
-        const textLength = messageInput.value.length;
-        messageInput.setSelectionRange(textLength, textLength);
-        
-        // Auto-resize the textarea
-        autoResizeTextarea(messageInput);
-    }
-    
-    // Add tool quick access buttons in footer
-    function createToolButton(toolName, icon, promptText) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'tool-quick-btn';
-        button.title = `Use ${toolName}`;
-        button.innerHTML = icon;
-        button.addEventListener('click', function() {
-            insertToolPrompt(toolName, promptText);
-        });
-        return button;
-    }
-    
-    // Handle settings modal tabs
-    document.querySelectorAll('.modal-tab-btn').forEach(button => {
-        button.addEventListener('click', () => {
-            const tabName = button.getAttribute('data-tab');
-            
-            // Deactivate all tabs
-            document.querySelectorAll('.modal-tab-btn').forEach(btn => {
-                btn.classList.remove('active');
-            });
-            
-            document.querySelectorAll('.modal-tab-content').forEach(content => {
-                content.classList.remove('active');
-            });
-            
-            // Activate selected tab
-            button.classList.add('active');
-            document.getElementById(`${tabName}-tab`).classList.add('active');
-        });
-    });
-    
-    // Tool caches are now handled in settings-modal.js
-    
-    // Initial API key status check

@@ -20,9 +20,6 @@
             .catch(err => console.error('Failed to copy code: ', err));
     });
 
-    // Test function to verify JavaScript is working
-    console.log('DeepSeek-Wrapper JavaScript loaded successfully');
-
     function scrollChat() {
         const chatHistoryElem = document.getElementById('chat-history');
         const scrollBottomBtn = document.getElementById('scroll-bottom');
@@ -154,9 +151,6 @@
         }
         textarea.style.height = newHeight + 'px';
     };
-
-    // Verify function is available (debug-only)
-    // console.log('autoResizeTextarea function defined:', typeof window.autoResizeTextarea === 'function');
 
     const STOP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>';
 
@@ -779,16 +773,10 @@
     function renderMarkdown(text, options = {}) {
         const highlight = options.highlight !== false;
         if (!text || typeof text !== 'string') {
-            console.log('renderMarkdown: invalid input', {text, type: typeof text});
             return '';
         }
 
-        // Keep logs quiet in production UI
-
         try {
-            // Parse Markdown to HTML
-            // Minimal logging to avoid console noise
-
             // Default renderer: the finished reply is replaced by the server's HTML,
             // so this only renders the live preview. Highlighting runs afterwards.
             const html = marked.parse(text, {gfm: true, breaks: true});
@@ -807,8 +795,6 @@
             return container.innerHTML;
         } catch (error) {
             console.warn('Markdown rendering error:', error);
-            console.log('Falling back to basic formatting');
-            // Enhanced fallback to simple formatting
             return escapeHtml(text)
                 .replace(/\n/g, '<br>')
                 .replace(/^### (.*$)/gm, '<h3>$1</h3>')
@@ -821,25 +807,8 @@
                 .replace(/^- (.*$)/gm, '<li>• $1</li>');
         }
     }
-    // Settings functions - use the external implementation from settings-modal.js
-    function openSettings() {
-        openSettingsModal();
-    }
-    
-    function closeSettings() {
-        closeSettingsModal();
-    }
-    
-    function saveSettings() {
-        saveSettingsModal();
-    }
-    
-    // The theme toggle is wired up further down, after its button exists.
-
-    // Keyboard shortcut hints in tooltips (this script runs in <head>, before the body exists)
+    // This script runs in <head>, before the body exists.
     document.addEventListener('DOMContentLoaded', function() {
-        document.getElementById('export-btn')?.setAttribute('title','Export conversation (Alt+E)');
-        document.getElementById('theme-toggle')?.setAttribute('title','Toggle theme (Alt+T)');
         document.getElementById('file-input')?.setAttribute('title','Attach file (Alt+U)');
     });
     

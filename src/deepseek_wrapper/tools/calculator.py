@@ -171,7 +171,7 @@ class CalculatorTool(Tool[Dict[str, Any]]):
                     if func_name == "sqrt" and args[0] < 0:
                         raise ValueError("Cannot calculate square root of a negative number")
                     if func_name in ["log", "log10"] and args[0] <= 0:
-                        raise ValueError(f"Cannot calculate logarithm of a non-positive number")
+                        raise ValueError("Cannot calculate logarithm of a non-positive number")
                     if func_name == "factorial" and (args[0] < 0 or not float(args[0]).is_integer()):
                         raise ValueError("Factorial is only defined for non-negative integers")
                     if func_name == "factorial" and args[0] > self.MAX_FACTORIAL:

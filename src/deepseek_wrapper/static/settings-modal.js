@@ -1,22 +1,8 @@
 // Settings Modal JavaScript
 
-// Global variables
-let currentTab = 'general';
-
 // Model settings
 let availableModels = [];
 let currentModel = '';
-
-// Clean up any UI artifacts by removing any elements with text exactly "API Key" that aren't labels
-function cleanupApiKeyArtifacts() {
-    const allElements = document.querySelectorAll('#tools-tab *');
-    allElements.forEach(element => {
-        if (element.textContent.trim() === "API Key" && element.tagName !== 'LABEL') {
-            console.log("Found unexpected API Key element:", element);
-            element.style.display = 'none';
-        }
-    });
-}
 
 // Initialize the settings modal
 document.addEventListener('DOMContentLoaded', function() {
@@ -27,23 +13,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Handle wheel events for better scrolling
-    document.querySelectorAll('.modal-tab-content').forEach(content => {
-        content.addEventListener('wheel', function(e) {
-            // Make sure this tab is active
-            if (!this.classList.contains('active')) return;
-            
-            // Determine if we're at the edge of scrolling
-            const atTop = this.scrollTop === 0;
-            const atBottom = this.scrollTop + this.offsetHeight >= this.scrollHeight - 1;
-            
-            // Only prevent default when we're not at the edge in the scroll direction
-            if (!(atTop && e.deltaY < 0) && !(atBottom && e.deltaY > 0)) {
-                e.stopPropagation();
-            }
-        });
-    });
-    
     // Attach event handler to refresh button
     const refreshButton = document.getElementById('refresh-tool-status');
     if (refreshButton) {
@@ -59,16 +28,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // Attach direct event listener to settings button
     const settingsBtn = document.getElementById('settings-btn');
     if (settingsBtn) {
-        settingsBtn.addEventListener('click', function() {
-            console.log('Settings button clicked from main DOM listener');
-            openSettingsModal();
-        });
+        settingsBtn.addEventListener('click', () => openSettingsModal());
     }
 });
 
-// Open settings modal function - made more robust to ensure it works
 window.openSettingsModal = function() {
-    console.log('openSettingsModal called');
     const modal = document.getElementById('settings-modal');
     const backdrop = document.getElementById('settings-backdrop');
     
@@ -88,9 +52,6 @@ window.openSettingsModal = function() {
         
         // Set default tab
         switchTab('general');
-        
-        // Clean up any UI artifacts
-        cleanupApiKeyArtifacts();
     } else {
         console.error('Modal or backdrop elements not found:', { modal, backdrop });
     }
@@ -380,7 +341,6 @@ async function saveApiKeys() {
             const data = await response.json();
             
             if (data.success) {
-                console.log('API keys saved successfully');
                 // Refresh tool status after saving keys
                 setTimeout(loadToolStatus, 500);
                 return true;
@@ -424,10 +384,6 @@ function showSuccessToast(message){
 
 function showErrorToast(message){
     return showToast(message, 'error');
-}
-
-function showWarnToast(message){
-    return showToast(message, 'warn');
 }
 
 // Function to load tool status information
@@ -663,8 +619,6 @@ function clearToolCaches(toolName = null) {
                 button.style.height = '';
             }, 2000);
             
-            console.log('Tool caches cleared:', result.tools_affected || toolName);
-            
             // Refresh tool status
             setTimeout(loadToolStatus, 500);
             
@@ -704,9 +658,6 @@ function clearToolCaches(toolName = null) {
 
 // Switch between tabs
 function switchTab(tabName) {
-    // Update currentTab
-    currentTab = tabName;
-    
     // Update tab buttons
     document.querySelectorAll('.modal-tab-btn').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
@@ -728,12 +679,6 @@ function switchTab(tabName) {
             setTimeout(() => activeTab.scrollTop = 0, 50);
         }
     }, 50);
-}
-
-// Clean up unwanted elements that might interfere with layout
-function cleanUpElements() {
-    // Just call the more specific function for backward compatibility
-    cleanupApiKeyArtifacts();
 }
 
 // Function to load model options from API
@@ -851,27 +796,3 @@ async function saveModelSelection() {
 
 // Add model refresh button handler
 document.getElementById('refresh-models')?.addEventListener('click', loadModelOptions);
-
-// Update the openSettingsModal function to load model options
-function openSettingsModal() {
-    // Load existing code...
-    
-    // Load model options
-    loadModelOptions();
-    
-    document.getElementById('settings-modal').classList.add('modal-open');
-    document.getElementById('settings-backdrop').classList.add('modal-open');
-    
-    // Set focus to the first tab content
-    document.querySelector('.modal-tab-content.active').focus();
-}
-
-// Update saveSettingsModal to include model selection
-async function saveSettingsModal() {
-    // Handle model selection
-    await saveModelSelection();
-    
-    // Rest of the existing save logic...
-    
-    closeSettingsModal();
-} 

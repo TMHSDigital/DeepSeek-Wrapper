@@ -461,7 +461,6 @@ def quote_env_value(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-# Function to update .env file with API keys
 def update_env_file(api_keys):
     """Set keys in the .env file, keeping its other lines (comments included) as they are.
 
@@ -755,7 +754,7 @@ async def collect_reply(messages):
 async def home(request: Request):
     history = load_history(request)
     rendered = await asyncio.to_thread(render_history, history)
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None, "loading": False,
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None,
                                                              "needs_api_key": client is None})
 
 @app.post("/chat", response_class=HTMLResponse)
@@ -765,7 +764,6 @@ async def chat(request: Request, user_message: str = Form(...)):
     history.append(user_msg)
     save_history(request, history)
     error = None
-    loading = False
     reasoning = ""
     left_out = 0
     try:
@@ -787,7 +785,7 @@ async def chat(request: Request, user_message: str = Form(...)):
         reply["reasoning"] = reasoning
     save_reply(request, user_msg["id"], reply)
     rendered = await asyncio.to_thread(render_history, load_history(request))
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error, "loading": loading,
+    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error,
                                                              "needs_api_key": client is None})
 
 def delete_uploads(history):

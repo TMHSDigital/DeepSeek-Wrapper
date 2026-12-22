@@ -36,9 +36,6 @@
         }
         return escapeHtml(html);
     }
-    // Ensure marked is available globally
     if (typeof marked === 'undefined') {
         console.error('Marked.js failed to load!');
-    } else {
-        console.log('Marked.js loaded successfully, version available');
     }
