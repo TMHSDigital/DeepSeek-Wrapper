@@ -36,16 +36,18 @@ def test_stream_error_is_reported_and_stored(web_app, web_client, model, before_
     model["events"] = before_error + [DeepSeekAPIError("upstream down", status_code=503)]
     events = _events(web_client.post("/chat/stream", json={"user_message": "hi"}))
 
-    assert events[-1] == {"type": "error", "error": "upstream down"}
+    assert events[-1] == {"type": "error", "error": "DeepSeek is not available right now.",
+                          "hint": "This usually passes. Wait a moment, then try again. Details: upstream down"}
     assert [e["chunk"] for e in events if e["type"] == "content_chunk"] == [e["text"] for e in before_error]
     history = _history(web_app)
     assert [m["role"] for m in history] == ["user", "assistant"]
     reply = history[-1]
     # The partial text is kept and the error is recorded beside it, not as the answer (#87).
     assert reply["content"] == "".join(e["text"] for e in before_error)
-    assert reply["error"] == "upstream down" and reply["stopped"] is True
-    page = web_client.page()
-    assert "Error communicating with AI: upstream down" in page
+    assert reply["error"] == "DeepSeek is not available right now." and reply["stopped"] is True
+    page = web_client.get("/").text
+    assert "<strong>DeepSeek is not available right now.</strong>" in page
+    assert "Details: upstream down" in page and ">Try again</button>" in page
 
 
 def test_a_failed_reply_is_not_sent_back_to_the_model(web_app, web_client, model):
@@ -98,7 +100,7 @@ def test_post_chat_error_is_shown_and_stored(web_app, web_client, model):
     assert "upstream down" in page
     history = _history(web_app)
     assert [m["content"] for m in history] == ["hello", ""]
-    assert history[-1]["error"] == "upstream down"
+    assert history[-1]["error"] == "DeepSeek is not available right now."
 
 
 def test_a_reply_cut_off_at_the_limit_is_marked(web_app, web_client, model):
@@ -180,4 +182,4 @@ def test_export_keeps_the_error_of_a_failed_reply(web_client, model):
 
     md = web_client.get("/api/export?format=md").text
     assert "partial" in md
-    assert "*Error: upstream timed out*" in md
+    assert "*Error: Something went wrong while answering. Details: upstream timed out*" in md

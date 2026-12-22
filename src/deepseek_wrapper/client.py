@@ -23,6 +23,9 @@ def _api_error_from_response(response: httpx.Response) -> DeepSeekAPIError:
         detail = response.json() if content_type.startswith("application/json") else response.text
     except ValueError:
         detail = response.text
+    # The API answers {"error": {"message": ...}}: show the message, not the whole object.
+    if isinstance(detail, dict) and isinstance(detail.get("error"), dict) and detail["error"].get("message"):
+        detail = detail["error"]["message"]
     if response.status_code == 401:
         return DeepSeekAuthError(f"Invalid or missing API key: {detail}")
     return DeepSeekAPIError(f"API request failed ({response.status_code}): {detail}", status_code=response.status_code)

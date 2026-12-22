@@ -8,7 +8,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.config import MissingAPIKeyError
 from deepseek_wrapper.client import CACHE_USAGE_FIELDS
+from deepseek_wrapper.error_messages import explain_error
 from deepseek_wrapper.errors import DeepSeekAuthError
+from deepseek_wrapper.saved_chats import SavedChats, is_chat_id
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from importlib.util import find_spec
 import codecs
 import hashlib
 import html
+import ipaddress
 import json
 import asyncio
 import logging
@@ -142,9 +145,10 @@ class ConversationStore:
 
     The session cookie holds only the id, so history no longer has to fit in
     a cookie, and replies saved while a response is streaming are kept.
-    Histories live in process memory: they are lost on restart and are not
-    shared between worker processes. The oldest conversations are dropped
-    past ``max_conversations``, and each keeps its last ``max_messages``.
+    Histories live in process memory and are not shared between worker
+    processes; SavedChats keeps a copy on disk while saving is on. The
+    oldest conversations are dropped past ``max_conversations``, and each
+    keeps its last ``max_messages``.
     """
 
     def __init__(self, max_conversations: int = 1000, max_messages: int = 500):
@@ -168,26 +172,110 @@ class ConversationStore:
             while len(self._items) > self.max_conversations:
                 self._items.popitem(last=False)
 
+    def has(self, conversation_id: str) -> bool:
+        with self._lock:
+            return conversation_id in self._items
+
+    def forget(self, conversation_id: str) -> None:
+        with self._lock:
+            self._items.pop(conversation_id, None)
+
 
 conversations = ConversationStore()
+saved_chats = SavedChats(os.getenv("SAVED_CHATS_DIR") or os.path.join(os.getcwd(), "saved_chats"))
+saved_chats.remove_leftovers()
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def save_chats_env():
+    """SAVE_CHATS as True or False, or None when it is not set (Settings decides then)."""
+    value = os.getenv("SAVE_CHATS", "").strip().lower()
+    return None if not value else value in ("1", "true", "yes", "on")
+
+
+def can_use_saved_chats(request: Request) -> bool:
+    """Whether this visitor may see the saved chats, which are one list for the whole app.
+
+    There are no user accounts, so by default that is only someone on this
+    computer: the app answers to local names only and the request comes from
+    a loopback address. SAVE_CHATS=true opens the list to every visitor.
+    """
+    if save_chats_env():
+        return True
+    if not set(allowed_hosts()) <= LOCAL_HOSTS or request.client is None:
+        return False
+    try:
+        return ipaddress.ip_address(request.client.host).is_loopback
+    except ValueError:
+        return False
+
+
+def is_saving_on(request: Request) -> bool:
+    forced = save_chats_env()
+    wanted = get_config_value("save_chats") is True if forced is None else forced
+    return wanted and can_use_saved_chats(request)
+
+
+class ChatNotFound(Exception):
+    """The chat a page asked for was deleted, or is not kept any more."""
+
+
+@app.exception_handler(ChatNotFound)
+async def chat_not_found(request: Request, exc: ChatNotFound):
+    return JSONResponse({"success": False, "error": "This chat was deleted or is no longer open. "
+                         "Start a new chat to go on."}, status_code=404)
+
+
+def chat_exists(request: Request, chat_id: str) -> bool:
+    return conversations.has(chat_id) or (can_use_saved_chats(request) and saved_chats.has(chat_id))
+
+
+def open_conversation(request: Request, chat_id: str) -> str:
+    """Make ``chat_id`` the conversation of this request and of this browser's next page."""
+    request.session["conversation_id"] = request.state.chat_id = chat_id
+    return chat_id
 
 
 def conversation_id(request: Request) -> str:
-    """Return this browser session's conversation id, creating one if needed."""
+    """The id of the conversation this request is about, creating one if needed.
+
+    A page names its own chat (``?chat=<id>``), so that two tabs with
+    different chats never write into each other's; ``&new=1`` says that the
+    page is still empty. Without a name it is the browser session's chat.
+    The id is settled once per request: a reply that is still streaming goes
+    to the chat it belongs to, whatever is opened meanwhile.
+    """
+    settled = getattr(request.state, "chat_id", None)
+    if settled:
+        return settled
     request.session.pop("history", None)  # history used to live in the cookie
-    cid = request.session.get("conversation_id")
-    if not cid:
-        cid = uuid.uuid4().hex
-        request.session["conversation_id"] = cid
-    return cid
+    current = request.session.get("conversation_id")
+    wanted = request.query_params.get("chat")
+    if wanted is None:
+        return open_conversation(request, current or uuid.uuid4().hex)
+    if not is_chat_id(wanted) or not (
+            wanted == current or "new" in request.query_params or chat_exists(request, wanted)):
+        raise ChatNotFound()
+    return open_conversation(request, wanted)
 
 
 def load_history(request: Request) -> list:
-    return conversations.get(conversation_id(request))
+    cid = conversation_id(request)
+    if not conversations.has(cid) and can_use_saved_chats(request):
+        saved = saved_chats.load(cid)
+        if saved:
+            conversations.save(cid, saved)
+    return conversations.get(cid)
 
 
-def save_history(request: Request, history: list) -> None:
-    conversations.save(conversation_id(request), history)
+def save_history(request: Request, history: list) -> bool:
+    """Keep the history, on disk too while saving is on. False if the disk copy failed."""
+    cid = conversation_id(request)
+    conversations.save(cid, history)
+    if history and is_saving_on(request):
+        return saved_chats.save(cid, conversations.get(cid))
+    return True
 
 
 def new_user_message(content: str) -> dict:
@@ -442,7 +530,7 @@ SETTABLE_ENV_KEYS = set().union(*(reads for reads, _ in TOOL_SETTINGS.values()))
 
 # Config keys the web UI may change through /api/set-config: their types, and
 # the allowed range for numbers.
-SETTABLE_CONFIG_KEYS = {"extract_answer_only": (bool,), "temperature": (int, float), "max_tokens": (int,)}
+SETTABLE_CONFIG_KEYS = {"extract_answer_only": (bool,), "save_chats": (bool,), "temperature": (int, float), "max_tokens": (int,)}
 CONFIG_RANGES = {"temperature": (0, 2), "max_tokens": (1, MAX_TOKENS_LIMIT)}
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -607,10 +695,13 @@ def render_history(history):
             fname = html.escape(raw_name)
             ctype = html.escape(msg["file"].get("content_type") or "")
             url = html.escape("/uploads/" + quote(msg["file"].get("stored_name") or display_filename(raw_name)))
-            if is_image(raw_name):
-                msg["content_html"] = f'<img src="{url}" alt="{fname}" style="max-width:200px;max-height:120px;" />'
+            stored = msg["file"].get("stored_name")
+            if stored and not os.path.isfile(os.path.join(UPLOAD_DIR, os.path.basename(stored))):
+                msg["content_html"] = f'{fname} <span class="file-note">(the file is no longer stored)</span>'
+            elif is_image(raw_name):
+                msg["content_html"] = f'<img src="{url}" alt="{fname}" />'
             else:
-                msg["content_html"] = f'<a href="{url}" download>{fname}</a> <span style="font-size:0.9em;color:#888">({ctype})</span>'
+                msg["content_html"] = f'<a href="{url}" download>{fname}</a> <span class="file-note">({ctype})</span>'
         elif msg["role"] == "assistant":
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
@@ -620,8 +711,7 @@ def render_history(history):
             if msg.get("usage"):
                 msg["content_html"] += usage_html(msg["usage"])
             if msg.get("error"):
-                msg["content_html"] += ('<p class="stopped-note"><em>Error communicating with AI: '
-                                        f'{html.escape(msg["error"])}</em></p>')
+                msg["content_html"] += error_html(msg["error"], msg.get("error_hint"))
             elif msg.get("stopped"):
                 msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
             elif msg.get("truncated"):
@@ -639,6 +729,13 @@ TRUNCATED_REASONS = ("length", "content_filter")
 TRUNCATED_NOTE = "This reply was cut off before it finished."
 
 
+def error_html(error, hint=None):
+    """The card shown for a failed reply; the page's script makes its button work."""
+    return (f'<div class="problem"><strong>{html.escape(error)}</strong>'
+            + (f'<p>{html.escape(hint)}</p>' if hint else "")
+            + '<button type="button" class="retry-btn">Try again</button></div>')
+
+
 def tools_used_html(tools):
     """A short "Tools used" line under a reply: each tool, its arguments, and whether it worked."""
     parts = []
@@ -646,8 +743,7 @@ def tools_used_html(tools):
         args = ", ".join(f"{k}: {v}" for k, v in (tool.get("arguments") or {}).items())
         mark = {True: "ok", False: "failed"}.get(tool.get("success"), "?")
         parts.append(html.escape(f"{tool.get('name')}({args}) {mark}"))
-    return ('<p class="tools-used" style="font-size:0.85em;opacity:0.75;margin-top:0.5em">'
-            '<em>Tools used: ' + "; ".join(parts) + '</em></p>')
+    return '<p class="tools-used">Tools used: ' + "; ".join(parts) + '</p>'
 
 
 def usage_text(usage):
@@ -658,8 +754,7 @@ def usage_text(usage):
 
 
 def usage_html(usage):
-    return ('<p class="usage-note" style="font-size:0.8em;opacity:0.6;margin-top:0.25em">'
-            + html.escape(usage_text(usage)) + '</p>')
+    return '<p class="usage-note">' + html.escape(usage_text(usage)) + '</p>'
 
 
 def is_upload_message(msg):
@@ -750,12 +845,28 @@ async def collect_reply(messages):
     return "".join(content), "".join(reasoning)
 
 
+async def chat_page(request: Request, error=None):
+    history = load_history(request)
+    cid = conversation_id(request)
+    rendered = await asyncio.to_thread(render_history, history)
+    return templates.TemplateResponse(request, "chat.html", {
+        "messages": rendered, "error": error, "needs_api_key": client is None, "chat_id": cid,
+        "chat_saved": can_use_saved_chats(request) and saved_chats.has(cid)})
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
-    history = load_history(request)
-    rendered = await asyncio.to_thread(render_history, history)
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": None,
-                                                             "needs_api_key": client is None})
+    return await chat_page(request)
+
+
+@app.get("/c/{chat_id}", response_class=HTMLResponse)
+async def open_chat(request: Request, chat_id: str):
+    """The page of one chat. The address holds only the chat's random id."""
+    if not is_chat_id(chat_id) or not chat_exists(request, chat_id):
+        return RedirectResponse("/", status_code=303)
+    open_conversation(request, chat_id)
+    return await chat_page(request)
+
 
 @app.post("/chat", response_class=HTMLResponse)
 async def chat(request: Request, user_message: str = Form(...)):
@@ -763,7 +874,7 @@ async def chat(request: Request, user_message: str = Form(...)):
     user_msg = new_user_message(user_message)
     history.append(user_msg)
     save_history(request, history)
-    error = None
+    error = hint = None
     reasoning = ""
     left_out = 0
     try:
@@ -774,19 +885,17 @@ async def chat(request: Request, user_message: str = Form(...)):
             response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
         response = ""
-        error = str(e)
+        error, hint = explain_error(e)
         logger.error(f"Error in chat: {str(e)}", exc_info=True)
     reply = {"role": "assistant", "content": response, "timestamp": now_str()}
     if left_out:
         reply["left_out"] = left_out
     if error:
-        reply.update(stopped=True, error=error)
+        reply.update(stopped=True, error=error, error_hint=hint)
     if reasoning:
         reply["reasoning"] = reasoning
     save_reply(request, user_msg["id"], reply)
-    rendered = await asyncio.to_thread(render_history, load_history(request))
-    return templates.TemplateResponse(request, "chat.html", {"messages": rendered, "error": error,
-                                                             "needs_api_key": client is None})
+    return await chat_page(request, error)
 
 def delete_uploads(history):
     """Delete the stored files that this conversation's upload messages point to."""
@@ -824,9 +933,108 @@ def purge_old_uploads(now=None):
 
 @app.post("/reset", response_class=HTMLResponse)
 async def reset(request: Request):
-    delete_uploads(load_history(request))
-    save_history(request, [])
+    """New chat. A saved chat stays saved, with its files; any other is dropped with them."""
+    try:
+        cid = conversation_id(request)
+        if not saved_chats.has(cid):
+            delete_uploads(load_history(request))
+        conversations.forget(cid)
+    except ChatNotFound:
+        pass  # already gone, for example deleted in another tab
+    open_conversation(request, uuid.uuid4().hex)
     return RedirectResponse("/", status_code=303)
+
+
+def chat_retention_days():
+    """Days a saved chat is kept after its last change (CHAT_RETENTION_DAYS); 0, the default, is forever."""
+    try:
+        return max(0.0, float(os.getenv("CHAT_RETENTION_DAYS", "0")))
+    except ValueError:
+        logger.warning("CHAT_RETENTION_DAYS is not a number; keeping saved chats")
+        return 0.0
+
+
+def delete_saved_chat(chat_id):
+    """Delete a saved chat everywhere: its file, its copy in memory and its uploads."""
+    messages = saved_chats.delete(chat_id)
+    if messages is None:
+        return False
+    in_memory = conversations.get(chat_id)
+    conversations.forget(chat_id)
+    delete_uploads(messages + in_memory)
+    return True
+
+
+def list_saved_chats():
+    days = chat_retention_days()
+    for chat_id in saved_chats.older_than(days) if days else []:
+        try:
+            delete_saved_chat(chat_id)
+        except OSError as e:
+            logger.warning("Could not delete the expired chat %s (%s)", chat_id, type(e).__name__)
+    return saved_chats.summaries()
+
+
+SAVED_CHATS_REFUSED = "Saved chats can only be used on the computer that runs the app."
+
+
+@app.get("/api/conversations")
+async def list_conversations(request: Request):
+    """The saved chats (newest first), whether saving is on, and where they are stored."""
+    if not can_use_saved_chats(request):
+        return JSONResponse({"success": True, "available": False, "saving": False, "conversations": []})
+    chats = await asyncio.to_thread(list_saved_chats)
+    return JSONResponse({"success": True, "available": True, "saving": is_saving_on(request),
+                         "locked": save_chats_env() is not None, "folder": saved_chats.folder,
+                         "retention_days": chat_retention_days(), "conversations": chats})
+
+
+def leave_deleted_chat(request: Request):
+    """If this browser's open chat was just deleted, give its next page a new one."""
+    current = request.session.get("conversation_id")
+    if current and not chat_exists(request, current):
+        request.session.pop("conversation_id")
+
+
+@app.delete("/api/conversations/{chat_id}")
+async def delete_conversation(request: Request, chat_id: str):
+    """Delete one saved chat and the files uploaded to it."""
+    if not can_use_saved_chats(request):
+        return JSONResponse({"success": False, "error": SAVED_CHATS_REFUSED}, status_code=403)
+    try:
+        if not await asyncio.to_thread(delete_saved_chat, chat_id):
+            raise ChatNotFound()
+    except OSError as e:
+        logger.error("Could not delete chat %s (%s)", chat_id, type(e).__name__)
+        return JSONResponse({"success": False, "error": "The chat's file could not be deleted. "
+                             "Is it open in another program?"}, status_code=409)
+    leave_deleted_chat(request)
+    return JSONResponse({"success": True})
+
+
+@app.delete("/api/conversations")
+async def delete_all_conversations(request: Request):
+    """Delete every saved chat and the files uploaded to them."""
+    if not can_use_saved_chats(request):
+        return JSONResponse({"success": False, "error": SAVED_CHATS_REFUSED}, status_code=403)
+
+    def delete_all():
+        deleted = failed = 0
+        for chat_id in saved_chats.ids():
+            try:
+                deleted += delete_saved_chat(chat_id)
+            except OSError as e:
+                failed += 1
+                logger.error("Could not delete chat %s (%s)", chat_id, type(e).__name__)
+        saved_chats.remove_leftovers()
+        return deleted, failed
+
+    deleted, failed = await asyncio.to_thread(delete_all)
+    leave_deleted_chat(request)
+    if failed:
+        return JSONResponse({"success": False, "deleted": deleted, "error": f"{failed} of the chats could not be "
+                             "deleted. Are their files open in another program?"}, status_code=409)
+    return JSONResponse({"success": True, "deleted": deleted})
 
 def extraction_warning(filename):
     """Explain why no text was read from an uploaded document, if it is a known cause."""
@@ -916,6 +1124,8 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
     target = new_upload_path(original_name)
     if target is None:
         return JSONResponse({"error": "File type not allowed"}, status_code=400)
+    if request is not None:
+        conversation_id(request)  # refuse a deleted chat before storing its file
     stored_name, file_location = target
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
@@ -963,7 +1173,7 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
 async def stream_reply_events(messages):
     """Stream the model's reply as events, running registered tools when asked."""
     if client is None:
-        raise RuntimeError(NO_API_KEY_MESSAGE)
+        raise MissingAPIKeyError(NO_API_KEY_MESSAGE)
     config = load_config()
     options = {"model": client.get_default_model(),
                "temperature": float(config["temperature"]), "max_tokens": int(config["max_tokens"])}
@@ -1057,13 +1267,18 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
         formatted_history.append({"role": "user", "content": user_message})
         # Add to session history with timestamp
         history.append(user_msg)
-        save_history(request, history)
+        saved = save_history(request, history)
+
         def store_reply(msg):
             """Save the assistant reply after this request's user message."""
             save_reply(request, user_msg["id"], msg)
 
+        received = {"type": "user_msg_received", "message": user_msg}
+        if is_saving_on(request):
+            received["saved"] = saved
+
         async def event_generator():
-            yield f"data: {json.dumps({'type': 'user_msg_received', 'message': user_msg})}\n\n"
+            yield f"data: {json.dumps(received)}\n\n"
             assistant_msg = {"role": "assistant", "content": "", "timestamp": now_str()}
             yield f"data: {json.dumps({'type': 'assistant_msg_start', 'message': assistant_msg})}\n\n"
             if left_out:
@@ -1152,18 +1367,18 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
                     content_html = await asyncio.to_thread(render_markdown, complete_msg["content"])
                     yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg, 'content_html': content_html})}\n\n"
             except Exception as e:
-                error_msg = str(e)
-                logger.error("chat_stream: error while streaming the reply: %s", error_msg, exc_info=True)
+                error, hint = explain_error(e)
+                logger.error("chat_stream: error while streaming the reply: %s", e, exc_info=True)
                 # Keep what arrived before the error; the error is shown, not sent to the model.
                 failed = {"role": "assistant", "content": ''.join(collected_content),
-                          "timestamp": now_str(), "stopped": True, "error": error_msg}
+                          "timestamp": now_str(), "stopped": True, "error": error, "error_hint": hint}
                 if left_out:
                     failed["left_out"] = left_out
                 if collected_reasoning:
                     failed["reasoning"] = ''.join(collected_reasoning)
                 store_reply(failed)
                 saved = True
-                yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
+                yield f"data: {json.dumps({'type': 'error', 'error': error, 'hint': hint})}\n\n"
             finally:
                 # The response was cancelled mid-stream (client gone): keep the partial reply.
                 if not saved and (collected_content or collected_reasoning):
@@ -1173,6 +1388,8 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
                         partial["reasoning"] = ''.join(collected_reasoning)
                     store_reply(partial)
         return StreamingResponse(event_generator(), media_type="text/event-stream")
+    except ChatNotFound:
+        raise
     except Exception as e:
         logger.error("chat_stream: %s", e, exc_info=True)
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -1193,7 +1410,7 @@ def export_markdown(history):
             lines += ["<details><summary>Reasoning</summary>", "", msg["reasoning"], "", "</details>", ""]
         lines += [msg.get("content", ""), ""]
         if msg.get("error"):
-            lines += [f"*Error: {msg['error']}*", ""]
+            lines += [f"*Error: {' '.join(filter(None, (msg['error'], msg.get('error_hint'))))}*", ""]
         lines += ["---", ""]
     return "\n".join(lines)
 
@@ -1251,7 +1468,7 @@ def clean_imported_message(raw, index):
                            "stored_name": stored,
                            "content_type": _text(file.get("content_type"), f"{where} content type", 255) or ""}
         return msg
-    for field in ("reasoning", "error"):
+    for field in ("reasoning", "error", "error_hint"):
         value = _text(raw.get(field), f"{where} {field}")
         if value:
             msg[field] = value
@@ -1290,7 +1507,10 @@ def clean_imported_message(raw, index):
 
 @app.post("/api/import")
 async def import_conversation(request: Request):
-    """Replace this browser's conversation with one exported as JSON (GET /api/export?format=json)."""
+    """Open a conversation exported as JSON (GET /api/export?format=json).
+
+    It replaces the open chat, unless that one is saved: then it becomes a chat of its own.
+    """
     if not is_json_request(request):
         return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
     body = await request.body()
@@ -1311,6 +1531,8 @@ async def import_conversation(request: Request):
     except ConversationImportError as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=400)
     history = [m for m in cleaned if m is not None]
+    if saved_chats.has(conversation_id(request)):
+        open_conversation(request, uuid.uuid4().hex)
     save_history(request, history)
     return JSONResponse({"success": True, "messages": len(history),
                          "missing_files": sum(1 for m in cleaned if m is None)})
@@ -1688,6 +1910,12 @@ async def set_config(request: Request):
                 {"success": False, "error": f"Setting '{key}' must be between {low} and {high}"},
                 status_code=400
             )
+
+        if key == "save_chats" and not can_use_saved_chats(request):
+            return JSONResponse({"success": False, "error": SAVED_CHATS_REFUSED}, status_code=403)
+        if key == "save_chats" and save_chats_env() is not None:
+            return JSONResponse({"success": False, "error": "SAVE_CHATS is set where the app is started, so it "
+                                 "can only be changed there."}, status_code=409)
 
         success = update_config(key, value)
         

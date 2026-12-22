@@ -54,6 +54,11 @@ def web_app(tmp_path, monkeypatch):
     uploads = tmp_path / "data" / "uploads"
     uploads.mkdir(parents=True)
     monkeypatch.setattr(web, "UPLOAD_DIR", str(uploads))
+    # Saved chats: off for TestClient (its address is not local) unless a test asks
+    # for a local client, and always in a temp folder.
+    for name in ("SAVE_CHATS", "SAVED_CHATS_DIR", "CHAT_RETENTION_DAYS", "ALLOWED_HOSTS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(web, "saved_chats", web.SavedChats(str(tmp_path / "saved_chats")))
     if hasattr(web, "ENV_FILE"):
         monkeypatch.setattr(web, "ENV_FILE", str(tmp_path / ".env"))
     # Saving settings can register tools on the shared client; undo that.

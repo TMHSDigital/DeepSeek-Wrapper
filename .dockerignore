@@ -9,6 +9,7 @@ venv/
 .github/
 .claude-reports/
 uploads/
+saved_chats/
 conversations/
 htmlcov/
 dist/

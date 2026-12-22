@@ -32,6 +32,8 @@ DEFAULT_CONFIG = {
     # Web UI replies
     "temperature": 0.7,
     "max_tokens": 2048,
+    # Keep chats on disk (see saved_chats.py)
+    "save_chats": True,
 }
 
 # Largest max_tokens the web UI accepts.
