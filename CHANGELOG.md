@@ -18,6 +18,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - New look for the chat page and Settings, in light and dark: questions head their answers, saved chats are grouped by day, a line in the sidebar shows which question you are reading, and an empty chat starts at the message box. The fonts are part of the app and load nothing from other sites.
 - `DeepSeek Chat.cmd` starts the chat on Windows with a double-click and opens it in the browser.
 
+### Security
+
+- Changing the mail server, port or user name in Settings needs the email password again. The saved password is only used for the account it was entered for.
+- The email tool checks the mail server's certificate and name before it signs in, and never sends the password without encryption. If your server uses a certificate from a private authority, name its file in `SSL_CERT_FILE`.
+- A tool setting that is set where the app is started, not in `.env`, can no longer be changed in Settings, because the old value would come back at the next start.
+
 ### Fixes
 
 - The fields for tool keys in Settings can be opened again, and saving sends only the ones you changed.

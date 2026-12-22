@@ -3,6 +3,8 @@ import os
 import smtplib
 import re
 import logging
+import ssl
+from contextlib import contextmanager
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Dict, Any, List
@@ -29,6 +31,25 @@ def is_dry_run() -> bool:
         logger.warning("EMAIL_DRY_RUN=%r is not true or false; staying in dry run mode "
                        "(set EMAIL_DRY_RUN=false to send email)", value)
     return True
+
+def explain_mail_error(error: Exception, server: str) -> str:
+    """What went wrong on the way to the mail server, in plain words and without any password."""
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (f"The mail server {server} could not prove who it is ({error.verify_message}). "
+                "The password was not sent. Check the server's name.")
+    if isinstance(error, smtplib.SMTPNotSupportedError):
+        return (f"The mail server {server} does not offer an encrypted connection on this port, so the "
+                "password was not sent. Most servers use port 587 or 465.")
+    if isinstance(error, ssl.SSLError):
+        return (f"No encrypted connection to the mail server {server} was possible, so the password was not "
+                "sent. Check the port: most servers use 587 or 465.")
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return (f"The mail server {server} did not accept the user name or password. Some providers, "
+                "such as Gmail, need an app password.")
+    if isinstance(error, (OSError, smtplib.SMTPServerDisconnected)) and not isinstance(error, smtplib.SMTPResponseException):
+        return f"The mail server {server} could not be reached. Check its name and port."
+    return f"The mail server {server} refused the request ({type(error).__name__})."
+
 
 class EmailTool(Tool[Dict[str, Any]]):
     """Tool for sending emails and managing email templates."""
@@ -133,6 +154,26 @@ class EmailTool(Tool[Dict[str, Any]]):
     def get_status(self) -> Dict[str, Any]:
         """The tool's status, with whether it only rehearses sending."""
         return {**super().get_status(), "dry_run": is_dry_run()}
+
+    @contextmanager
+    def _signed_in(self):
+        """A connection to the mail server, signed in.
+
+        The password is sent only over an encrypted connection to a server
+        whose certificate is valid for its name. There is no way to skip
+        that; a private certificate authority can be added with SSL_CERT_FILE.
+        """
+        tls = ssl.create_default_context()
+        # Port 465 uses implicit TLS; other ports upgrade with STARTTLS.
+        if int(self.smtp_port) == 465:
+            connection = smtplib.SMTP_SSL(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout, context=tls)
+        else:
+            connection = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout)
+        with connection as server:
+            if int(self.smtp_port) != 465:
+                server.starttls(context=tls)
+            server.login(self.username, self.password)
+            yield server
 
     def _load_templates(self):
         """Load email templates from the template directory."""
@@ -271,15 +312,7 @@ class EmailTool(Tool[Dict[str, Any]]):
                     "subject": subject
                 }
             
-            # Port 465 uses implicit TLS; other ports upgrade with STARTTLS.
-            if int(self.smtp_port) == 465:
-                connection = smtplib.SMTP_SSL(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout)
-            else:
-                connection = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=self.smtp_timeout)
-            with connection as server:
-                if int(self.smtp_port) != 465:
-                    server.starttls()
-                server.login(self.username, self.password)
+            with self._signed_in() as server:
                 # Pass the envelope explicitly: Bcc recipients have no header.
                 server.send_message(msg, from_addr=self.default_sender, to_addrs=recipients)
                 self.sent_count += 1
@@ -296,7 +329,7 @@ class EmailTool(Tool[Dict[str, Any]]):
             # Recipient addresses can be part of the SMTP error text; keep them out of the log.
             self.logger.error("Error sending email (%s, SMTP code %s)", type(e).__name__,
                               getattr(e, "smtp_code", "n/a"))
-            return {"status": "error", "message": f"Failed to send email: {str(e)}"}
+            return {"status": "error", "message": f"The email was not sent. {explain_mail_error(e, self.smtp_server)}"}
     
     def _get_template(self, template_name: str) -> Dict[str, Any]:
         """Get an email template by name."""

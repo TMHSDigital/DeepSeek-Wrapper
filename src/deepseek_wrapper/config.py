@@ -1,7 +1,12 @@
 import logging
+import os
 from typing import Optional, List
 from dotenv import find_dotenv, load_dotenv
 from .config_manager import DEFAULT_CONFIG, load_config, update_config
+
+# Settings that come from the environment itself. They win over .env at every start,
+# so the web UI cannot change them for good.
+SET_OUTSIDE = frozenset(name for name, value in os.environ.items() if value)
 
 # Read .env from the working directory (or the nearest parent), not from
 # wherever the package is installed.

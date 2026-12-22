@@ -102,7 +102,7 @@ def test_email_send_failure_is_reported_as_failure(email, monkeypatch):
         result = email.run(action="send_email", to="a@example.com", subject="Hi", body="Hello")
 
     assert not result.success
-    assert "unreachable" in result.error
+    assert "could not be reached" in result.error
 
 
 def test_wolfram_without_app_id_is_a_failure(monkeypatch):

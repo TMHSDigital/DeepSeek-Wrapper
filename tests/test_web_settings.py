@@ -220,7 +220,7 @@ def test_an_invalid_smtp_port_is_refused_and_not_saved(web_app, web_client, monk
 def test_a_valid_smtp_port_is_saved(web_app, web_client, monkeypatch):
     _set_env(monkeypatch, EMAIL_USERNAME="me@example.com", EMAIL_PASSWORD="pw", EMAIL_SMTP_PORT="587")
 
-    assert web_client.post("/save_api_keys", json={"EMAIL_SMTP_PORT": "465"}).status_code == 200
+    assert web_client.post("/save_api_keys", json={"EMAIL_SMTP_PORT": "465", "EMAIL_PASSWORD": "pw"}).status_code == 200
 
     assert _env_file(web_app)["EMAIL_SMTP_PORT"] == "465"
     assert web_app.client._tool_registry.get_tool("email").smtp_port == 465

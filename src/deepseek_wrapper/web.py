@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
-from deepseek_wrapper.config import MissingAPIKeyError
+from deepseek_wrapper.config import SET_OUTSIDE, MissingAPIKeyError
 from deepseek_wrapper.client import CACHE_USAGE_FIELDS
 from deepseek_wrapper.error_messages import explain_error
 from deepseek_wrapper.errors import DeepSeekAuthError
@@ -551,6 +551,32 @@ def is_valid_port(value):
     return value.isascii() and value.isdigit() and 1 <= int(value) <= 65535
 
 
+# Where the email password goes. It was entered for this one place, so a change needs it again.
+MAIL_ACCOUNT_DEFAULTS = {"EMAIL_SMTP_SERVER": "smtp.gmail.com", "EMAIL_SMTP_PORT": "587", "EMAIL_USERNAME": ""}
+
+
+def refuse_settings(changes):
+    """Why these tool settings cannot be saved, as (status, message), or None when they can.
+
+    A value set outside .env comes back at the next start, and would then meet
+    the other values saved here: an old password and a new server, for example.
+    """
+    def moved(name):
+        old = (os.getenv(name) or MAIL_ACCOUNT_DEFAULTS[name]).strip()
+        return name in changes and changes[name].lower() != old.lower()
+
+    outside = sorted(set(changes) & SET_OUTSIDE)
+    if any(moved(name) for name in MAIL_ACCOUNT_DEFAULTS) and os.getenv("EMAIL_PASSWORD"):
+        if "EMAIL_PASSWORD" in SET_OUTSIDE:
+            outside = ["EMAIL_PASSWORD"]
+        elif "EMAIL_PASSWORD" not in changes:
+            return 400, ("Enter the email password again. The saved one belongs to the mail server, port and "
+                         "user name it was entered for, and is never sent anywhere else.")
+    if outside:
+        return 409, f"{', '.join(outside)} is set where the app is started, so it can only be changed there."
+    return None
+
+
 def quote_env_value(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -636,8 +662,8 @@ async def save_api_keys(request: Request):
             return JSONResponse({"success": False, "error": f"Setting(s) must be text: {', '.join(not_text)}"},
                                 status_code=400)
         for key, value in data.items():
-            if value and isinstance(value, str):
-                value = value.strip()
+            value = (value or "").strip()
+            if value:  # an empty field leaves the setting as it is
                 if _CONTROL_CHARS.search(value):
                     return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
                 if "${" in value:
@@ -647,6 +673,10 @@ async def save_api_keys(request: Request):
                     return JSONResponse({"success": False, "error": "EMAIL_SMTP_PORT must be a number from 1 to 65535"},
                                         status_code=400)
                 api_keys[key] = value
+
+        refused = refuse_settings(api_keys)
+        if refused:
+            return JSONResponse({"success": False, "error": refused[1]}, status_code=refused[0])
 
         # Update .env file
         success = update_env_file(api_keys)

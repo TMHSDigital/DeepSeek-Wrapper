@@ -39,6 +39,7 @@ setup(
             "pytest-asyncio>=0.23.0",
             "pytest-cov>=5.0.0",
             "pre-commit>=3.0.0",
+            "cryptography>=42.0.0",  # certificates for the fake mail server in the tests
         ],
     },
     entry_points={
