@@ -12,6 +12,7 @@ from deepseek_wrapper.errors import DeepSeekAuthError
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
+from importlib.util import find_spec
 import codecs
 import hashlib
 import html
@@ -28,14 +29,6 @@ import uuid
 from collections import OrderedDict
 from typing import Optional
 from urllib.parse import quote, urlsplit
-try:
-    import docx
-except ImportError:
-    docx = None
-try:
-    from pypdf import PdfReader
-except ImportError:
-    PdfReader = None
 from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
 from deepseek_wrapper.config_manager import MAX_TOKENS_LIMIT, get_config_value, update_config, load_config
@@ -50,6 +43,22 @@ if not logging.getLogger().handlers and not _package_logger.handlers:
     _handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
     _package_logger.addHandler(_handler)
 logger = logging.getLogger(__name__)
+
+
+# pypdf and python-docx are optional and slow to import, so each is loaded by
+# the first upload that needs it. None means the package is not installed.
+def _read_pdf(file):
+    from pypdf import PdfReader as Reader
+    return Reader(file)
+
+
+def _open_docx(path):
+    from docx import Document
+    return Document(path)
+
+
+PdfReader = _read_pdf if find_spec("pypdf") else None
+open_docx = _open_docx if find_spec("docx") else None
 
 # Package resources
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -824,7 +833,7 @@ async def reset(request: Request):
 def extraction_warning(filename):
     """Explain why no text was read from an uploaded document, if it is a known cause."""
     ext = os.path.splitext(filename)[1].lower()
-    if (ext == ".pdf" and PdfReader is None) or (ext == ".docx" and docx is None):
+    if (ext == ".pdf" and PdfReader is None) or (ext == ".docx" and open_docx is None):
         return 'Text extraction for this file type is not installed: pip install "deepseek-wrapper[files]"'
     if ext == ".doc":
         return "Text cannot be read from .doc files; save the file as .docx or PDF."
@@ -886,8 +895,8 @@ def extract_upload(file_path):
         elif ext == '.pdf' and PdfReader:
             text, complete = read_pdf_text(file_path, MAX_FILE_CHARS)
             return text, None, complete
-        elif ext == '.docx' and docx:
-            doc = docx.Document(file_path)
+        elif ext == '.docx' and open_docx:
+            doc = open_docx(file_path)
             return '\n'.join(p.text for p in doc.paragraphs), None, True
         else:
             return None, None, True
