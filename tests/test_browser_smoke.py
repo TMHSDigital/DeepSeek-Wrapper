@@ -537,7 +537,7 @@ def test_on_a_phone_the_sidebar_waits_behind_a_button(page):
     assert page.locator("#page").bounding_box()["width"] == 390
     assert page.evaluate("document.documentElement.scrollWidth") == 390
     assert page.locator("#user_message").bounding_box()["width"] > 300
-    assert not page.is_visible("#settings-btn")
+    page.wait_for_selector("#settings-btn", state="hidden")  # it slides out when the window shrinks
 
     page.click("#sidebar-open")
     page.wait_for_selector("#settings-btn", state="visible")
