@@ -39,12 +39,15 @@ def test_a_code_block_cannot_bring_attributes(source):
 
 def test_the_final_check_leaves_only_known_tags_and_attributes():
     from deepseek_wrapper.utils.safe_markdown import _final_check
-    out = _final_check('<p onclick="x" class="a">1 &lt; 2 &amp; &#39;<script>alert(1)</script><svg/onload=x><iframe src="/">'
+    out = _final_check('<p onclick="x" class="a">1 &lt; 2 &amp; &#39;<script>alert(1)</script><svg/onload=x>'
                        '<a href="java&#9;script:x" title="a&quot; onclick=x">b</a><img src="https://a.example/x.png"><!-- c --></p>')
     for bad in ("<script", "<svg", "<iframe", "<!--", "script:x", 'src="https'):
         assert bad not in out
     assert out.startswith('<p class="a">1 &lt; 2 &amp; &#39;&lt;script&gt;')
     assert '<a title="a&quot; onclick=x">b</a>' in out
+    # Newer Python versions read what follows such a tag as plain text. Either way nothing but a bare, empty image comes out of it.
+    for tag in ("iframe", "script", "style", "textarea", "title", "plaintext"):
+        assert "<" not in _final_check(f'<{tag} onload="x"><img src=x onerror=x>').replace("<img>", "")
 
 
 def test_code_and_footnotes_still_render():

@@ -405,12 +405,19 @@ def test_any_password_leaves_the_other_settings_alone(web_app, local_client, pas
     assert now == {"EMAIL_PASSWORD": password, "DEEPSEEK_API_KEY": "sk-good", "EMAIL_USERNAME": "#me", "OTHER": "1"}
 
 
-def test_a_value_that_cannot_be_stored_is_refused(web_app, local_client):
-    for value in ("a # b\\", "\ud800"):
-        resp = local_client.post("/save_api_keys", content=json.dumps({"EMAIL_PASSWORD": value}),
-                                 headers={"Content-Type": "application/json"})
-        assert resp.status_code == 400, value
-        assert not os.path.exists(web_app.ENV_FILE)
+def test_a_value_that_cannot_be_stored_is_refused(web_app, local_client, monkeypatch):
+    def save(value):
+        return local_client.post("/save_api_keys", content=json.dumps({"EMAIL_PASSWORD": value}),
+                                 headers={"Content-Type": "application/json"}).status_code
+
+    assert save("\ud800") == 400
+    # Whether this one can be stored depends on the version of python-dotenv.
+    if save("a # b\\") == 200:
+        assert web_app.read_env(open(web_app.ENV_FILE, encoding="utf-8").read()) == {"EMAIL_PASSWORD": "a # b\\"}
+        os.remove(web_app.ENV_FILE)
+    monkeypatch.setattr(web_app, "read_env", lambda text: {})  # nothing reads back as it was written
+    assert save("plain") == 400
+    assert not os.path.exists(web_app.ENV_FILE)
 
 
 def test_no_visitor_sees_a_password_in_the_api_address(web_app, web_client, monkeypatch):
