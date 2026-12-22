@@ -1,4 +1,15 @@
+import os
+import re
 from typing import Optional
+
+_KEYS = re.compile(r"(?is)bearer\s.*|sk-[a-z0-9_-]{6,}")
+
+
+def without_key(text: str) -> str:
+    """An error text with every API key in it taken out: some name the header they could not send."""
+    text = _KEYS.sub("[key hidden]", text)
+    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    return text.replace(key, "[key hidden]") if len(key) > 7 else text
 
 
 class DeepSeekAPIError(Exception):

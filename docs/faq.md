@@ -23,7 +23,7 @@ You can install it by cloning the repository and installing the dependencies wit
 - DeepSeek API key
 
 ### How do I set my API key?
-Add your API key to the `.env` file in the root directory:
+On the computer that runs the app, enter it in Settings, **DeepSeek key**. Or add it to the `.env` file in the root directory:
 ```
 DEEPSEEK_API_KEY=your_api_key_here
 ```
@@ -40,7 +40,7 @@ In the web UI, click **New chat** in the sidebar. The chat you leave stays in th
 Yes, with the paperclip in the message box. The text of PDF, DOCX and plain-text files (such as .txt, .md, .csv, .json and .py) is sent with your next message. See [the full list](web-ui-guide.md#supported-file-types).
 
 ### How do I set a custom system prompt?
-In the web UI, open Settings and enter it under **Prompt**. In the API, include the `system_prompt` parameter in your request.
+In the web UI, open Settings, **Prompts** and choose **New prompt**. In the API, include the `system_prompt` parameter in your request.
 
 ### Can I export my conversations?
 Yes: the **...** menu at the bottom of the sidebar, then **Export as Markdown** (or Alt+E). **Export as JSON** makes a file that **Import a JSON export** can bring back, also on another computer.
@@ -54,12 +54,13 @@ Yes: the **...** menu at the bottom of the sidebar, then **Export as Markdown** 
 - Look at the console output for specific error messages
 
 ### I'm getting API key errors
+- In the web UI, open Settings, **DeepSeek key** and choose **Check key and balance**
 - Ensure your API key is correctly set in the `.env` file
 - Check that the API key is valid and active
 - Make sure there are no extra spaces or quotes around the key
 
 ### The AI responses are cut off
-- The reply says so when it hit the length limit. Raise **Maximum reply length** in Settings, Replies (2,048 tokens by default)
+- The reply says so when it hit the length limit. Raise **Longest reply** in Settings, Replies, or empty it so that DeepSeek decides
 
 ### File uploads aren't working
 - Ensure the file is a [supported type](web-ui-guide.md#supported-file-types)
@@ -112,15 +113,17 @@ Outside services the app contacts:
 What the app keeps:
 
 - **Chats**: as plain, unencrypted files in `SAVED_CHATS_DIR` (default `./saved_chats`, which git ignores), one per chat
-  with its last 500 messages, until you delete them. Settings, Chats shows the folder, switches saving off and deletes them all.
+  with its last 500 messages, until you delete them. Settings, Saved chats shows the folder, switches saving off, deletes them all, or deletes old
+  ones by itself if you ask for that.
   Only a browser on the computer that runs the app sees them, unless `SAVE_CHATS=true`. That includes other people who use
   the same computer while the app runs. With saving off, a chat is only in the server's memory, until New chat or a restart.
 - **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted with their chat, or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
-- **Settings**: keys saved from the Settings panel go to `.env`; other settings to `config.json`.
-- **Browser storage**: your system prompts and display preferences stay in the browser's local storage until you clear it.
-- **Tool results**: cached in the server's memory for 5 minutes (until a restart); Settings, Tools can clear them.
+- **Settings**: keys saved in Settings go to `.env`; other settings to `config.json`. `local-access-code.txt` holds the code that
+  shows a browser is on this computer.
+- **Browser storage**: your prompts and display preferences stay in the browser's local storage until you clear it.
+- **Tool results**: cached in the server's memory for 5 minutes (until a restart).
 - **Logs**: the app does not log message text, and messages are sent in the request body, so they do not appear in
   the web server's access log either.
 
 ### Are my API keys protected?
-API keys are stored in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform.
+Settings never shows a saved key and changes keys only [on the computer that runs the app](web-ui-guide.md#only-on-the-computer-that-runs-the-app). API keys are stored as plain text in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform.

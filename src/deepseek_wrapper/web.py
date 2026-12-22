@@ -9,8 +9,10 @@ from deepseek_wrapper import DeepSeekClient, DeepSeekConfig
 from deepseek_wrapper.config import SET_OUTSIDE, MissingAPIKeyError
 from deepseek_wrapper.client import CACHE_USAGE_FIELDS
 from deepseek_wrapper.error_messages import explain_error
-from deepseek_wrapper.errors import DeepSeekAuthError
-from deepseek_wrapper.saved_chats import SavedChats, is_chat_id
+from deepseek_wrapper.errors import DeepSeekAPIError, DeepSeekAuthError, without_key
+from deepseek_wrapper.local_access import (
+    CODE_FILE, PASS_HEADER, LOCAL_HOSTS, LocalAccess, came_through_proxy, is_loopback, looks_local)
+from deepseek_wrapper.saved_chats import SavedChats, is_chat_id, replace_file
 from deepseek_wrapper.utils.realtime import get_date_context
 import os
 from datetime import datetime, timezone
@@ -18,7 +20,7 @@ from importlib.util import find_spec
 import codecs
 import hashlib
 import html
-import ipaddress
+import io
 import json
 import asyncio
 import logging
@@ -32,10 +34,11 @@ import uuid
 from collections import OrderedDict
 from typing import Optional
 from urllib.parse import quote, urlsplit
-from deepseek_wrapper.utils.response_processor import process_model_response
 from deepseek_wrapper.utils.safe_markdown import render_markdown
-from deepseek_wrapper.config_manager import MAX_TOKENS_LIMIT, get_config_value, update_config, load_config
-from dotenv import find_dotenv
+from deepseek_wrapper.config_manager import (
+    DEFAULT_CONFIG, MAX_TOKENS_LIMIT, REASONING_LEVELS, get_config_value, load_config, update_config)
+from dotenv import dotenv_values, find_dotenv
+from dotenv.parser import parse_stream
 
 # Logging: the package logs at LOG_LEVEL (default INFO). Message content is never
 # logged; DEBUG adds metadata such as message counts and lengths.
@@ -109,8 +112,20 @@ def is_cross_site(request: Request) -> bool:
 app = FastAPI()
 
 
-# Pages load images only from this site (and data:/blob: URLs).
-CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:"
+def content_security_policy():
+    """Scripts only from this app's own files and the exact libraries chat.html names, never from inside the page.
+
+    So a reply that got markup past the filter still could not run anything. Images
+    come only from this site, and other sites cannot show the app in a frame.
+    """
+    with open(os.path.join(TEMPLATES_DIR, "chat.html"), encoding="utf-8") as f:
+        libraries = re.findall(r'<script[^>]*\ssrc="(https://[^"]+)"', f.read())
+    return "; ".join([f"script-src 'self' {' '.join(libraries)}", "img-src 'self' data: blob:", "object-src 'none'",
+                      "base-uri 'none'", "frame-ancestors 'self'"])
+
+
+CONTENT_SECURITY_POLICY = content_security_policy()
+API_DOCS = ("/docs", "/redoc")  # FastAPI's own pages, which bring scripts of their own and show no replies
 
 
 @app.middleware("http")
@@ -118,7 +133,8 @@ async def reject_cross_site_requests(request: Request, call_next):
     if request.method not in SAFE_METHODS and is_cross_site(request):
         return JSONResponse({"error": "Cross-site request refused"}, status_code=403)
     response = await call_next(request)
-    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    if not request.url.path.startswith(API_DOCS):
+        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     if request.url.path.startswith("/static/"):
         # Revalidate on every load, so an updated script is never mixed with a stale one.
         response.headers.setdefault("Cache-Control", "no-cache")
@@ -185,17 +201,10 @@ conversations = ConversationStore()
 saved_chats = SavedChats(os.getenv("SAVED_CHATS_DIR") or os.path.join(os.getcwd(), "saved_chats"))
 saved_chats.remove_leftovers()
 
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
-
-
 def save_chats_env():
     """SAVE_CHATS as True or False, or None when it is not set (Settings decides then)."""
     value = os.getenv("SAVE_CHATS", "").strip().lower()
     return None if not value else value in ("1", "true", "yes", "on")
-
-
-# Headers a reverse proxy adds: the visitor may be anywhere, even if the proxy is local.
-PROXY_HEADERS = ("forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip")
 
 
 def can_use_saved_chats(request: Request) -> bool:
@@ -207,20 +216,75 @@ def can_use_saved_chats(request: Request) -> bool:
     """
     if save_chats_env():
         return True
-    if not set(allowed_hosts()) <= LOCAL_HOSTS or request.client is None:
-        return False
-    if any(name in request.headers for name in PROXY_HEADERS):
-        return False
-    try:
-        return ipaddress.ip_address(request.client.host).is_loopback
-    except ValueError:
-        return False
+    return (set(allowed_hosts()) <= LOCAL_HOSTS and request.client is not None
+            and is_loopback(request.client.host) and not came_through_proxy(request.headers))
 
 
 def is_saving_on(request: Request) -> bool:
     forced = save_chats_env()
     wanted = get_config_value("save_chats") is True if forced is None else forced
     return wanted and can_use_saved_chats(request)
+
+
+def log_failure(what, error):
+    """Log an error without its traceback: the text of some errors holds the API key."""
+    logger.error("%s: %s: %s", what, type(error).__name__, without_key(str(error)))
+
+
+local_access = LocalAccess()
+LOCAL_ACCESS_DIR = os.getcwd()  # the code is kept where the app was started, like config.json and .env
+
+
+def local_problem(request: Request) -> Optional[str]:
+    """Why this visitor may not touch keys, passwords and real email; None when they may.
+
+    "elsewhere": the request does not come from a page of this app in a
+    browser on this computer, or that cannot be told. "code": it looks that
+    way, but the code that proves it is missing (see local_access.py).
+    """
+    if not looks_local(request, allowed_hosts()):
+        return "elsewhere"
+    if not local_access.is_pass(LOCAL_ACCESS_DIR, request.headers.get(PASS_HEADER)):
+        local_access.code(LOCAL_ACCESS_DIR)  # makes the file, so that the user finds it
+        return "code"
+    return None
+
+
+class Refused(Exception):
+    """A request the app turns down; the message is shown to the user."""
+
+    def __init__(self, status, message, **extra):
+        super().__init__(message)
+        self.status, self.body = status, {"success": False, "error": message, **extra}
+
+
+@app.exception_handler(Refused)
+async def refused(request: Request, exc: Refused):
+    return JSONResponse(exc.body, status_code=exc.status)
+
+
+LOCAL_ONLY = "Keys, passwords and automatic deletion can only be changed on the computer that runs the app."
+CODE_NEEDED = f"Enter the access code first. It is in the file {CODE_FILE}, in the folder the app was started in."
+MAX_SETTINGS_BODY = 64 * 1024
+
+
+def require_local(request: Request):
+    problem = local_problem(request)
+    if problem:
+        raise Refused(403, LOCAL_ONLY if problem == "elsewhere" else CODE_NEEDED, needs=problem)
+
+
+async def json_object(request: Request) -> dict:
+    if not is_json_request(request):
+        raise Refused(415, "Expected application/json")
+    raw = await request.body()
+    try:
+        data = json.loads(raw) if len(raw) <= MAX_SETTINGS_BODY else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise Refused(400, "Expected a JSON object")
+    return data
 
 
 class ChatNotFound(Exception):
@@ -340,6 +404,8 @@ templates.env.globals["static_url"] = static_url
 # below is derived from those declarations.
 from deepseek_wrapper.tools import (  # noqa: E402
     CalculatorTool, DateTimeTool, EmailTool, WeatherTool, WebSearchTool, WolframAlphaTool)
+from deepseek_wrapper.tools.base import SettingsRefused, SettingsUnchecked  # noqa: E402
+from deepseek_wrapper.tools.email_tool import is_dry_run  # noqa: E402
 
 BUILTIN_TOOL_CLASSES = (DateTimeTool, CalculatorTool)
 SETTINGS_TOOL_CLASSES = {cls.name: cls for cls in (WebSearchTool, WeatherTool, WolframAlphaTool, EmailTool)}
@@ -352,6 +418,9 @@ TOOL_SETTINGS = {
     name: (set(cls.settings), tuple(key for key, required in cls.settings.items() if required))
     for name, cls in SETTINGS_TOOL_CLASSES.items()
 }
+
+# Never sent to the page, only whether they are set.
+SECRET_SETTINGS = {"SEARCH_API_KEY", "OPENWEATHERMAP_API_KEY", "WOLFRAM_ALPHA_APP_ID", "EMAIL_PASSWORD"}
 
 
 def build_tool(kind):
@@ -383,12 +452,7 @@ def register_configured_tools(client, changed=None):
     return registered
 
 
-def masked_api_key(key):
-    """Show at most the last four characters of a key, for logs."""
-    return "****" + key[-4:] if key and len(key) >= 16 else "****"
-
-
-NO_API_KEY_MESSAGE = ("No DeepSeek API key is set. Enter it in the box at the top of the page, "
+NO_API_KEY_MESSAGE = ("No DeepSeek API key is set. Enter it in Settings on the computer that runs the app, "
                       "or set DEEPSEEK_API_KEY and restart.")
 
 # Email runs in dry run mode by default for safety.
@@ -403,9 +467,8 @@ def init_client():
     """
     global client
     client_config = DeepSeekConfig()
-    # Log the API configuration (masked for security)
-    logger.info(f"DeepSeek API Configuration: URL={client_config.base_url}, "
-                f"API Key={masked_api_key(client_config.api_key)}")
+    # Only the host: an address can hold a password, and nothing of a key belongs in a log.
+    logger.info("DeepSeek API at %s", urlsplit(client_config.base_url).hostname)
     new_client = DeepSeekClient(client_config)
 
     # Register the tools that need no settings
@@ -417,7 +480,6 @@ def init_client():
     email_tool = new_client._tool_registry.get_tool("email")
     if email_tool:
         logger.info(f"Email tool registered with template directory: {email_tool.template_dir}")
-        from deepseek_wrapper.tools.email_tool import is_dry_run
         logger.info(f"Email tool in dry run mode: {is_dry_run()}")
         logger.info(f"Available email templates: {list(email_tool.templates.keys())}")
     else:
@@ -536,7 +598,8 @@ SETTABLE_ENV_KEYS = set().union(*(reads for reads, _ in TOOL_SETTINGS.values()))
 
 # Config keys the web UI may change through /api/set-config: their types, and
 # the allowed range for numbers.
-SETTABLE_CONFIG_KEYS = {"extract_answer_only": (bool,), "save_chats": (bool,), "temperature": (int, float), "max_tokens": (int,)}
+SETTABLE_CONFIG_KEYS = {"save_chats": (bool,), "temperature": (int, float), "max_tokens": (int, type(None)),
+                        "reasoning": (str,)}
 CONFIG_RANGES = {"temperature": (0, 2), "max_tokens": (1, MAX_TOKENS_LIMIT)}
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -556,60 +619,77 @@ MAIL_ACCOUNT_DEFAULTS = {"EMAIL_SMTP_SERVER": "smtp.gmail.com", "EMAIL_SMTP_PORT
 
 
 def refuse_settings(changes):
-    """Why these tool settings cannot be saved, as (status, message), or None when they can.
+    """Raise Refused when these tool settings cannot be saved. A value of None removes the setting.
 
     A value set outside .env comes back at the next start, and would then meet
     the other values saved here: an old password and a new server, for example.
     """
     def moved(name):
-        old = (os.getenv(name) or MAIL_ACCOUNT_DEFAULTS[name]).strip()
-        return name in changes and changes[name].lower() != old.lower()
+        default = MAIL_ACCOUNT_DEFAULTS[name]
+        old = (os.getenv(name) or default).strip()
+        return name in changes and (changes[name] or default).lower() != old.lower()
 
     outside = sorted(set(changes) & SET_OUTSIDE)
     if any(moved(name) for name in MAIL_ACCOUNT_DEFAULTS) and os.getenv("EMAIL_PASSWORD"):
         if "EMAIL_PASSWORD" in SET_OUTSIDE:
             outside = ["EMAIL_PASSWORD"]
         elif "EMAIL_PASSWORD" not in changes:
-            return 400, ("Enter the email password again. The saved one belongs to the mail server, port and "
-                         "user name it was entered for, and is never sent anywhere else.")
+            raise Refused(400, "Enter the email password again. The saved one belongs to the mail server, port and "
+                               "user name it was entered for, and is never sent anywhere else.",
+                          field="EMAIL_PASSWORD")
     if outside:
-        return 409, f"{', '.join(outside)} is set where the app is started, so it can only be changed there."
-    return None
+        raise Refused(409, f"{', '.join(outside)} is set where the app is started, so it can only be changed there.")
 
 
-def quote_env_value(value):
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+def env_line(key, value):
+    """The line that stores a value, in a form that reads back as the same value.
 
-
-def update_env_file(api_keys):
-    """Set keys in the .env file, keeping its other lines (comments included) as they are.
-
-    A key that is already in the file is replaced where it stands; new keys
-    are added at the end.
+    A backslash at the end would hide the closing quote from the parser, which
+    then takes the lines after it for a part of the value. Without quotes it is fine.
     """
-    env_path = ENV_FILE
-    new_values = {key: quote_env_value(value) for key, value in api_keys.items()}
+    quoted = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    for form in (quoted, value):
+        line = f"{key}={form}\n"
+        if read_env(line + 'NEXT="x"\n') == {key: value, "NEXT": "x"}:
+            return line
+    raise UnsafeEnvChange("This value cannot be stored in the .env file. Leave out the backslash at its end.")
 
-    lines = []
-    if os.path.exists(env_path):
-        with open(env_path, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
 
-    written = set()
+class UnsafeEnvChange(ValueError):
+    """Writing a setting would change it or another one. The text is shown to the user."""
+
+
+def read_env(text):
+    return dotenv_values(stream=io.StringIO(text), interpolate=False)
+
+
+def update_env_file(changes):
+    """Set settings in the .env file, or remove those whose value is None.
+
+    The other lines, comments included, stay as they are. A setting that is
+    already in the file is replaced where it stands; new ones go to the end.
+    """
+    text = ""
+    if os.path.exists(ENV_FILE):
+        with open(ENV_FILE, "r", encoding="utf-8") as f:
+            text = f.read()
+    left = {key: env_line(key, value) for key, value in changes.items() if value is not None}
     output = []
-    for line in lines:
-        stripped = line.strip()
-        key = stripped.split('=', 1)[0].strip() if '=' in stripped and not stripped.startswith('#') else None
-        if key in new_values:
-            output.append(f"{key}={new_values[key]}\n")
-            written.add(key)
-        else:
-            output.append(line if line.endswith('\n') else line + '\n')
-    for key, value in new_values.items():
-        if key not in written:
-            output.append(f"{key}={value}\n")
-
-    write_file_atomically(env_path, output)
+    # The parser that loads the file also splits it, so both agree on what belongs to a setting.
+    for line in parse_stream(io.StringIO(text)):
+        original = line.original.string
+        if line.key not in changes:
+            output.append(original if original.endswith("\n") else original + "\n")
+            continue
+        output.append(original[:len(original) - len(original.lstrip())])  # blank lines above it
+        output.append(left.pop(line.key, ""))
+    output += left.values()
+    wanted = {key: value for key, value in read_env(text).items() if key not in changes}
+    wanted.update((key, value) for key, value in changes.items() if value is not None)
+    if read_env("".join(output)) != wanted:
+        raise UnsafeEnvChange("The .env file has a line that cannot be read, such as one with a missing quote. "
+                              "Correct it first; nothing was changed.")
+    write_file_atomically(ENV_FILE, output)
     return True
 
 
@@ -633,7 +713,7 @@ def write_file_atomically(path, lines):
             os.fsync(f.fileno())
         # On Windows a copied read-only bit would make the temp file undeletable.
         os.chmod(tmp, mode | stat.S_IWRITE if os.name == "nt" else mode)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         try:
             os.chmod(tmp, stat.S_IWRITE | stat.S_IREAD)
@@ -642,67 +722,230 @@ def write_file_atomically(path, lines):
             pass
         raise
 
+settings_lock = threading.Lock()  # one change at a time to .env, the environment and the client
+settings_changes = 0  # counts them, so that a test of older settings does not speak for newer ones
+tool_tests = {}  # tool name -> the result of its last test; forgotten when its settings change
+
+
+def clean_setting(key, value):
+    """The text to store for one tool setting ("" when the field is empty), or raise Refused."""
+    if value is not None and not isinstance(value, str):
+        raise Refused(400, f"Setting(s) must be text: {key}")
+    value = (value or "").strip()
+    if _CONTROL_CHARS.search(value) or len(value) > 2000 or value != value.encode("utf-8", "ignore").decode():
+        raise Refused(400, f"Invalid characters in {key}", field=key)
+    if "${" in value:
+        # Some dotenv readers expand ${NAME}, which would copy another setting into this one.
+        raise Refused(400, f"{key} cannot contain '${{'", field=key)
+    if key == "EMAIL_SMTP_PORT" and value and not is_valid_port(value):
+        raise Refused(400, "The port must be a number from 1 to 65535.", field=key)
+    if key == "EMAIL_ALLOWED_RECIPIENTS":
+        entries = [entry.strip() for entry in value.split(",") if entry.strip()]
+        wrong = next((e for e in entries if not _RECIPIENT.fullmatch(e)), None)
+        if wrong:
+            raise Refused(400, f'"{wrong}" is not an email address. Separate several with commas; '
+                               "@example.com allows everybody there.", field=key)
+        value = ", ".join(entries)
+    return value
+
+
+_RECIPIENT = re.compile(r"[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def is_configured(kind):
+    return all(os.getenv(name) for name in TOOL_SETTINGS[kind][1])
+
+
+def write_settings(changes):
+    """Store tool settings in .env and use them from now on. None removes one. Call it with settings_lock."""
+    global settings_changes
+    if not changes:
+        return
+    refuse_settings(changes)
+    try:
+        update_env_file(changes)
+    except OSError as e:
+        logger.error("Could not write the .env file (%s)", type(e).__name__)
+        raise Refused(409, "Could not write the .env file: it is read-only or open in another program.") from None
+    except UnsafeEnvChange as e:
+        raise Refused(400, str(e)) from None
+    settings_changes += 1
+    for key, value in changes.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    for kind, (reads, _) in TOOL_SETTINGS.items():
+        if reads & set(changes):
+            tool_tests.pop(kind, None)
+            if client and client._tool_registry.get_tool(kind) and not is_configured(kind):
+                client.unregister_tool(kind)
+    if client:
+        # Recreate the tools whose settings changed, so they use the new values
+        register_configured_tools(client, changed=set(changes))
+        logger.info("Tool settings saved. Registered tools: %s", client.list_tools())
+
+
 @app.post("/save_api_keys")
 async def save_api_keys(request: Request):
+    """Store tool settings. An empty field leaves the setting as it is."""
+    require_local(request)
+    data = await json_object(request)
+    unknown = sorted(k for k in data if k not in SETTABLE_ENV_KEYS)
+    if unknown:
+        raise Refused(400, f"Unsupported setting(s): {', '.join(unknown)}")
+    changes = {key: clean_setting(key, value) for key, value in data.items()}
+
+    def save():
+        with settings_lock:
+            write_settings({key: value for key, value in changes.items() if value})
+
+    await asyncio.to_thread(save)
+    return JSONResponse({"success": True, "message": "API keys saved successfully"})
+
+
+def current_tool(kind):
+    return (client._tool_registry.get_tool(kind) if client else None) or build_tool(kind)
+
+
+def test_tool(kind):
+    """Ask the tool's service whether its settings work, and remember the answer."""
+    tested = None
     try:
-        if not is_json_request(request):
-            return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
-        data = await request.json()
-        if not isinstance(data, dict):
-            return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
-
-        unknown = sorted(k for k in data if k not in SETTABLE_ENV_KEYS)
-        if unknown:
-            return JSONResponse({"success": False, "error": f"Unsupported setting(s): {', '.join(unknown)}"}, status_code=400)
-
-        # Validate data
-        api_keys = {}
-        not_text = sorted(k for k, v in data.items() if v is not None and not isinstance(v, str))
-        if not_text:
-            return JSONResponse({"success": False, "error": f"Setting(s) must be text: {', '.join(not_text)}"},
-                                status_code=400)
-        for key, value in data.items():
-            value = (value or "").strip()
-            if value:  # an empty field leaves the setting as it is
-                if _CONTROL_CHARS.search(value):
-                    return JSONResponse({"success": False, "error": f"Invalid characters in {key}"}, status_code=400)
-                if "${" in value:
-                    # dotenv readers expand ${NAME}, which would copy another setting into this one.
-                    return JSONResponse({"success": False, "error": f"{key} cannot contain '${{'"}, status_code=400)
-                if key == "EMAIL_SMTP_PORT" and not is_valid_port(value):
-                    return JSONResponse({"success": False, "error": "EMAIL_SMTP_PORT must be a number from 1 to 65535"},
-                                        status_code=400)
-                api_keys[key] = value
-
-        refused = refuse_settings(api_keys)
-        if refused:
-            return JSONResponse({"success": False, "error": refused[1]}, status_code=refused[0])
-
-        # Update .env file
-        success = update_env_file(api_keys)
-        
-        if success:
-            # Optionally reload environment variables for current process
-            for key, value in api_keys.items():
-                os.environ[key] = value
-                
-            # Recreate the tools whose settings changed, so they use the new values
-            if client:
-                register_configured_tools(client, changed=set(api_keys))
-                logger.info(f"Updated API keys and registered tools: {client.list_tools()}")
-            return JSONResponse({"success": True, "message": "API keys saved successfully"})
-        else:
-            return JSONResponse({"success": False, "error": "Failed to update .env file"}, status_code=500)
-    except PermissionError as e:
-        logger.error("Could not write the .env file: %s", e)
-        return JSONResponse({"success": False, "error": "Could not write the .env file: it is read-only "
-                             "or open in another program."}, status_code=409)
+        with settings_lock:  # never half old and half new settings, such as an old password with a new server
+            tested, tool = settings_changes, current_tool(kind)
+        tool.check_settings()
+        result = {"state": "works", "message": ""}
+    except SettingsRefused as e:
+        result = {"state": "refused", "message": str(e)}
+    except SettingsUnchecked as e:
+        result = {"state": "unchecked", "message": str(e)}
     except Exception as e:
-        logger.error(f"Error saving API keys: {str(e)}", exc_info=True)
-        return JSONResponse(
-            {"success": False, "error": str(e)}, 
-            status_code=500
-        )
+        logger.error("The test of the %s tool failed (%s)", kind, type(e).__name__)
+        result = {"state": "unchecked", "message": "The test could not be run."}
+    with settings_lock:
+        if tested == settings_changes:
+            tool_tests[kind] = {**result, "at": time.time()}
+
+
+def tool_view(kind, details):
+    """One tool for Settings: its state, and with ``details`` its settings (of keys only whether they are set)."""
+    test = tool_tests.get(kind) or {}
+    if not is_configured(kind):
+        state = "off"
+    elif client and not client._tool_registry.get_tool(kind):
+        state, test = "refused", {"message": "One of its settings cannot be used. Check them and save again."}
+    else:
+        state = test.get("state", "untested")
+    view = {"state": state}
+    if kind == "email":
+        view["sending"] = not is_dry_run()
+    if details:
+        view.update(message=test.get("message", ""), tested=test.get("at"), fields={
+            name: bool(os.getenv(name)) if name in SECRET_SETTINGS else os.getenv(name, "")
+            for name in TOOL_SETTINGS[kind][0]})
+        view["outside"] = sorted((TOOL_SETTINGS[kind][0] | ({"EMAIL_DRY_RUN"} if kind == "email" else set()))
+                                 & SET_OUTSIDE)
+    return view
+
+
+def known_tool(kind):
+    if kind not in TOOL_SETTINGS:
+        raise Refused(404, "There is no such tool.")
+    return kind
+
+
+@app.post("/api/tools/{kind}")
+async def save_and_test_tool(request: Request, kind: str):
+    """Store one tool's settings, then ask its service whether they work.
+
+    A key or password left empty stays as it is; any other setting left empty is removed.
+    """
+    require_local(request)
+    reads, required = TOOL_SETTINGS[known_tool(kind)]
+    data = await json_object(request)
+    if set(data) - reads:
+        raise Refused(400, "Unsupported setting(s): " + ", ".join(sorted(set(data) - reads)))
+    values = {key: clean_setting(key, value) for key, value in data.items()}
+
+    def save_and_test():
+        with settings_lock:
+            changes = {key: value or None for key, value in values.items()
+                       if (value or key not in SECRET_SETTINGS) and value != os.getenv(key, "")}
+            missing = [key for key in required if not (changes[key] if key in changes else os.getenv(key))]
+            if missing:
+                raise Refused(400, "Something is missing.", field=missing[0])
+            write_settings(changes)
+        test_tool(kind)
+        return tool_view(kind, details=True)
+
+    return JSONResponse({"success": True, "tool": await asyncio.to_thread(save_and_test)})
+
+
+@app.post("/api/tools/{kind}/test")
+async def test_saved_tool(request: Request, kind: str):
+    """Ask one tool's service whether the saved settings work."""
+    require_local(request)
+    if not is_configured(known_tool(kind)):
+        raise Refused(409, "This tool is not set up.")
+    await asyncio.to_thread(test_tool, kind)
+    return JSONResponse({"success": True, "tool": tool_view(kind, details=True)})
+
+
+@app.delete("/api/tools/{kind}")
+async def remove_tool(request: Request, kind: str):
+    """Take one tool's keys and other settings out of .env. Email goes back to not sending."""
+    require_local(request)
+    known_tool(kind)
+
+    def remove():
+        with settings_lock:
+            changes = {key: None for key in TOOL_SETTINGS[kind][0] if os.getenv(key) is not None}
+            if kind == "email" and "EMAIL_DRY_RUN" not in SET_OUTSIDE:
+                changes["EMAIL_DRY_RUN"] = "true"
+            write_settings(changes)
+        return tool_view(kind, details=True)
+
+    return JSONResponse({"success": True, "tool": await asyncio.to_thread(remove)})
+
+
+@app.post("/api/email-sending")
+async def set_email_sending(request: Request):
+    """Send the model's emails for real (``{"on": true}``), or only pretend to."""
+    require_local(request)
+    on = (await json_object(request)).get("on")
+    if not isinstance(on, bool):
+        raise Refused(400, "on must be true or false")
+    if on and not is_configured("email"):
+        raise Refused(409, "Set up the email account first.")
+
+    def switch():
+        with settings_lock:
+            write_settings({"EMAIL_DRY_RUN": "false" if on else "true"})
+
+    await asyncio.to_thread(switch)
+    logger.info("Real email sending is now %s", "on" if on else "off")
+    return JSONResponse({"success": True, "tool": tool_view("email", details=True)})
+
+
+@app.post("/api/local-access")
+async def prove_local_access(request: Request):
+    """Give this browser a pass for the access code, or for the launcher's one-time ticket."""
+    if not looks_local(request, allowed_hosts()):
+        raise Refused(403, LOCAL_ONLY, needs="elsewhere")
+    data = await json_object(request)
+    if "ticket" in data:
+        # The port this app listens on, not the one the request names.
+        port = (request.scope.get("server") or (None, None))[1]
+        if not local_access.use_ticket(LOCAL_ACCESS_DIR, port, data["ticket"]):
+            raise Refused(403, "This link was already used, or is too old. " + CODE_NEEDED, needs="code")
+    else:
+        code = data.get("code")
+        if not local_access.is_code(LOCAL_ACCESS_DIR, code.strip() if isinstance(code, str) else None):
+            raise Refused(403, f"That is not the code in {CODE_FILE}.", needs="code")
+    return JSONResponse({"success": True, "pass": local_access.browser_pass(LOCAL_ACCESS_DIR)},
+                        headers={"Cache-Control": "no-store"})
+
 
 # Create an alias endpoint for compatibility
 @app.post("/api/save-api-keys")
@@ -931,12 +1174,10 @@ async def chat(request: Request, user_message: str = Form(...)):
         # Same messages and model call as /chat/stream, without streaming.
         api_messages, left_out = build_api_messages_counted(history[:-1])
         response, reasoning = await collect_reply(api_messages + [{"role": "user", "content": user_message}])
-        if get_config_value("extract_answer_only") and not reasoning:
-            response = process_model_response(response, client.get_default_model(), True)
     except Exception as e:
         response = ""
         error, hint = explain_error(e)
-        logger.error(f"Error in chat: {str(e)}", exc_info=True)
+        log_failure("Error in chat", e)
     reply = {"role": "assistant", "content": response, "timestamp": now_str()}
     if left_out:
         reply["left_out"] = left_out
@@ -996,13 +1237,22 @@ async def reset(request: Request):
     return RedirectResponse("/?new=1", status_code=303)
 
 
-def chat_retention_days():
-    """Days a saved chat is kept after its last change (CHAT_RETENTION_DAYS); 0, the default, is forever."""
+def chat_retention_env():
+    """CHAT_RETENTION_DAYS as a number, or None when it is not set (Settings decides then)."""
+    value = os.getenv("CHAT_RETENTION_DAYS", "").strip()
+    if not value:
+        return None
     try:
-        return max(0.0, float(os.getenv("CHAT_RETENTION_DAYS", "0")))
+        return max(0.0, float(value))
     except ValueError:
         logger.warning("CHAT_RETENTION_DAYS is not a number; keeping saved chats")
         return 0.0
+
+
+def chat_retention_days():
+    """Days a saved chat is kept after its last change; 0, the default, is forever."""
+    days = chat_retention_env()
+    return float(get_config_value("chat_retention_days")) if days is None else days
 
 
 def delete_saved_chat(chat_id):
@@ -1037,7 +1287,53 @@ async def list_conversations(request: Request):
     chats = await asyncio.to_thread(list_saved_chats)
     return JSONResponse({"success": True, "available": True, "saving": is_saving_on(request),
                          "locked": save_chats_env() is not None, "folder": saved_chats.folder,
-                         "retention_days": chat_retention_days(), "conversations": chats})
+                         "retention_days": chat_retention_days(),
+                         "retention_locked": chat_retention_env() is not None, "conversations": chats})
+
+
+RETENTION_CHOICES = (0, 30, 90, 365)
+
+
+@app.get("/api/chat-retention")
+async def preview_chat_retention(request: Request, days: int = Query(...)):
+    """How many saved chats would be deleted now if they were kept for this many days."""
+    require_local(request)
+    if days not in RETENTION_CHOICES:
+        raise Refused(400, "Choose one of: " + ", ".join(map(str, RETENTION_CHOICES)))
+    old = await asyncio.to_thread(saved_chats.older_than, days) if days else []
+    return JSONResponse({"success": True, "would_delete": len(old)})
+
+
+@app.post("/api/chat-retention")
+async def set_chat_retention(request: Request):
+    """Delete old chats by themselves from now on, or stop doing so (``{"days": 0}``).
+
+    ``would_delete`` is the number the user agreed to. If more chats have
+    become that old since, nothing changes and the new number is returned.
+    """
+    require_local(request)
+    data = await json_object(request)
+    days = data.get("days")
+    if isinstance(days, bool) or days not in RETENTION_CHOICES:
+        raise Refused(400, "Choose one of: " + ", ".join(map(str, RETENTION_CHOICES)))
+    if chat_retention_env() is not None:
+        raise Refused(409, "CHAT_RETENTION_DAYS is set where the app is started, so it can only be changed there.")
+
+    def switch():
+        old = len(saved_chats.older_than(days)) if days else 0
+        agreed = data.get("would_delete")
+        if old and (isinstance(agreed, bool) or agreed != old):
+            raise Refused(409, "The number of old chats has changed. Look again before you switch this on.",
+                          would_delete=old)
+        if not update_config("chat_retention_days", days):
+            raise Refused(500, "The setting could not be saved. Nothing was deleted.")
+        before = len(saved_chats.ids())
+        list_saved_chats()
+        return before - len(saved_chats.ids())
+
+    deleted = await asyncio.to_thread(switch)
+    leave_deleted_chat(request)
+    return JSONResponse({"success": True, "days": days, "deleted": deleted})
 
 
 def leave_deleted_chat(request: Request):
@@ -1221,13 +1517,24 @@ async def upload_file(file: UploadFile = File(...), request: Request = None):
         "warning": warning,
     })
 
+# What each reasoning level adds to a request. "high" is what DeepSeek does by itself, so it adds
+# nothing, and other servers that speak the same API are not sent words they may not know.
+REASONING_OPTIONS = {
+    "off": {"thinking": {"type": "disabled"}},
+    "low": {"thinking": {"type": "enabled"}, "reasoning_effort": "low"},
+    "high": {},
+    "max": {"thinking": {"type": "enabled"}, "reasoning_effort": "max"},
+}
+
+
 async def stream_reply_events(messages):
     """Stream the model's reply as events, running registered tools when asked."""
     if client is None:
         raise MissingAPIKeyError(NO_API_KEY_MESSAGE)
     config = load_config()
-    options = {"model": client.get_default_model(),
-               "temperature": float(config["temperature"]), "max_tokens": int(config["max_tokens"])}
+    options = {"model": client.get_default_model(), "temperature": float(config["temperature"]),
+               "max_tokens": config["max_tokens"] and int(config["max_tokens"]),
+               **REASONING_OPTIONS[config["reasoning"]]}
     if client.list_tools():
         async for event in client.async_chat_completion_stream_with_tools(messages, **options):
             yield event
@@ -1380,20 +1687,8 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
                     yield f"data: {json.dumps({'type': 'content_chunk', 'chunk': content_chunk})}\n\n"
 
                 complete_content = ''.join(collected_content)
-                extract_answer_only = get_config_value("extract_answer_only")
-                current_model = client.get_default_model()
-
-                processed_content = complete_content
                 reasoning = ''.join(collected_reasoning)
-                # Answer extraction is a heuristic for models that mix reasoning into
-                # the answer; skip it when the model returned its reasoning separately.
-                if extract_answer_only and not reasoning and not stopped:
-                    processed_content = process_model_response(complete_content, current_model, extract_answer_only)
-                    # If the content was processed/changed, send a special message to replace everything
-                    if processed_content != complete_content:
-                        yield f"data: {json.dumps({'type': 'replace_content', 'content': processed_content})}\n\n"
-
-                complete_msg = {"role": "assistant", "content": processed_content, "timestamp": now_str()}
+                complete_msg = {"role": "assistant", "content": complete_content, "timestamp": now_str()}
                 if reasoning:
                     # Kept for display only; chat_stream never sends it back to the API.
                     complete_msg["reasoning"] = reasoning
@@ -1421,7 +1716,7 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
                     yield f"data: {json.dumps(done)}\n\n"
             except Exception as e:
                 error, hint = explain_error(e)
-                logger.error("chat_stream: error while streaming the reply: %s", e, exc_info=True)
+                log_failure("chat_stream: error while streaming the reply", e)
                 # Keep what arrived before the error; the error is shown, not sent to the model.
                 failed = {"role": "assistant", "content": ''.join(collected_content),
                           "timestamp": now_str(), "stopped": True, "error": error, "error_hint": hint}
@@ -1444,8 +1739,8 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
     except ChatNotFound:
         raise
     except Exception as e:
-        logger.error("chat_stream: %s", e, exc_info=True)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        log_failure("chat_stream", e)
+        return JSONResponse({"error": without_key(str(e))}, status_code=500)
 
 def export_markdown(history):
     """The conversation as Markdown: raw message text, reasoning, file names and ISO times."""
@@ -1582,7 +1877,7 @@ async def import_conversation(request: Request):
     try:
         cleaned = [clean_imported_message(raw, i) for i, raw in enumerate(data)]
     except ConversationImportError as e:
-        return JSONResponse({"success": False, "error": str(e)}, status_code=400)
+        return JSONResponse({"success": False, "error": without_key(str(e))}, status_code=400)
     history = [m for m in cleaned if m is not None]
     if saved_chats.has(conversation_id(request)):
         open_conversation(request, uuid.uuid4().hex)
@@ -1611,46 +1906,158 @@ def no_api_key_response():
     return JSONResponse({"success": False, "error": NO_API_KEY_MESSAGE, "needs_api_key": True}, status_code=503)
 
 
+key_check = {}  # what is known of the key in use: state, and after a check its balance and when
+
+
+def ask_about_key(deepseek):
+    """What DeepSeek says about a client's key: "works", "refused" or "unchecked", and the balance.
+
+    Asks for the model list and the balance. Neither is a model call.
+    """
+    try:
+        deepseek._fetch_models()
+    except DeepSeekAPIError as e:
+        refused = isinstance(e, DeepSeekAuthError) or e.status_code in (401, 403)
+        return {"state": "refused" if refused else "unchecked", "balance": None, "at": time.time()}
+    except Exception as e:  # no connection
+        logger.warning("The key could not be checked (%s)", type(e).__name__)
+        return {"state": "unchecked", "balance": None, "at": time.time()}
+    balance = None
+    try:
+        info = deepseek.account_balance()
+        if info:
+            balance = " and ".join(f"{float(b['total_balance']):,.2f} {str(b['currency'])[:3]}"
+                                   for b in info["balance_infos"])
+    except (DeepSeekAPIError, KeyError, TypeError, ValueError, AttributeError):
+        pass  # other servers may not have this address
+    except Exception as e:
+        logger.warning("The balance could not be read (%s)", type(e).__name__)
+    return {"state": "works", "balance": balance or None, "at": time.time()}
+
+
+def key_source():
+    """Where the key in use comes from: "outside" the app, "env_file", "config" or None."""
+    if client is None:
+        return None
+    if "DEEPSEEK_API_KEY" in SET_OUTSIDE:
+        return "outside"
+    return "env_file" if os.getenv("DEEPSEEK_API_KEY") else "config"
+
+
+def key_view(details):
+    if client is None:
+        return {"state": "none"}
+    # Loading the model list already showed whether DeepSeek takes the key.
+    learned = "refused" if client.key_refused else "works" if client.models_from_api else None
+    known = key_check if key_check.get("state") in ("works", "refused") and learned in (None, key_check["state"]) else {
+        "state": learned or key_check.get("state", "untested")}
+    if not details:
+        return {"state": known["state"]}
+    return {**known, "source": key_source()}
+
+
+@app.post("/api/deepseek-key/check")
+async def check_deepseek_key(request: Request):
+    """Ask DeepSeek whether the key in use works and what is left on the account."""
+    require_local(request)
+    if client is None:
+        return no_api_key_response()
+    asked = client
+    result = await asyncio.to_thread(ask_about_key, asked)
+    if asked is client:  # otherwise the key was replaced meanwhile, and that one was tested
+        if result["state"] != "unchecked":
+            client.key_refused = result["state"] == "refused"
+        key_check.clear()
+        key_check.update(result)
+    return JSONResponse({"success": True, "key": key_view(details=True)})
+
+
 @app.post("/api/deepseek-key")
 async def set_deepseek_key(request: Request):
-    """Save the DeepSeek API key to .env and start the client, when none is set yet.
+    """Test a DeepSeek API key, and use it only when DeepSeek accepts it.
 
-    A key that is already set is changed in .env (then restart), not here.
+    Until then, and when anything goes wrong, the key in use stays.
     """
-    if client is not None:
-        return JSONResponse({"success": False, "error": "A DeepSeek API key is already set. "
-                             "To change it, edit DEEPSEEK_API_KEY in .env and restart."}, status_code=409)
-    if not is_json_request(request):
-        return JSONResponse({"success": False, "error": "Expected application/json"}, status_code=415)
-    try:
-        data = await request.json()
-    except ValueError:
-        return JSONResponse({"success": False, "error": "Expected a JSON object"}, status_code=400)
-    key = data.get("api_key") if isinstance(data, dict) else None
+    require_local(request)
+    data = await json_object(request)
+    if "DEEPSEEK_API_KEY" in SET_OUTSIDE:
+        raise Refused(409, "DEEPSEEK_API_KEY is set where the app is started, so it can only be changed there.")
+    key = data.get("api_key")
     if not isinstance(key, str) or not key.strip():
-        return JSONResponse({"success": False, "error": "Enter an API key"}, status_code=400)
+        raise Refused(400, "Enter an API key")
     key = key.strip()
-    if len(key) > 512 or _CONTROL_CHARS.search(key) or any(c.isspace() for c in key) or "${" in key:
-        return JSONResponse({"success": False, "error": "That does not look like an API key"}, status_code=400)
+    if len(key) > 512 or not key.isascii() or not key.isprintable() or any(c.isspace() for c in key) or "${" in key:
+        raise Refused(400, "That does not look like an API key")
+
+    def test_and_replace():
+        with settings_lock:
+            kept = " The key you had is still in use." if client else ""
+            with DeepSeekClient(DeepSeekConfig(api_key=key)) as candidate:
+                result = ask_about_key(candidate)
+            if result["state"] == "refused":
+                raise Refused(400, "DeepSeek refused this key, so it was not saved. It may be incomplete or "
+                                   "revoked." + kept)
+            if result["state"] == "unchecked":
+                raise Refused(502, "DeepSeek could not be asked about this key, so it was not saved. "
+                                   "Try again." + kept)
+            use_deepseek_key(key)
+            key_check.clear()
+            key_check.update(result)
+
+    await asyncio.to_thread(test_and_replace)
+    logger.info("DeepSeek API key saved from Settings")
+    return JSONResponse({"success": True, "key": key_view(details=True)})
+
+
+def use_deepseek_key(key):
+    """Start a client with the key and store it in .env. If either fails, everything is as before."""
+    global client
+    before, variable = client, os.environ.get("DEEPSEEK_API_KEY")
     try:
+        os.environ["DEEPSEEK_API_KEY"] = key
+        init_client()
         update_env_file({"DEEPSEEK_API_KEY": key})
-    except PermissionError as e:
-        logger.error("Could not write the .env file: %s", e)
-        return JSONResponse({"success": False, "error": "Could not write the .env file: it is read-only "
-                             "or open in another program."}, status_code=409)
-    os.environ["DEEPSEEK_API_KEY"] = key
-    try:
-        await asyncio.to_thread(init_client)
     except Exception as e:
-        logger.error("Could not start the DeepSeek client with the new key: %s", type(e).__name__)
-        return JSONResponse({"success": False, "error": "The key was saved, but the client could not start; "
-                             "see the server log."}, status_code=500)
-    logger.info("DeepSeek API key saved from the web UI (%s)", masked_api_key(key))
-    return JSONResponse({"success": True})
+        client = before
+        if variable is None:
+            os.environ.pop("DEEPSEEK_API_KEY", None)
+        else:
+            os.environ["DEEPSEEK_API_KEY"] = variable
+        logger.error("The new DeepSeek key could not be put to use (%s)", type(e).__name__)
+        if isinstance(e, UnsafeEnvChange):
+            raise Refused(400, str(e)) from None
+        if isinstance(e, OSError):
+            raise Refused(409, "Could not write the .env file: it is read-only or open in another program. "
+                               "The key was not changed.") from None
+        raise Refused(500, "The key could not be put to use, so it was not changed.") from None
+
+
+@app.get("/api/settings")
+async def get_settings(request: Request):
+    """What the Settings page shows. Keys and passwords are never part of it."""
+    problem = local_problem(request)
+    config = load_config()
+    return JSONResponse({
+        "success": True, "version": package_version(), "needs": problem,
+        "config": {key: config[key] for key in ("temperature", "max_tokens", "reasoning")},
+        "defaults": {key: DEFAULT_CONFIG[key] for key in ("temperature", "max_tokens", "reasoning")},
+        "default_model": DeepSeekConfig.DEFAULT_MODEL,
+        "key": key_view(details=problem is None),
+        "tools": {kind: tool_view(kind, details=problem is None) for kind in TOOL_SETTINGS},
+    }, headers={"Cache-Control": "no-store"})
 
 
 def package_version():
-    """The installed deepseek-wrapper version, or "unknown" when running from a source tree."""
+    """The deepseek-wrapper version, or "unknown"."""
+    # A source tree knows its own version; what an earlier install left behind may be older.
+    setup = os.path.join(os.path.dirname(__file__), "..", "..", "setup.py")
+    try:
+        with open(setup, encoding="utf-8") as f:
+            found = re.search(r'name="deepseek-wrapper",\s*version="([^"]+)"', f.read())
+        if found:
+            return found.group(1)
+    except OSError:
+        pass
     try:
         from importlib.metadata import PackageNotFoundError, version
         return version("deepseek-wrapper")
@@ -1703,20 +2110,12 @@ async def healthz(deep: bool = Query(False)):
 
 
 @app.get("/api/key-status")
-async def get_api_key_status():
-    """Check which API keys are set in the environment variables."""
-    status = {
-        # For keys and passwords only whether they are set, never the value
-        "DEEPSEEK_API_KEY": client is not None,
-        "SEARCH_API_KEY": bool(os.getenv("SEARCH_API_KEY")),
-        "OPENWEATHERMAP_API_KEY": bool(os.getenv("OPENWEATHERMAP_API_KEY")),
-        "SEARCH_ENGINE_ID": os.getenv("SEARCH_ENGINE_ID", ""),
-        "EMAIL_SMTP_SERVER": os.getenv("EMAIL_SMTP_SERVER", ""),
-        "EMAIL_SMTP_PORT": os.getenv("EMAIL_SMTP_PORT", ""),
-        "EMAIL_USERNAME": os.getenv("EMAIL_USERNAME", ""),
-        "EMAIL_PASSWORD": bool(os.getenv("EMAIL_PASSWORD")),
-        "WOLFRAM_ALPHA_APP_ID": bool(os.getenv("WOLFRAM_ALPHA_APP_ID"))
-    }
+async def get_api_key_status(request: Request):
+    """Which API keys are set. The values of the other settings are only for the computer that runs the app."""
+    local = local_problem(request) is None
+    status = {name: bool(os.getenv(name)) if name in SECRET_SETTINGS or not local else os.getenv(name, "")
+              for name in sorted(SETTABLE_ENV_KEYS)}
+    status["DEEPSEEK_API_KEY"] = client is not None
     return JSONResponse(status)
 
 @app.get("/api/tool-status")
@@ -1796,10 +2195,10 @@ async def get_tool_status():
             }
         })
     except Exception as e:
-        logger.error(f"Error getting tool status: {str(e)}", exc_info=True)
+        log_failure("Error getting tool status", e)
         return JSONResponse({
             "success": False,
-            "error": str(e)
+            "error": without_key(str(e))
         }, status_code=500)
 
 @app.post("/api/clear-caches")
@@ -1840,10 +2239,10 @@ async def clear_tool_caches(request: Request, tool_name: Optional[str] = None):
                 "tools_affected": client.list_tools()
             })
     except Exception as e:
-        logger.error(f"Error clearing tool caches: {str(e)}", exc_info=True)
+        log_failure("Error clearing tool caches", e)
         return JSONResponse({
             "success": False,
-            "error": str(e)
+            "error": without_key(str(e))
         }, status_code=500)
 
 @app.get("/api/models")
@@ -1865,11 +2264,12 @@ async def get_models(refresh: bool = Query(False)):
             "from_api": client.models_from_api,
             # The environment wins again at the next start, over a model chosen in the page
             "set_outside": bool(os.getenv("DEEPSEEK_DEFAULT_MODEL")),
+            "key_state": key_view(details=False)["state"],
         })
     except Exception as e:
-        logger.error(f"Error getting models: {str(e)}", exc_info=True)
+        log_failure("Error getting models", e)
         return JSONResponse(
-            {"success": False, "error": str(e)},
+            {"success": False, "error": without_key(str(e))},
             status_code=500
         )
 
@@ -1906,9 +2306,9 @@ async def set_model(request: Request):
                 status_code=400
             )
     except Exception as e:
-        logger.error(f"Error setting model: {str(e)}", exc_info=True)
+        log_failure("Error setting model", e)
         return JSONResponse(
-            {"success": False, "error": str(e)},
+            {"success": False, "error": without_key(str(e))},
             status_code=500
         )
 
@@ -1917,18 +2317,19 @@ async def get_config():
     """Get the current configuration settings."""
     try:
         config = load_config()
-        # Remove sensitive information
-        if "api_key" in config:
-            del config["api_key"]
-        
+        # Only settings the app knows: the file may hold others, and a key.
+        config = {key: config[key] for key in DEFAULT_CONFIG if key != "api_key"}
+        address = urlsplit(str(config.get("base_url") or ""))  # it may hold a user name, password or key
+        config["base_url"] = f"{address.scheme}://{address.netloc.rpartition('@')[2]}{address.path}"
+
         return JSONResponse({
             "success": True,
             "config": config
         })
     except Exception as e:
-        logger.error(f"Error getting config: {str(e)}", exc_info=True)
+        log_failure("Error getting config", e)
         return JSONResponse(
-            {"success": False, "error": str(e)},
+            {"success": False, "error": without_key(str(e))},
             status_code=500
         )
 
@@ -1958,12 +2359,16 @@ async def set_config(request: Request):
             )
         numeric = key in CONFIG_RANGES
         if not isinstance(value, expected_type) or (numeric and isinstance(value, bool)):
-            kind = {(bool,): "true or false", (int,): "a whole number"}.get(expected_type, "a number")
+            kind = {(bool,): "true or false", (int, type(None)): "a whole number, or null for no limit",
+                    (str,): "text"}.get(expected_type, "a number")
             return JSONResponse(
                 {"success": False, "error": f"Setting '{key}' must be {kind}"},
                 status_code=400
             )
-        if numeric and not CONFIG_RANGES[key][0] <= value <= CONFIG_RANGES[key][1]:
+        if key == "reasoning" and value not in REASONING_LEVELS:
+            return JSONResponse({"success": False, "error": "Setting 'reasoning' must be one of: "
+                                 + ", ".join(REASONING_LEVELS)}, status_code=400)
+        if numeric and value is not None and not CONFIG_RANGES[key][0] <= value <= CONFIG_RANGES[key][1]:
             low, high = CONFIG_RANGES[key]
             return JSONResponse(
                 {"success": False, "error": f"Setting '{key}' must be between {low} and {high}"},
@@ -1990,8 +2395,8 @@ async def set_config(request: Request):
                 status_code=500
             )
     except Exception as e:
-        logger.error(f"Error setting config: {str(e)}", exc_info=True)
+        log_failure("Error setting config", e)
         return JSONResponse(
-            {"success": False, "error": str(e)},
+            {"success": False, "error": without_key(str(e))},
             status_code=500
         ) 

@@ -181,7 +181,7 @@ def test_allowed_recipients_from_the_environment(tmp_path, monkeypatch):
 
     assert _send(tool, "Team@Corp.test")[0].success
     assert _send(tool, "anyone@partner.test")[0].success
-    assert not _send(tool, "me@example.com")[0].success  # an explicit list replaces the default
+    assert _send(tool, "me@example.com")[0].success  # the own address always counts
     assert not _send(tool, "x@corp.test")[0].success
 
 

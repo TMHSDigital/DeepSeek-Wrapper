@@ -69,4 +69,4 @@ jobs:
       - name: Run browser tests
         env:
           REQUIRE_BROWSER: "1"  # fail instead of skipping when Playwright or Chromium is missing
-        run: pytest tests/test_browser_smoke.py -rxXs
+        run: pytest tests/test_browser_smoke.py tests/test_browser_settings.py -rxXs

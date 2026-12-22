@@ -2,15 +2,19 @@
 // and defaults. Read them with getPref(key) and save them with setPref(key, value)
 // instead of calling localStorage directly, so every script agrees on the defaults.
 const PREFERENCES = {
-    theme: { type: 'string', default: () => (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') },
-    // Shown beside the reader's own messages; empty shows nothing.
-    ds_badge: { type: 'string', default: '' },
+    // light, dark, or system: as the computer is set, also when that changes.
+    theme: { type: 'string', default: 'system' },
     // Empty means the server's own default system prompt.
     ds_system_prompt: { type: 'string', default: '' },
+    // Tells two saved prompts with the same text apart.
+    ds_prompt_name: { type: 'string', default: '' },
     ds_compact_density: { type: 'bool', default: false },
     ds_show_timestamps: { type: 'bool', default: false },
+    // The next two cannot be chosen any more, but a choice made in an earlier version still counts.
     ds_reduced_motion: { type: 'bool', default: false },
     ds_history_window: { type: 'int', default: 50 },
+    // The pass that shows this browser is on the computer that runs the app, until the app stops (see local_access.py).
+    ds_local_access: { type: 'string', default: '' },
     ds_follow_replies: { type: 'bool', default: true },
     ds_details_default: { type: 'bool', default: false },
     // Saved system prompts: a list of {name, prompt}. The examples can be deleted.
@@ -44,6 +48,7 @@ function getPref(key) {
     return raw;
 }
 
+// Returns whether the browser kept it: its storage can be full or switched off.
 function setPref(key, value) {
     const pref = PREFERENCES[key];
     if (!pref) throw new Error('Unknown preference: ' + key);
@@ -57,20 +62,27 @@ function setPref(key, value) {
     try {
         if (stored === null) localStorage.removeItem(key);
         else localStorage.setItem(key, stored);
-    } catch (e) { /* storage blocked */ }
+        return true;
+    } catch (e) { return false; }
 }
 
 // Put the saved look on the page. Runs here, in <head>, so that the page is
 // never drawn in the wrong colours first, and again whenever Settings change.
 function applyAppearance() {
-    const root = document.documentElement;
-    root.setAttribute('data-theme', getPref('theme') === 'dark' ? 'dark' : 'light');
+    const root = document.documentElement, theme = getPref('theme');
+    const dark = theme === 'dark' || (theme !== 'light' && darkSystem.matches);
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
     root.toggleAttribute('data-compact', getPref('ds_compact_density'));
     root.toggleAttribute('data-show-timestamps', getPref('ds_show_timestamps'));
     root.toggleAttribute('data-reduced-motion', getPref('ds_reduced_motion'));
-    const avatar = getPref('ds_badge').trim();
-    root.toggleAttribute('data-avatar', avatar !== '');
-    root.style.setProperty('--avatar', JSON.stringify(avatar));
 }
+const darkSystem = window.matchMedia('(prefers-color-scheme: dark)');
+darkSystem.addEventListener('change', applyAppearance);
 applyAppearance();
 document.documentElement.dataset.loading = '';  // chat-page.js takes it off once the conversation is in place
+
+// The launcher adds a ticket to the address that works once. Take it out at once; settings.js uses it.
+if (/^#local=[\w.-]+$/.test(location.hash)) {
+    window.localTicket = location.hash.slice(7);
+    history.replaceState(null, '', location.pathname + location.search);
+}

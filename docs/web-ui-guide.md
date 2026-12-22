@@ -27,9 +27,12 @@ Your chats are saved on the computer that runs the app and listed in the sidebar
 also after a restart. Each keeps its last 500 messages. To delete one, point at it and choose **Delete** (always visible on
 a touch screen); files you attached to it are deleted too.
 
-Settings, **Chats** shows the folder, deletes all chats at once, and switches saving off. While it is off, a new chat
+Settings, **Saved chats** shows the folder, deletes all chats at once, and switches saving off. While it is off, a new chat
 is only kept in the server's memory, until you start another one or the app stops. Chats saved earlier stay until you
 delete them.
+
+**Delete old chats** there removes chats by themselves, 30 days, 90 days or a year after their last message. It is off
+until you choose a time, and it first says how many chats that deletes right away.
 
 The files are not encrypted, and the app has no login: anyone who can use this computer while the app runs can open them.
 A browser on another computer or phone gets no saved chats unless `SAVE_CHATS=true` is set; see
@@ -52,7 +55,7 @@ their token count then, too. A long question, such as pasted code, is folded: **
 
 ### Long conversations
 
-Messages are grouped by day, and only the most recent ones are shown at first. **Show older messages** at the top brings back the rest. Settings, Appearance sets how many are shown (30, 50 or 100).
+Messages are grouped by day, and only the most recent ones are shown at first. **Show older messages** at the top brings back the rest.
 
 The model only receives as much of a long conversation as fits in `MAX_CONTEXT_TOKENS` (64,000 by default). When older messages had to be left out, the reply says so underneath, for example "The 12 oldest messages in this chat were not sent to the model". Start a new chat, or raise `MAX_CONTEXT_TOKENS`, to change that.
 
@@ -62,13 +65,14 @@ Ctrl+K opens a searchable list of everything the page can do.
 
 ### Accessibility and Motion Preferences
 
-Settings, Appearance has switches for less motion, times that are always visible, and compact spacing. The system's own
-"reduce motion" setting is followed too.
+The page follows your system's "reduce motion" setting. Settings, **Chat page** has compact spacing and times that are
+always visible.
 
 ### Watching the model think
 
 While the model works, the reply shows "Thinking", or the tool it is using. **Reasoning** opens what the model writes to
-itself, as it arrives and afterwards. To have it open every time, turn on "Show reasoning opened" in Settings, Replies.
+itself, as it arrives and afterwards. To have it open every time, turn on "Show reasoning opened" in Settings, Chat page.
+How much the model thinks is set under Settings, Replies.
 
 ### Uploading Files
 
@@ -115,46 +119,48 @@ After uploading a document, you can reference it in your messages in various way
 
 ### Settings
 
-Open Settings at the bottom of the sidebar.
+Open Settings at the bottom of the sidebar. It takes the place of the chat; **Back to the chat**, Esc or the browser's Back
+button returns to it. A reply that is being written goes on meanwhile.
 
-![The Tools page of Settings](images/settings-modal.png)
+![The Settings page](images/settings-page.png)
+
+Changes are kept at once. The line at the bottom says what was saved and has **Undo** for the last change. The list on the
+left shows what each part is set to, and **Find a setting** searches all of them.
 
 | Setting | What it does | Default |
 |---------|--------------|---------|
-| System prompt | Instructions sent with every message | empty (built-in assistant prompt) |
-| Model, temperature, maximum reply length | Used for every reply; shared by everyone who uses this app | `deepseek-flash`, 0.7, 2,048 tokens |
-| Follow new replies | The page scrolls along until you scroll up | on |
-| Show reasoning opened | Otherwise it is one click away | off |
-| Show only the final answer | For models that mix reasoning into the reply | off |
+| Model | Used for every reply; shared by everyone who uses this app, like the next three | `deepseek-flash` |
+| Reasoning | How long the model thinks before it answers: Off, Low, High or Max. More takes longer and costs more | High, as DeepSeek does by itself |
+| Variety | DeepSeek's `temperature`: low for code and facts, high for ideas. It only counts while Reasoning is Off | 1.0 |
+| Longest reply | Cuts longer replies off, in tokens (1 to 393,216). Empty: DeepSeek decides | empty |
+| Prompts | See [Prompts](#prompts) | None |
+| Colours | Automatic follows the light or dark setting of your computer. Alt+T switches too | Automatic |
 | Compact spacing | Smaller gaps | off |
 | Always show message times | Otherwise they appear when you point at a message | off |
-| Reduce motion | No animations | off |
-| Messages shown when a chat opens | 30, 50 or 100 | 50 |
-| Letter or symbol beside your messages | One or two characters | none |
-| Save my chats on this computer | See [Saved chats](#saved-chats) | on |
+| Show reasoning opened | Otherwise it is one click away | off |
+| Follow new replies | The page scrolls along until you scroll up | on |
+| DeepSeek key | See [The DeepSeek key](#the-deepseek-key) | |
+| Tools | See [Tools and their keys](#tools-and-their-keys) | |
+| Save chats, delete old chats | See [Saved chats](#saved-chats) | on, never |
 
-The light and dark switch is next to Settings (or Alt+T).
+**Reset settings**, under About, sets everything back. Your keys, prompts and chats stay.
 
-### System Prompts
+Settings saved by an earlier version stay as they are, a reply limit included. Some choices are gone from the page: less
+motion and the number of messages shown still count if you had changed them, until you reset. The letter beside your
+messages and "Show only the final answer" no longer do anything.
 
-1. Open Settings and enter your prompt in **System prompt**
-2. Save settings; the next message uses it
+### Prompts
 
-#### Saved prompts
+A prompt gives the model a role, a tone or facts it should always know. Settings, **Prompts** lists yours. The marked one is
+sent with every new message, and the list next to the message box offers the same ones. With **None**, the app only sends
+its own short instruction.
 
-Keep several prompts and switch between them in the list next to the model (on a phone: in Settings, Prompt). **Default prompt** uses the built-in assistant prompt; **Custom prompt** appears when the current prompt is not one of the saved ones. Three examples (Code reviewer, Translator, Concise answers) are included and can be deleted.
+**New prompt** adds one and uses it at once. **Edit** changes, renames or deletes one without using it. Three examples (Code
+reviewer, Translator, Concise answers) are included. Prompts are kept in this browser only.
 
-To manage them, open Settings, Prompt:
+#### Tips
 
-- **Save prompt** (or Enter in the name field): stores the text in System prompt under the name you enter (an existing name is updated)
-- **Load**: copies a saved prompt into System prompt, to edit or to use after Save settings
-- **Rename** and **Delete**: act on the prompt chosen in the list
-
-Saved prompts are kept in this browser only.
-
-#### Custom System Prompt Tips
-
-For best results with custom system prompts:
+For best results:
 
 - Be specific about the AI's role and expertise
 - Describe the tone and style you prefer
@@ -162,7 +168,7 @@ For best results with custom system prompts:
 - Keep prompts concise but descriptive
 - Include examples of desired behavior when possible
 
-Example custom system prompt:
+Example:
 ```
 You are a professional software developer with expertise in Python and JavaScript. 
 Provide detailed, well-structured code examples with clear explanations. 
@@ -170,11 +176,32 @@ Focus on writing efficient, readable code following best practices.
 Include error handling in your examples when appropriate.
 ```
 
-### Tool Configuration and API Keys
+### The DeepSeek key
 
-In Settings, **Tools**, open a tool, enter its keys and save. The keys are written to `.env` and the tool works from the next
-message. You can also write them into `.env` yourself and restart the app; `.env.example` lists them all. To remove a key,
-delete it from `.env`.
+Settings, **DeepSeek key** says whether the key works. **Check key and balance** asks DeepSeek for your balance; this is not a
+model call. **Replace the key** tests the new key first. If DeepSeek refuses it or cannot be reached, the old key stays.
+
+The key is written to the file `.env` as plain text and is never shown on the page. If `DEEPSEEK_API_KEY` is set in the
+environment of the app instead, that one is used, and it can only be changed there.
+
+### Only on the computer that runs the app
+
+Keys, passwords, real email and automatic deletion can only be changed in a browser on the computer that runs the app. From
+another computer or phone, through a proxy, or when the app runs in a container, Settings shows only whether each tool is
+set up. Set the values in `.env` or the environment there.
+
+A request alone cannot prove where it comes from. So the app also wants a code from the file `local-access-code.txt`, in the
+folder it was started in. `DeepSeek Chat.cmd` and `deepseek-wrapper web --open` take care of that by themselves. If you open
+the page another way, Settings asks for the code, once in each browser until the app is restarted. Keep the file to yourself.
+If you delete it, a new code is made.
+
+### Tools and their keys
+
+In Settings, **Tools**, open a tool, enter its keys and choose **Save and test**. The keys are written to `.env`, and the tool
+works from the next message. A test is one small request to the service: a search for Google, which counts toward the free
+100 a day, or a sign-in to your mail server, which sends no mail. **Remove** takes the tool's keys out of `.env` again.
+
+You can also write the keys into `.env` yourself and restart the app; `.env.example` lists them all.
 
 #### Available Tools
 
@@ -207,12 +234,18 @@ The model decides when a tool is needed. The tools it used are listed under the 
 
 #### Tool Status and Caching
 
-The Tools page of Settings shows the state of each tool. **Key saved, not tested** means the key has not been used since
-the app started or the key was saved. **Ready** means it worked, and **The key does not work** that the service refused it.
-Email says **Rehearsal only, sends nothing** until `EMAIL_DRY_RUN` is `false` in `.env`.
+Settings, **Tools** shows the state of each tool:
 
-Results are kept in memory so that a repeated question does not call the service again. **Clear stored tool results**
-empties that store; the next call then fetches a fresh result.
+- **Not set up**: a key is missing
+- **Not tested**: a key is saved, and nobody has tested it since the app started
+- **Works** or **Refused**: what the service said when you last tested it
+- **Not sending** (email): the model can write emails, and none leave your computer. Switch on **Send for real** to change
+  that. Mail then goes to your own address, and to the addresses under **May also write to**; `@example.com` there allows
+  everybody at that address.
+
+Changing the mail server, port or user name needs the password again.
+
+Results are kept in memory for a while, so that a repeated question does not call the service again.
 
 | Setting | Default Value | Description |
 |---------|---------------|-------------|
@@ -224,9 +257,6 @@ empties that store; the next call then fetches a fresh result.
 
 The list in the message box, and Settings, Replies, show the models the DeepSeek API offers (`GET /models`). The next reply uses the one you pick. If the API's list cannot be fetched, the built-in list is shown: `deepseek-flash` (default) and `deepseek-v4-pro`. If `DEEPSEEK_DEFAULT_MODEL` is set where the app is
 started, it applies again after a restart, and Settings says so.
-
-Temperature has no effect while a model reasons before it answers, which both current models do. An emptied number
-field goes back to the default. The maximum reply length can be up to 393,216 tokens, DeepSeek's own limit.
 
 DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved choice of a retired model is replaced by `deepseek-flash`.
 
@@ -242,7 +272,7 @@ DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved 
 |----------|--------|
 | `Enter` | Send your message |
 | `Shift+Enter` | New line in the input |
-| `Esc` | Stop the reply being generated, or close Settings, the sidebar on a phone or the list of commands |
+| `Esc` | Stop the reply being generated, or go back from Settings, or close the sidebar on a phone or the list of commands |
 | `Ctrl+K` | All commands |
 | `Alt+T` | Switch between light and dark theme |
 | `Alt+E` | Export the chat as Markdown |

@@ -3,7 +3,7 @@
 Screenshots used in the documentation:
 
 - `ui-overview.png` - the main chat interface
-- `settings-modal.png` - the Settings dialog
+- `settings-page.png` - the Settings page
 
 When the interface changes, retake the affected screenshot.
 

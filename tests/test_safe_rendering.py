@@ -20,6 +20,39 @@ def test_markdown_output_keeps_only_safe_markup(source, must_not_contain):
     assert must_not_contain not in render_markdown(source)
 
 
+FENCE_ATTACKS = [
+    '```{.python style="display:block;content-visibility:auto" oncontentvisibilityautostatechange="window.hacked=1"}\nx\n```',
+    '```{.x onclick="window.hacked=1"}\nx\n```',
+    '~~~~{ #scroll-bottom .y onfocus="window.hacked=1" tabindex="0" autofocus="1" }\nx\n~~~~',
+    '```"onclick="window.hacked=1\nx\n```',
+    '``` python hl_lines="1" onclick="window.hacked=1"\nx\n```',
+]
+
+
+@pytest.mark.parametrize("source", FENCE_ATTACKS)
+def test_a_code_block_cannot_bring_attributes(source):
+    import re
+    out = render_markdown(source)
+    for tag in re.findall(r"<[a-z][^>]*>", out):
+        assert not re.search(r'\s(on\w+|style|id|tabindex|autofocus)\s*=', tag), tag
+
+
+def test_the_final_check_leaves_only_known_tags_and_attributes():
+    from deepseek_wrapper.utils.safe_markdown import _final_check
+    out = _final_check('<p onclick="x" class="a">1 &lt; 2 &amp; &#39;<script>alert(1)</script><svg/onload=x><iframe src="/">'
+                       '<a href="java&#9;script:x" title="a&quot; onclick=x">b</a><img src="https://a.example/x.png"><!-- c --></p>')
+    for bad in ("<script", "<svg", "<iframe", "<!--", "script:x", 'src="https'):
+        assert bad not in out
+    assert out.startswith('<p class="a">1 &lt; 2 &amp; &#39;&lt;script&gt;')
+    assert '<a title="a&quot; onclick=x">b</a>' in out
+
+
+def test_code_and_footnotes_still_render():
+    out = render_markdown("```python\nif a < b:\n    print('x & y')\n```\n\nText[^1]\n\n[^1]: A note")
+    assert '<pre><code class="language-python">if a &lt; b:' in out and "x &amp; y" in out
+    assert "A note" in out
+
+
 def test_markdown_still_renders_normal_content():
     out = render_markdown(
         "**bold** `code <x>`\n\n[site](https://example.com/?a=1&b=2) [doc](/docs) [mail](mailto:a@example.com)\n\n"
@@ -49,7 +82,6 @@ def test_chat_history_is_rendered_as_text(web_app, web_client, monkeypatch):
 
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", reply)
-    monkeypatch.setattr(web_app, "process_model_response", lambda text, *a, **k: text)
 
     web_client.post("/chat", data={"user_message": "a < b & <u>c</u>"})
     web_client.post("/upload", files={"file": ("notes <b onclick=x>1.txt", b"hi", "text/plain")})
@@ -136,6 +168,11 @@ def test_pages_limit_image_sources(web_client):
     policy = web_client.get("/").headers["content-security-policy"]
 
     assert "img-src 'self'" in policy
+    scripts = next(part for part in policy.split("; ") if part.startswith("script-src"))
+    assert "unsafe" not in scripts and "'self'" in scripts
+    # Only the exact files, not everything that site offers.
+    assert all(source.endswith(".js") for source in scripts.split() if source.startswith("https:"))
+    assert scripts.count("https:") == web_client.get("/").text.count('src="https:')
 
 
 def test_rendered_markdown_is_cached():

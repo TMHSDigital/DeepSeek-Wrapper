@@ -16,10 +16,10 @@ def test_set_model_rejects_unknown_and_accepts_reasoner(web_app, web_client, mon
 
 
 def test_set_config_round_trips_through_get_config(web_client):
-    for value in (True, False):
-        assert web_client.post("/api/set-config", json={"key": "extract_answer_only", "value": value}).status_code == 200
+    for value in ("low", "off"):
+        assert web_client.post("/api/set-config", json={"key": "reasoning", "value": value}).status_code == 200
         config = web_client.get("/api/config").json()["config"]
-        assert config["extract_answer_only"] is value
+        assert config["reasoning"] == value
         assert "api_key" not in config
 
 
@@ -82,8 +82,3 @@ def test_generation_settings_are_saved_and_used(web_app, web_client, monkeypatch
 def test_generation_settings_are_range_checked(web_client, key, value):
     resp = web_client.post("/api/set-config", json={"key": key, "value": value})
     assert resp.status_code == 400 and not resp.json()["success"]
-
-
-def test_settings_modal_has_generation_fields(web_client):
-    page = web_client.page()
-    assert 'id="model-temperature"' in page and 'id="model-max-tokens"' in page

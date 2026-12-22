@@ -9,7 +9,8 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Dict, Any, List
 
-from .base import Tool
+from ..local_access import CODE_FILE
+from .base import SettingsRefused, SettingsUnchecked, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class EmailTool(Tool[Dict[str, Any]]):
     
     name = "email"
     settings = {"EMAIL_SMTP_SERVER": False, "EMAIL_SMTP_PORT": False,
-                "EMAIL_USERNAME": True, "EMAIL_PASSWORD": True}
+                "EMAIL_USERNAME": True, "EMAIL_PASSWORD": True, "EMAIL_ALLOWED_RECIPIENTS": False}
     description = "Send emails and manage email templates"
     parameters = {
         "action": {
@@ -127,16 +128,14 @@ class EmailTool(Tool[Dict[str, Any]]):
         self.username = kwargs.get("username") or os.getenv("EMAIL_USERNAME")
         self.password = kwargs.get("password") or os.getenv("EMAIL_PASSWORD")
         self.default_sender = kwargs.get("default_sender") or self.username
-        # Who mail may go to: addresses or "@domain" entries. Defaults to the
-        # account's own address, so messages are not sent to anyone else
-        # unless the operator lists them.
+        # Who mail may go to: the account's own address, and the addresses or
+        # "@domain" entries the owner lists.
         allowed = kwargs.get("allowed_recipients")
         if allowed is None:
             allowed = os.getenv("EMAIL_ALLOWED_RECIPIENTS", "")
         if isinstance(allowed, str):
             allowed = [a for a in (x.strip() for x in allowed.split(",")) if a]
-        self.allowed_recipients = [a.lower() for a in allowed] or (
-            [self.default_sender.lower()] if self.default_sender else [])
+        self.allowed_recipients = [a.lower() for a in (self.default_sender, *allowed) if a]
         
         # Template directory
         self.template_dir = kwargs.get("template_dir") or os.getenv("EMAIL_TEMPLATE_DIR", "./email_templates")
@@ -175,12 +174,25 @@ class EmailTool(Tool[Dict[str, Any]]):
             server.login(self.username, self.password)
             yield server
 
+    def check_settings(self) -> None:
+        """Sign in to the mail server and leave again. No mail is sent."""
+        try:
+            with self._signed_in():
+                pass
+        except Exception as e:
+            self.logger.warning("The test of the mail account failed (%s)", type(e).__name__)
+            message = explain_mail_error(e, self.smtp_server)
+            # A server that cannot be reached says nothing about the password.
+            unreachable = isinstance(e, OSError) and not isinstance(
+                e, (ssl.SSLError, smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError))
+            raise (SettingsUnchecked if unreachable else SettingsRefused)(message) from None
+
     def _load_templates(self):
         """Load email templates from the template directory."""
         if self.template_dir and os.path.exists(self.template_dir):
             try:
                 for filename in os.listdir(self.template_dir):
-                    if filename.endswith('.html') or filename.endswith('.txt'):
+                    if filename.endswith(('.html', '.txt')) and filename != CODE_FILE:
                         name = os.path.splitext(filename)[0]
                         with open(os.path.join(self.template_dir, filename), 'r', encoding='utf-8') as f:
                             self.templates[name] = f.read()

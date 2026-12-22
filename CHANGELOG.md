@@ -6,8 +6,23 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Settings that change keys, passwords or email now only work in a browser on the computer that runs the app. In a container or behind a proxy, set them where the app is started. This includes `POST /save_api_keys` and `POST /api/deepseek-key`.
+- Replies have no length limit of ours by default: DeepSeek decides. A limit you saved stays. The default of Variety (`temperature`) is 1.0, as at DeepSeek, not 0.7; it only counts while reasoning is off.
+- Gone from Settings: Show only the final answer, the letter beside messages, how many messages are shown, less motion, refreshing the model list, and clearing tool results. Less motion and the number of messages still count if you had changed them.
+- The email tool may always write to your own address, also when `EMAIL_ALLOWED_RECIPIENTS` names others.
+
 ### Features
 
+- New Settings page in place of the dialog. Changes are kept at once and can be undone, the sidebar shows what each part is set to, and a search finds any setting. **Reset settings** puts everything back except keys, prompts and chats.
+- Reasoning can be set to Off, Low, High or Max.
+- Settings checks the DeepSeek key, shows the balance, and replaces the key. A new key is tested first, and the old one stays if it fails.
+- Tools have **Save and test** and **Remove**, and say whether the service accepted the key.
+- Real email can be switched on in Settings, along with who else the model may write to.
+- Old chats can be deleted by themselves after 30 days, 90 days or a year. This is off, and says how many chats it deletes before you switch it on.
+- All prompts are in one list, the same one as next to the message box.
+- Colours can follow the light or dark setting of your computer.
 - Saved chats: the chat page keeps your chats on this computer, lists them in the sidebar, and can reopen them after a restart. Delete one from the list, or all of them in Settings, where saving can also be switched off. Saving is on, but only for a browser on the computer that runs the app; `SAVE_CHATS`, `SAVED_CHATS_DIR` and `CHAT_RETENTION_DAYS` change that. (#75)
 - New chat page: a sidebar lists the questions in the open chat and the saved chats, and the model and prompt are chosen next to the message box. On a phone the sidebar opens from a button.
 - A failed reply says what happened and what to do, and has a Try again button. A message that never reached the app goes back into the message box.
@@ -20,27 +35,28 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- A code block in a reply or an imported chat could run a script in the page. Now it cannot, and the page refuses scripts that are not its own.
+- No key is written to the log or shown in an error. Before, the last four characters of the DeepSeek key were logged, and a key with a space at its end appeared whole in the error.
+- `GET /api/config` no longer shows a user name or password that is part of `DEEPSEEK_BASE_URL`.
+- Other sites cannot show the chat page in a frame.
+- Visitors who are not on the computer that runs the app no longer see the mail server, user name or search engine ID.
 - Changing the mail server, port or user name in Settings needs the email password again. The saved password is only used for the account it was entered for.
 - The email tool checks the mail server's certificate and name before it signs in, and never sends the password without encryption. If your server uses a certificate from a private authority, name its file in `SSL_CERT_FILE`.
 - A tool setting that is set where the app is started, not in `.env`, can no longer be changed in Settings, because the old value would come back at the next start.
 
 ### Fixes
 
-- The fields for tool keys in Settings can be opened again, and saving sends only the ones you changed.
-- Compact spacing, always-visible times and the letter beside your messages take effect, also after a reload.
+- A password that ends in a backslash no longer damages the settings after it in `.env`.
+- Compact spacing and always-visible times take effect, also after a reload.
 - "Show older messages" no longer hides them again when a new message arrives.
 - The page fits a phone: Settings, the theme button and long messages are no longer cut off.
 - Esc closes Settings.
 - The text no longer jumps when a reply finishes or while a chat loads.
 - A question picked in the sidebar is the one marked there, also when several fit on the screen.
 - The buttons on a question no longer cover its last words in a narrow window.
-- Settings saves nothing when a value is refused. Before, part of the changes were kept although it said "Not saved".
-- An emptied temperature or reply length goes back to the default. Before, the old value stayed.
 - The maximum reply length can be up to 393,216 tokens, which is DeepSeek's limit, not 32,768.
-- "Refresh the list" of models asks DeepSeek for its list, and keeps a model you picked but did not save yet.
 - Settings says so when `DEEPSEEK_DEFAULT_MODEL` will replace the chosen model after a restart.
-- A tool is only called ready after its key has worked. Email says when it only rehearses sending.
-- Enter in the name of a prompt saves the prompt. Before, it closed Settings without saving it.
+- A tool is only said to work after its key has worked. Email says when it does not send.
 - New chat always opens an empty chat. When clicked right after a reply, it could go on with the old one.
 
 ### Documentation

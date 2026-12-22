@@ -28,13 +28,16 @@ DEFAULT_CONFIG = {
     "default_model": "deepseek-flash",
     "timeout": 30.0,
     "max_retries": 3,
-    "extract_answer_only": False,  # Added setting to control answer extraction
     # Web UI replies
-    "temperature": 0.7,
-    "max_tokens": 2048,
-    # Keep chats on disk (see saved_chats.py)
+    "temperature": 1.0,
+    "max_tokens": None,  # no limit of ours: DeepSeek decides
+    "reasoning": "high",  # how long the model thinks first: one of REASONING_LEVELS
+    # Keep chats on disk (see saved_chats.py), and delete them after this many days (0: never)
     "save_chats": True,
+    "chat_retention_days": 0,
 }
+
+REASONING_LEVELS = ("off", "low", "high", "max")
 
 # Largest max_tokens the web UI accepts: what the DeepSeek API allows for its current models.
 MAX_TOKENS_LIMIT = 393216
@@ -100,18 +103,21 @@ def _read_file(path: str, strict: bool = False) -> Dict[str, Any]:
 
 
 def _validated(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Replace unusable timeout/max_retries values with the defaults, with a warning."""
+    """Replace unusable values with the defaults, with a warning."""
     checks = {
         "timeout": lambda v: float(v) > 0,
         "max_retries": lambda v: int(v) >= 0 and float(v) == int(v),
         "temperature": lambda v: 0 <= float(v) <= 2,
         "max_tokens": lambda v: 1 <= int(v) <= MAX_TOKENS_LIMIT and float(v) == int(v),
+        "reasoning": lambda v: v in REASONING_LEVELS,
+        "chat_retention_days": lambda v: 0 <= float(v) < float("inf"),
     }
     for key, ok in checks.items():
         value = config.get(key)
         try:
-            valid = value is not None and not isinstance(value, bool) and ok(value)
-        except (TypeError, ValueError):
+            valid = value == DEFAULT_CONFIG[key] or (
+                value is not None and not isinstance(value, bool) and ok(value))
+        except (TypeError, ValueError, OverflowError):
             valid = False
         if not valid:
             logger.warning("Ignoring invalid %r value %r in the config file; using %r",

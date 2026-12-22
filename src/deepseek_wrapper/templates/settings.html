@@ -1,0 +1,20 @@
+<aside id="settings-rail" class="rail settings-rail" aria-label="Settings" hidden>
+    <div class="rail-top">
+        <strong class="app-title icon">DeepSeek Wrapper</strong>
+        <button type="button" class="phone-only icon icon-only i-close" title="Close" data-sections>Close</button>
+    </div>
+    <button type="button" class="back icon i-back" data-back>Back to the chat</button>
+    <nav aria-label="Sections"><ul class="sections" id="settings-sections"></ul></nav>
+</aside>
+<div class="page" id="settings-view" hidden>
+    <header class="phone-bar phone-only">
+        <button type="button" class="icon icon-only i-back" title="Back to the chat" data-back>Back to the chat</button>
+        <strong>Settings</strong>
+        <button type="button" class="icon icon-only i-list" title="Sections" id="settings-rail-open" aria-controls="settings-rail" aria-expanded="false" data-sections>Sections</button>
+    </header>
+    <main class="settings-page set" id="settings" tabindex="-1" aria-label="Settings">
+        <div class="top"><h1 tabindex="-1">Settings</h1><input type="search" id="settings-find" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off"></div>
+        <p class="none" id="settings-nothing" role="status"></p>
+    </main>
+    <footer class="settings-status set"><div class="saved-line" id="settings-saved" role="status"></div></footer>
+</div>

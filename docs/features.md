@@ -20,6 +20,7 @@ See the [API Reference](api-reference.md).
 - Markdown with highlighted code and a copy button on each code block
 - File uploads: the text of PDF, DOCX and plain-text files is given to the model
   ([supported types](web-ui-guide.md#supported-file-types))
+- One Settings page with search and Undo: model, reasoning, prompts, keys, tools and saved chats
 - Saved system prompts, light and dark themes, a command palette (Ctrl+K) and keyboard shortcuts
 - Export as Markdown or JSON, and import from JSON
 - Token counts under each reply, including tokens DeepSeek served from its context cache
@@ -37,8 +38,8 @@ See the [Web UI Guide](web-ui-guide.md).
 | Wolfram Alpha | `WolframAlphaTool` | an App ID |
 | Email | `EmailTool` | an SMTP account. It only logs messages until `EMAIL_DRY_RUN=false`. |
 
-Results are cached in memory for 5 minutes by default, keyed by the tool's arguments. Settings, Tools shows whether
-each tool is ready, and can clear them.
+Results are cached in memory for 5 minutes by default, keyed by the tool's arguments. Settings, Tools tests
+each tool and shows whether its key works.
 
 ## The date in every chat
 

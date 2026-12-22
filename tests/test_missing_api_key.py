@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from deepseek_wrapper.client import DeepSeekClient
+
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
@@ -30,14 +32,12 @@ def keyless(web_app, monkeypatch):
 
 
 def test_page_asks_for_the_key(keyless, web_client):
-    page = web_client.get("/").text
-    assert 'id="api-key-form"' in page
-    assert "api-key.js" in page
+    assert 'id="enter-key"' in web_client.get("/").text
     assert web_client.get("/api/key-status").json()["DEEPSEEK_API_KEY"] is False
 
 
 def test_page_does_not_ask_when_a_key_is_set(web_client):
-    assert 'id="api-key-form"' not in web_client.get("/").text
+    assert 'id="enter-key"' not in web_client.get("/").text
     assert web_client.get("/api/key-status").json()["DEEPSEEK_API_KEY"] is True
 
 
@@ -49,35 +49,28 @@ def test_chat_without_a_key_explains_what_to_do(keyless, web_client):
 
 
 @pytest.mark.parametrize("value", ["", "   ", "has space", "a${OTHER}b", "x\ny", 42, "k" * 513])
-def test_bad_keys_are_refused(keyless, web_client, value):
-    resp = web_client.post("/api/deepseek-key", json={"api_key": value})
+def test_bad_keys_are_refused(keyless, local_client, value):
+    resp = local_client.post("/api/deepseek-key", json={"api_key": value})
     assert resp.status_code == 400
     assert keyless.client is None
 
 
-def test_saving_a_key_starts_the_client(keyless, web_client):
-    resp = web_client.post("/api/deepseek-key", json={"api_key": "sk-test-0123456789"})
+def test_saving_a_key_starts_the_client(keyless, local_client, monkeypatch):
+    monkeypatch.setattr(DeepSeekClient, "_fetch_models", lambda self: ["deepseek-flash"])
+    monkeypatch.setattr(DeepSeekClient, "account_balance", lambda self: None)
+    resp = local_client.post("/api/deepseek-key", json={"api_key": "sk-test-0123456789"})
 
     assert resp.status_code == 200 and resp.json()["success"]
-    assert keyless.client is not None
     assert keyless.client.config.api_key == "sk-test-0123456789"
     assert 'DEEPSEEK_API_KEY="sk-test-0123456789"' in Path(keyless.ENV_FILE).read_text(encoding="utf-8")
-    assert 'id="api-key-form"' not in web_client.get("/").text
+    assert 'id="enter-key"' not in local_client.get("/").text
     # The key is never echoed back.
     assert "sk-test" not in resp.text
 
 
-def test_an_existing_key_cannot_be_replaced_from_the_page(web_app, web_client):
-    before = web_app.client
-    resp = web_client.post("/api/deepseek-key", json={"api_key": "sk-other-0123456789"})
-    assert resp.status_code == 409
-    assert web_app.client is before
-    assert not Path(web_app.ENV_FILE).exists()
-
-
-def test_other_sites_cannot_set_the_key(keyless, web_client):
-    resp = web_client.post("/api/deepseek-key", json={"api_key": "sk-test-0123456789"},
-                           headers={"Sec-Fetch-Site": "cross-site"})
+def test_other_sites_cannot_set_the_key(keyless, local_client):
+    resp = local_client.post("/api/deepseek-key", json={"api_key": "sk-test-0123456789"},
+                             headers={"Sec-Fetch-Site": "cross-site"})
     assert resp.status_code == 403
     assert keyless.client is None
 
@@ -91,15 +84,15 @@ def test_client_routes_say_the_key_is_missing(keyless, web_client, method, path)
     assert resp.json()["needs_api_key"] is True
 
 
-def test_key_must_be_sent_as_json(keyless, web_client):
-    resp = web_client.post("/api/deepseek-key", content="api_key=sk-test-0123456789",
-                           headers={"Content-Type": "application/x-www-form-urlencoded"})
+def test_key_must_be_sent_as_json(keyless, local_client):
+    resp = local_client.post("/api/deepseek-key", content="api_key=sk-test-0123456789",
+                             headers={"Content-Type": "application/x-www-form-urlencoded"})
     assert resp.status_code == 415
     assert keyless.client is None
 
 
 @pytest.mark.parametrize("body", ["{not json", "[]", '"sk-test-0123456789"'])
-def test_malformed_key_requests_are_refused(keyless, web_client, body):
-    resp = web_client.post("/api/deepseek-key", content=body, headers={"Content-Type": "application/json"})
+def test_malformed_key_requests_are_refused(keyless, local_client, body):
+    resp = local_client.post("/api/deepseek-key", content=body, headers={"Content-Type": "application/json"})
     assert resp.status_code == 400
     assert keyless.client is None

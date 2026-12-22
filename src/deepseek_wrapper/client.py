@@ -179,6 +179,7 @@ class DeepSeekClient:
         self._tool_registry = ToolRegistry()
         self._models_cache: Optional[Tuple[float, List[str]]] = None
         self.models_from_api = False  # whether the last model list came from the API
+        self.key_refused = False  # whether that request said the key is wrong
 
     @property
     def _headers(self) -> Dict[str, str]:
@@ -415,6 +416,8 @@ class DeepSeekClient:
             "max_tokens": kwargs.get("max_tokens", default_max_tokens),
             **{k: v for k, v in kwargs.items() if k not in ("model", body_key, "max_tokens")},
         }
+        if payload["max_tokens"] is None:
+            del payload["max_tokens"]  # the API decides
         return f"{self.config.base_url}/{endpoint}", payload
 
     @retry()
@@ -702,6 +705,8 @@ class DeepSeekClient:
             "stream_options": {"include_usage": True},
             **{k: v for k, v in kwargs.items() if k not in ("model", "max_tokens", "stream", "tools", "max_retries")},
         }
+        if payload["max_tokens"] is None:
+            del payload["max_tokens"]  # the API decides
         if tools:
             payload["tools"] = tools
         return f"{self.config.base_url}/chat/completions", payload
@@ -920,6 +925,17 @@ class DeepSeekClient:
             raise DeepSeekAPIError("The model list from the API was empty.")
         return models
 
+    def account_balance(self) -> Optional[Dict[str, Any]]:
+        """What GET /user/balance says about the account, or None when it says nothing usable.
+
+        Like GET /models this is not a model call. The address has no version in it.
+        """
+        base = re.sub(r"/v1$", "", self.config.base_url.rstrip("/"))
+        resp = self._client.get(f"{base}/user/balance", headers=self._headers,
+                                timeout=min(self.MODEL_LIST_TIMEOUT, self.config.timeout))
+        data = self._read_response(resp, "models")
+        return data if isinstance(data, dict) and isinstance(data.get("balance_infos"), list) else None
+
     def get_available_models(self, refresh: bool = False) -> List[str]:
         """Get the models the API serves, falling back to the built-in list.
 
@@ -942,9 +958,11 @@ class DeepSeekClient:
                            describe_error(e))
             fallback = self.config.get_available_models()
             self.models_from_api = False
+            self.key_refused = isinstance(e, DeepSeekAuthError)
             # Cache the fallback briefly so a down API does not slow every request.
             self._models_cache = (now - self.MODEL_LIST_TTL + self.MODEL_LIST_RETRY_AFTER, fallback)
             return list(fallback)
         self._models_cache = (now, models)
         self.models_from_api = True
+        self.key_refused = False
         return list(models)

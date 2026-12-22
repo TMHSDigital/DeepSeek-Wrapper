@@ -39,11 +39,12 @@ def test_importing_the_web_app_does_not_force_debug_logging(web_app):
     assert logging.getLogger("deepseek_wrapper").level == logging.INFO
 
 
-def test_logged_api_key_shows_at_most_its_last_four_characters():
-    from deepseek_wrapper.web import masked_api_key
-
-    key = "sk-0123456789abcdefWXYZ"
-    assert masked_api_key(key) == "****WXYZ"
-    assert key[:4] not in masked_api_key(key)
-    assert masked_api_key("short") == "****"
-    assert masked_api_key(None) == "****"
+def test_no_part_of_the_api_key_is_logged(web_app, monkeypatch, caplog):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-0123456789abcdefWXYZ")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://someone:secret@api.example/v1")
+    monkeypatch.setattr(web_app, "client", None)
+    with caplog.at_level("DEBUG"):
+        web_app.init_client()
+    assert "api.example" in caplog.text
+    for part in ("sk-0", "WXYZ", "secret"):
+        assert part not in caplog.text

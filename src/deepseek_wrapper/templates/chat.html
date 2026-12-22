@@ -8,19 +8,16 @@
     <link rel="preload" href="/static/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ static_url('style.css') }}">
     <link rel="stylesheet" href="{{ static_url('icons.css') }}">
-    <link rel="stylesheet" href="{{ static_url('settings-modal.css') }}">
+    <link rel="stylesheet" href="{{ static_url('settings.css') }}">
     <script src="{{ static_url('prefs.js') }}"></script>
     <script id="hljs-script" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js" integrity="sha384-xO6FYFT5Zh6MXtZK1iEEBcCI5JKyFTmqxOLkPzJ5ct4phatQoti5yn1dRpsgVwTx" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
     <script src="{{ static_url('page-helpers.js') }}"></script>
-    <script src="{{ static_url('settings-modal.js') }}"></script>
     <script src="{{ static_url('chat-page.js') }}"></script>
 </head>
 <body data-chat-id="{{ chat_id }}"{% if chat_saved %} data-chat-saved{% endif %}>
     <div id="toast-container" popover="manual" role="status" aria-live="polite"></div>
-    {% include 'settings-modal.html' %}
-
     <aside id="sidebar" class="rail" aria-label="Chats">
         <div class="rail-top">
             <h1 class="app-title icon">DeepSeek Wrapper</h1>
@@ -61,15 +58,9 @@
         </header>
         {% if needs_api_key %}
         <section class="api-key-banner" id="api-key-banner" aria-label="DeepSeek API key">
-            <form id="api-key-form">
-                <label for="deepseek-api-key">No DeepSeek API key is set. Enter your key to start chatting.</label>
-                <input type="password" id="deepseek-api-key" name="api_key" autocomplete="off" spellcheck="false" required>
-                <button type="submit" class="main">Save key</button>
-                <span id="api-key-status" role="status" aria-live="polite"></span>
-            </form>
-            <small>The key is saved as DEEPSEEK_API_KEY in the .env file this app reads. Get one at platform.deepseek.com.</small>
+            <p>No DeepSeek API key is set, so the chat cannot answer yet.</p>
+            <button type="button" id="enter-key" class="main">Enter your key</button>
         </section>
-        <script src="{{ static_url('api-key.js') }}"></script>
         {% endif %}
 
         <main id="chat-history" class="chat-history" tabindex="0" aria-label="Conversation">
@@ -122,10 +113,11 @@
             <div id="sending-status" class="visually-hidden" role="status"></div>
         </div>
     </div>
+    {% include 'settings.html' %}
     <div id="upload-area" hidden>Drop the file to attach it</div>
 
     <script src="{{ static_url('chat-controls.js') }}"></script>
     <script src="{{ static_url('sidebar.js') }}"></script>
-    <script src="{{ static_url('prompts.js') }}"></script>
+    <script src="{{ static_url('settings.js') }}"></script>
 </body>
 </html>

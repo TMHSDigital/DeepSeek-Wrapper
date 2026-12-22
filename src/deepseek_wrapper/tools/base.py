@@ -28,6 +28,14 @@ class RetryableError(Exception):
     """Raised by a response check in ``Tool._get_with_retries`` to ask for another attempt."""
 
 
+class SettingsRefused(Exception):
+    """The service does not accept the key, password or other setting it was given."""
+
+
+class SettingsUnchecked(Exception):
+    """The settings could not be tested, so nothing is known about them."""
+
+
 class ToolResult:
     """Represents the result of running a tool."""
     
@@ -365,6 +373,25 @@ class Tool(ABC, Generic[T]):
         if attempts > 1:
             last_error += " after multiple attempts"
         raise Exception(last_error)
+
+    def check_settings(self) -> None:
+        """Ask the service once whether it accepts these settings.
+
+        Returns when it does. Raises SettingsRefused when the service says
+        no, and SettingsUnchecked when it could not be asked. The messages
+        are shown to the user and never contain a key or password.
+        """
+        raise SettingsUnchecked("This tool has no test.")
+
+    def _ask_once(self, url: str, params: Dict[str, Any], service: str):
+        """One GET for check_settings: no retries, no cache, no redirects."""
+        try:
+            return requests.get(url, params=params, timeout=10, allow_redirects=False)
+        except requests.exceptions.RequestException as e:
+            # Only the type: the error's text holds the address, key included.
+            self.logger.warning("Could not reach %s to test the settings (%s)", service, type(e).__name__)
+            raise SettingsUnchecked(f"{service} could not be reached. Check your internet connection and "
+                                    "try again.") from None
 
     #: Settings (environment variables) the tool reads, mapped to whether it
     #: needs them to work. The web UI derives its Settings handling from this.

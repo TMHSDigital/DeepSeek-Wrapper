@@ -291,7 +291,8 @@ def test_the_folder_ignores_itself_and_the_repo_ignores_it(web_app, local):
     _ask(local(), "hi")
     assert "\n*\n" in Path(web_app.saved_chats.folder, ".gitignore").read_text(encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
-    for name, entry in ((".gitignore", "saved_chats/"), (".dockerignore", "**/saved_chats/")):
+    for name, entry in ((".gitignore", "saved_chats/"), (".dockerignore", "**/saved_chats/"),
+                        (".gitignore", "local-access-code.txt"), (".dockerignore", "**/local-access-code.txt")):
         assert entry in (root / name).read_text(encoding="utf-8").split()
 
 

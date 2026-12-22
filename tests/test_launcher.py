@@ -94,7 +94,7 @@ def test_the_batch_file_has_windows_line_endings_and_no_personal_paths():
 
 @pytest.mark.parametrize("path", [
     ".env", ".env.local", ".env.bak", "prod.env", "config.json", "conversations/a.json", "uploads/a.pdf",
-    "saved_chats/a.json", "server.log", "logs/a.txt", ".venv/x", "venv/x", ".venv-chat/x", "htmlcov/index.html",
+    "saved_chats/a.json", "local-access-code.txt", "server.log", "logs/a.txt", ".venv/x", "venv/x", ".venv-chat/x", "htmlcov/index.html",
     ".coverage", "coverage.xml", "dist/x.whl", "build/x", ".claude-reports/x.md", ".claude/x.json",
     "src/deepseek_wrapper/__pycache__/x.pyc",
 ])

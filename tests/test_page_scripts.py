@@ -20,18 +20,6 @@ def test_theme_toggle_is_wired_after_its_button(web_client):
     assert wiring > button
 
 
-def test_saving_a_model_refreshes_the_header_indicator(web_client):
-    page = web_client.page()
-    assert "async function loadCurrentModel()" in page
-
-    # Windows checkouts may have CRLF line endings.
-    script = web_client.get("/static/settings-modal.js").text.replace("\r\n", "\n")
-    save = script[script.index("async function setModel(model)"):]
-    save = save[:save.index("\n}\n")]
-    success = save[save.index("if (data.success)"):save.index("} else {")]
-    assert "loadCurrentModel()" in success
-
-
 def test_cdn_assets_are_pinned_with_integrity_hashes(web_client):
     page = web_client.page()
     tags = re.findall(r"<(?:script|link)\b[^>]*https://cdn\.jsdelivr\.net[^>]*>", page)

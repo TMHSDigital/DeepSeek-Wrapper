@@ -6,7 +6,7 @@ from typing import Dict, Any, Optional
 import datetime
 import re
 
-from .base import RetryableError, Tool
+from .base import RetryableError, SettingsRefused, SettingsUnchecked, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +162,15 @@ class WeatherTool(Tool[Dict[str, Any]]):
             self.last_api_validation = current_time
             return self.has_valid_api_key
     
+    def check_settings(self) -> None:
+        status = self._ask_once("https://api.openweathermap.org/data/2.5/weather",
+                                {"q": "London", "appid": self.api_key}, "OpenWeatherMap").status_code
+        if status == 401:
+            raise SettingsRefused("OpenWeatherMap did not accept this key. Check that you copied all of it. "
+                                  "A new key can take two hours to start working.")
+        if status != 200:
+            raise SettingsUnchecked(f"OpenWeatherMap could not say whether the key works (status {status}). Try again later.")
+
     def _run(self, location: str, forecast_days: int = 0, units: str = "metric") -> Dict[str, Any]:
         """Get weather information for a location.
         

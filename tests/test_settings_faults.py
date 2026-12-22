@@ -12,7 +12,7 @@ def test_the_reply_length_goes_up_to_the_limit_of_the_api(web_client):
 
 
 @pytest.mark.parametrize("key,value,kind", [
-    ("max_tokens", 2.5, "a whole number"), ("temperature", "warm", "a number"), ("save_chats", 1, "true or false")])
+    ("max_tokens", 2.5, "a whole number, or null for no limit"), ("temperature", "warm", "a number"), ("save_chats", 1, "true or false")])
 def test_a_refused_value_is_explained_in_plain_words(web_client, key, value, kind):
     resp = web_client.post("/api/set-config", json={"key": key, "value": value})
     assert resp.status_code == 400

@@ -16,7 +16,7 @@
     function markChatSaved() {
         document.body.dataset.chatSaved = '';
         const address = '/c/' + document.body.dataset.chatId;
-        if (window.location.pathname !== address) history.replaceState(null, '', address);
+        if (window.location.pathname !== address) history.replaceState(history.state, '', address + location.hash);
     }
 
     async function copyText(button, text) {
@@ -166,7 +166,7 @@
     document.addEventListener('DOMContentLoaded', function() {
         const chat = document.getElementById('chat-history');
         if ('chatSaved' in document.body.dataset) markChatSaved();
-        else if (window.location.search) history.replaceState(null, '', '/');  // a reload must not ask for a new chat again
+        else if (window.location.search) history.replaceState(null, '', '/' + location.hash);  // a reload must not ask for a new chat again
         localizeRenderedMessages(chat);
         syncDateSeparators(chat);
         chat.querySelectorAll('.msg-row.user').forEach(foldLongQuestion);
@@ -186,7 +186,6 @@
         scrollToLatest();
         delete document.documentElement.dataset.loading;
         focusInput();
-        loadCurrentModel();
     });
 
     window.autoResizeTextarea = function(textarea) {
@@ -215,8 +214,8 @@
     });
 
     document.addEventListener('keydown', function(e) {
-        // An open dialog, menu or drawer takes Esc for itself.
-        if (e.key !== 'Escape' || document.querySelector('dialog[open], #more-menu[open], .rail-open')) return;
+        // An open dialog, menu, drawer or the Settings page takes Esc for itself.
+        if (e.key !== 'Escape' || document.querySelector('dialog[open], #more-menu[open], .rail-open, .in-settings')) return;
         if (window.__activeStream) {
             e.preventDefault();
             window.__activeStream.stop();
@@ -631,23 +630,4 @@
             console.warn('Markdown rendering error:', error);
             return escapeHtml(text).replace(/\n/g, '<br>');
         }
-    }
-
-    // The model list next to the message box
-    async function loadCurrentModel() {
-        const picker = document.getElementById('model-picker');
-        let options = [], message = 'No model';
-        try {
-            const data = await (await fetch('/api/models')).json();
-            if (data.success) {
-                options = data.models.includes(data.current_model) ? data.models : [data.current_model, ...data.models];
-                picker.replaceChildren(...options.map(name => new Option(name, name, false, name === data.current_model)));
-            } else {
-                message = data.needs_api_key ? 'No API key' : 'No model list';
-            }
-        } catch (error) {
-            console.error('Error loading the models:', error);
-        }
-        if (!options.length) picker.replaceChildren(new Option(message));
-        picker.disabled = !options.length;
     }

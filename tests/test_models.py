@@ -74,9 +74,8 @@ def test_models_route_lists_api_models(web_app, web_client, monkeypatch):
 
 
 def test_model_picker_inserts_names_as_text(web_client):
-    script = web_client.get("/static/settings-modal.js").text
-    assert '<div class="model-option-name">${model}</div>' not in script
-    assert "querySelector('.model-option-name').textContent = model" in script
+    script = web_client.get("/static/settings.js").text
+    assert '<span class="model-option-name">${esc(id)}</span>' in script
 
 
 def test_a_failed_model_list_is_not_asked_for_again_right_away(real_model_fetch, caplog):

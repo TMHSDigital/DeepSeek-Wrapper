@@ -4,6 +4,7 @@
 """
 import argparse
 import ipaddress
+import os
 import sys
 import threading
 import webbrowser
@@ -41,6 +42,16 @@ def browser_host(host):
     return "localhost" if address.is_loopback or address.is_unspecified else host
 
 
+def open_page(url, port):
+    """Open the chat, with a ticket that tells it the page is on this computer."""
+    try:
+        from .local_access import LocalAccess, page_address
+        url = page_address(url, LocalAccess().ticket(os.getcwd(), port))
+    except Exception:  # the page opens anyway, and Settings asks for the code
+        pass
+    webbrowser.open(url)
+
+
 def run_web(host, port, open_browser):
     try:
         import uvicorn
@@ -48,7 +59,7 @@ def run_web(host, port, open_browser):
         sys.exit('The web UI needs its extra: pip install "deepseek-wrapper[web]" (or -e ".[web]" from a clone)')
     if open_browser:
         url = f"http://{browser_host(host)}:{port}/"
-        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+        threading.Timer(1.5, open_page, args=(url, port)).start()
     # One worker: chat histories and settings live in the server process.
     uvicorn.run("deepseek_wrapper.web:app", host=host, port=port, workers=1)
 

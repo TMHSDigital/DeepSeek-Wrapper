@@ -1,6 +1,6 @@
-"""Headless browser smoke tests for the chat page and the Settings modal.
+"""Headless browser smoke tests for the chat page and the Settings page.
 
-These run the real page scripts (chat.html and settings-modal.js) in a
+These run the real page scripts (chat-page.js, settings.js and the others) in a
 browser, against the app served on localhost with the DeepSeek client
 stubbed out. They catch script errors that string checks on the page
 source miss.
@@ -11,83 +11,16 @@ skipped. CI runs them in the "Browser smoke test" job.
 """
 import asyncio
 import json
-import os
-import socket
 import threading
-import time
 
-import pytest
-
-# CI sets REQUIRE_BROWSER so a broken browser install fails the job instead of skipping it.
-REQUIRE_BROWSER = bool(os.getenv("REQUIRE_BROWSER"))
-if REQUIRE_BROWSER:
-    from playwright import sync_api
-else:
-    sync_api = pytest.importorskip("playwright.sync_api")
-
-REPLY = "Smoke test reply"
-
-
-def _launch(p):
-    try:
-        return p.chromium.launch()
-    except Exception:
-        pass
-    # Fall back to an installed Chrome or Edge on developer machines.
-    for channel in ("chrome", "msedge"):
-        try:
-            return p.chromium.launch(channel=channel)
-        except Exception:
-            continue
-    if REQUIRE_BROWSER:
-        pytest.fail("no browser available for Playwright (REQUIRE_BROWSER is set)")
-    pytest.skip("no browser available for Playwright")
-
-
-@pytest.fixture
-def live_server(web_app, monkeypatch):
-    import uvicorn
-
-    async def fake_events(messages, **kwargs):
-        yield {"type": "content", "text": REPLY}
-
-    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
-
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.time() + 15
-    while not server.started:
-        if time.time() > deadline:
-            pytest.fail("test server did not start")
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=10)
-
-
-@pytest.fixture
-def page(live_server):
-    with sync_api.sync_playwright() as p:
-        browser = _launch(p)
-        pg = browser.new_context().new_page()
-        pg.errors = []
-        pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
-        pg.goto(live_server + "/")
-        pg.wait_for_load_state("networkidle")
-        yield pg
-        browser.close()
+from browser import REPLY, ask, back_to_chat, launch as _launch, open_settings, saved_line, sync_api, until
 
 
 def test_chat_page_loads_and_shows_a_streamed_reply(page):
     page.fill("#user_message", "hello")
     page.click("#send-btn")
 
-    page.wait_for_function(
+    until(page,
         "text => document.getElementById('chat-history').innerText.includes(text)",
         arg=REPLY,
         timeout=15000,
@@ -100,79 +33,6 @@ def test_theme_toggle_runs_without_errors(page):
     page.click("#theme-toggle")
     page.wait_for_timeout(200)
 
-    assert page.errors == []
-
-
-def test_settings_modal_opens_and_lists_models(page):
-    page.click("#settings-btn")
-    page.wait_for_selector("#settings-modal.show", timeout=5000)
-    page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
-
-    names = page.locator("#model-selection-container .model-option").evaluate_all(
-        "els => els.map(e => e.dataset.model)"
-    )
-    assert "deepseek-flash" in names
-    assert page.errors == []
-
-
-def test_choosing_a_model_in_settings_switches_the_model(page, web_app):
-    """#1: the model picked in Settings is used and shown next to the message box."""
-    page.click("#settings-btn")
-    page.wait_for_selector("#settings-modal.show", timeout=5000)
-    page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
-    names = page.locator("#model-selection-container .model-option").evaluate_all(
-        "els => els.map(e => e.dataset.model)"
-    )
-    original = web_app.client.get_default_model()
-    other = next(n for n in names if n != original)
-    try:
-        page.click(".modal-tab-btn[data-tab='model']")
-        page.locator(f"#model-selection-container .model-option[data-model='{other}']").click()
-        page.evaluate("() => window.saveSettingsModal()")
-
-        page.wait_for_function(
-            "name => document.getElementById('model-picker').value === name",
-            arg=other, timeout=5000,
-        )
-        assert web_app.client.get_default_model() == other
-        assert page.errors == []
-    finally:
-        web_app.client.set_default_model(original)
-
-
-def test_settings_modal_shows_saved_preferences(page):
-    """#31: opening Settings threw before the saved preferences were filled in."""
-    page.evaluate(
-        "() => { localStorage.setItem('ds_history_window', '100');"
-        " localStorage.setItem('ds_follow_replies', 'false');"
-        " localStorage.setItem('ds_details_default', 'true'); }"
-    )
-    page.click("#settings-btn")
-    page.wait_for_selector("#settings-modal.show", timeout=5000)
-
-    assert page.input_value("#appearance-history-window") == "100"
-    assert not page.is_checked("#behavior-auto-scroll")
-    assert page.is_checked("#behavior-details-default")
-    assert page.errors == []
-
-
-def test_preferences_share_one_set_of_defaults(page):
-    """#107: an empty system prompt is not saved, so the server's default prompt applies."""
-    page.click("#settings-btn")
-    page.wait_for_selector("#settings-modal.show", timeout=5000)
-    page.wait_for_function("() => document.getElementById('appearance-history-window').value === '50'")
-    assert page.input_value("#settings-system-prompt") == ""
-    page.evaluate("() => window.saveSettingsModal()")
-    page.wait_for_function("() => localStorage.getItem('ds_history_window') !== null", timeout=5000)
-
-    stored = page.evaluate("""() => ({
-        prompt: localStorage.getItem('ds_system_prompt'),
-        window: localStorage.getItem('ds_history_window'),
-        defaults: [getPref('ds_system_prompt'), getPref('ds_follow_replies'), getPref('ds_history_window')],
-    })""")
-    assert stored["prompt"] is None
-    assert stored["window"] == "50"
-    assert stored["defaults"] == ["", True, 50]
     assert page.errors == []
 
 
@@ -204,9 +64,9 @@ def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monk
 def test_message_times_are_local_and_survive_a_reload(page):
     page.fill("#user_message", "hello")
     page.click("#send-btn")
-    page.wait_for_function(
+    until(page,
         "text => document.getElementById('chat-history').innerText.includes(text)", arg=REPLY, timeout=15000)
-    page.wait_for_function(
+    until(page,
         "() => [...document.querySelectorAll('#chat-history .timestamp')].every(t => t.getAttribute('data-time'))",
         timeout=15000)
 
@@ -253,7 +113,7 @@ def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatc
         pg.wait_for_selector("#chat-history .code-copy-btn", timeout=15000)
         pg.wait_for_timeout(300)  # let the reply finish rendering
         pg.locator("#chat-history .code-copy-btn").last.click()
-        pg.wait_for_function("() => window.__copied.length > 0", timeout=5000)
+        until(pg, "() => window.__copied.length > 0", timeout=5000)
         copied = pg.evaluate("() => window.__copied")
         browser.close()
 
@@ -302,7 +162,7 @@ def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, 
         pg.fill("#user_message", "table please")
         pg.click("#send-btn")
         pg.wait_for_selector("#chat-history table", timeout=15000)
-        pg.wait_for_function("() => !window.__activeStream", timeout=15000)
+        until(pg, "() => !window.__activeStream", timeout=15000)
         pg.wait_for_timeout(300)
         live = pg.evaluate(shown)
         pg.reload()
@@ -366,8 +226,8 @@ def test_reply_says_when_older_messages_were_not_sent(live_server, web_app, monk
     assert errors == []
 
 
-def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_app, monkeypatch):
-    """#150"""
+def test_prompts_can_be_written_used_renamed_and_deleted(page, web_app, monkeypatch):
+    """#150: one list in Settings, and the same one next to the message box."""
     seen = []
 
     async def record(messages, **kwargs):
@@ -375,55 +235,41 @@ def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_
         yield {"type": "content", "text": REPLY}
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", record)
-    with sync_api.sync_playwright() as p:
-        browser = _launch(p)
-        pg = browser.new_page()
-        errors = []
-        pg.on("pageerror", lambda exc: errors.append(str(exc)))
-        pg.goto(live_server + "/")
-        pg.wait_for_load_state("networkidle")
+    options = page.locator("#prompt-picker option").all_inner_texts()
+    assert options[0] == "No prompt" and "Code reviewer" in options
 
-        # The built-in examples are offered; "Default" is selected.
-        options = pg.locator("#prompt-picker option").all_inner_texts()
-        assert options[0] == "Default prompt" and "Code reviewer" in options
-        assert pg.input_value("#prompt-picker") == ""
+    open_settings(page, "Prompts")
+    page.click("text=New prompt")
+    page.keyboard.type("Pirate")
+    page.click("text=Save prompt")
+    assert "Write the prompt first." in page.inner_text(".prompt-edit .error")
+    page.keyboard.type("Answer like a pirate.")
+    page.click("text=Save prompt")
+    saved_line(page, "Prompt saved: Pirate.")
+    back_to_chat(page)
+    assert page.input_value("#prompt-picker") == "Pirate"  # a new prompt is used at once
+    ask(page, "hello")
+    assert seen[-1].startswith("Answer like a pirate.")
 
-        # Save a new prompt in Settings.
-        pg.click("#settings-btn")
-        pg.wait_for_selector("#settings-modal.show", timeout=5000)
-        pg.fill("#settings-system-prompt", "Answer like a pirate.")
-        pg.fill("#preset-name", "Pirate")
-        pg.click("#preset-save")
-        assert "Pirate" in pg.locator("#preset-list option").all_inner_texts()
-        pg.evaluate("() => window.closeSettingsModal && window.closeSettingsModal()")
+    page.select_option("#prompt-picker", label="No prompt")
+    until(page, "() => localStorage.getItem('ds_system_prompt') === null")
 
-        # Pick it next to the message box and send: the server gets it as the system prompt.
-        pg.select_option("#prompt-picker", label="Pirate")
-        pg.fill("#user_message", "hello")
-        pg.click("#send-btn")
-        pg.wait_for_function("t => document.getElementById('chat-history').innerText.includes(t)",
-                             arg=REPLY, timeout=15000)
-        assert seen[-1].startswith("Answer like a pirate.")
-
-        # Back to Default: no custom prompt is sent.
-        pg.select_option("#prompt-picker", label="Default prompt")
-        assert pg.evaluate("() => localStorage.getItem('ds_system_prompt')") is None
-
-        # Rename and delete in Settings; the changes survive a reload.
-        pg.click("#settings-btn")
-        pg.wait_for_selector("#settings-modal.show", timeout=5000)
-        pg.select_option("#preset-list", label="Pirate")
-        pg.fill("#preset-name", "Sea captain")
-        pg.click("#preset-rename")
-        pg.select_option("#preset-list", label="Translator")
-        pg.click("#preset-delete")
-        pg.reload()
-        pg.wait_for_load_state("networkidle")
-        names = pg.locator("#prompt-picker option").all_inner_texts()
-        browser.close()
-
+    open_settings(page, "Prompts")
+    page.click("[aria-label='Edit Pirate']")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("Sea captain")
+    page.keyboard.press("Enter")
+    saved_line(page, "Prompt saved: Sea captain.")
+    page.click("[aria-label='Edit Translator']")
+    page.click(".prompt-edit >> text=Delete")
+    page.click(".prompt-edit .sure .danger")
+    saved_line(page, "Prompt deleted: Translator.")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    names = page.evaluate("[...document.querySelectorAll('#prompt-picker option')].map(o => o.text)")
     assert "Sea captain" in names and "Pirate" not in names and "Translator" not in names
-    assert errors == []
+    assert page.evaluate("getPref('ds_system_prompt')") == ""
+    assert page.errors == []
 
 
 def test_import_button_replaces_the_conversation(page):
@@ -478,13 +324,13 @@ def test_stop_button_stops_a_reply_while_the_message_box_is_empty(page, web_app,
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", slow_events)
     page.fill("#user_message", "count slowly")
     page.click("#send-btn")
-    page.wait_for_function("document.getElementById('chat-history').innerText.includes('chunk2')",
+    until(page, "document.getElementById('chat-history').innerText.includes('chunk2')",
                            timeout=15000)
     assert page.input_value("#user_message") == ""
 
     page.click("#send-btn")
 
-    page.wait_for_function("!window.__activeStream", timeout=5000)
+    until(page, "!window.__activeStream", timeout=5000)
     history = page.inner_text("#chat-history")
     assert "Stopped" in history
     assert "chunk199" not in history
@@ -493,32 +339,13 @@ def test_stop_button_stops_a_reply_while_the_message_box_is_empty(page, web_app,
     assert page.errors == []
 
 
-def ask(page, text):
-    page.fill("#user_message", text)
-    page.click("#send-btn")
-    page.wait_for_function(
-        "text => [...document.querySelectorAll('.msg-row.user .content')].some(c => c.innerText === text)",
-        arg=text, timeout=15000)
-    page.wait_for_function("() => !window.__activeStream", timeout=15000)
-
-
 def questions(page):
     return page.locator("#question-list button").all_inner_texts()
 
 
 def wait_for_text(page, text):
-    page.wait_for_function("t => document.getElementById('chat-history').innerText.includes(t)",
+    until(page, "t => document.getElementById('chat-history').innerText.includes(t)",
                            arg=text, timeout=15000)
-
-
-def open_settings(page, tab):
-    page.click("#settings-btn")
-    page.click(f".modal-tab-btn[data-tab='{tab}']")
-
-
-def save_settings(page):
-    page.click("#settings-form button[type=submit]")
-    page.wait_for_selector("#settings-modal", state="hidden")
 
 
 def test_the_chat_sits_beside_the_sidebar_and_fills_the_window(page):
@@ -564,7 +391,7 @@ def test_saved_chats_are_listed_reopened_and_deleted(page, web_app, monkeypatch)
     page.click(".new-chat")
     page.wait_for_selector(".empty-chat")
     ask(page, "another chat")
-    page.wait_for_function("() => document.querySelectorAll('#saved-list a').length === 2")
+    until(page, "() => document.querySelectorAll('#saved-list a').length === 2")
 
     # Everything held in memory is gone, as after a restart.
     store = next(v for v in vars(web_app).values() if isinstance(v, web_app.ConversationStore))
@@ -585,24 +412,25 @@ def test_saved_chats_are_listed_reopened_and_deleted(page, web_app, monkeypatch)
     other.hover()
     other.locator(".delete").click()
     page.click("#saved-list .confirm button:has-text('Delete')")
-    page.wait_for_function("() => document.querySelectorAll('#saved-list a').length === 1")
+    until(page, "() => document.querySelectorAll('#saved-list a').length === 1")
     page.wait_for_selector("#saved-list .confirm", state="detached")
 
     # Delete all, from Settings; the open chat was one of them.
-    open_settings(page, "chats")
-    page.click("#delete-all-btn")
-    page.click("#delete-all-yes")
+    open_settings(page, "Saved chats")
+    page.click("text=Delete the saved chat")
+    page.click(".sure .danger")
+    page.wait_for_selector("text=No chats are saved.")
+    page.evaluate("closeSettings()")
     page.wait_for_selector(".empty-chat")
     assert list(web_app.saved_chats.ids()) == []
     assert page.errors == []
 
 
 def test_saving_chats_can_be_switched_off(page, web_app):
-    open_settings(page, "chats")
-    page.wait_for_function("() => document.getElementById('chats-folder').textContent !== ''")
-    assert page.is_checked("#save-chats")
-    page.uncheck("#save-chats")
-    save_settings(page)
+    open_settings(page, "Saved chats")
+    page.uncheck(".chats [role=switch]")
+    saved_line(page, "Save chats: off")
+    back_to_chat(page)
 
     ask(page, "do not keep this")
 
@@ -644,7 +472,7 @@ def test_try_again_asks_once_more_without_repeating_the_question(page, web_app, 
     page.wait_for_load_state("networkidle")
     page.click(".retry-btn")
     wait_for_text(page, REPLY)
-    page.wait_for_function("() => !window.__activeStream")
+    until(page, "() => !window.__activeStream")
 
     assert tries == [["hello"], ["hello"]]
     assert page.locator(".problem").count() == 0
@@ -687,55 +515,19 @@ def test_the_page_follows_a_reply_until_the_reader_scrolls_up(page, web_app, mon
 
     page.mouse.move(700, 300)
     page.mouse.wheel(0, -400)
-    page.wait_for_function(left + " > 200")
+    until(page, left + " > 200")
     page.wait_for_timeout(200)
     reading_at = page.evaluate(top)
     wait_for_text(page, "line 80")
     assert page.evaluate(top) == reading_at
 
     page.click("#scroll-bottom")
-    page.wait_for_function("() => !window.__activeStream", timeout=15000)
-    page.wait_for_function(left + " < 5")
+    until(page, "() => !window.__activeStream", timeout=15000)
+    until(page, left + " < 5")
     assert page.errors == []
 
 
-def test_tool_keys_can_be_entered_in_settings(page, monkeypatch):
-    monkeypatch.setenv("EMAIL_SMTP_SERVER", "smtp.example.com")
-    monkeypatch.delenv("SEARCH_ENGINE_ID", raising=False)
-    sent = []
-    page.route("**/save_api_keys", lambda route: (sent.append(route.request.post_data_json),
-                                                  route.fulfill(json={"success": True})))
-    open_settings(page, "tools")
-    page.click(".tool[data-tool='web_search'] summary")
-    page.fill("#websearch-api-key", "made-up-key")
-    page.fill("#websearch-engine-id", "made-up-id")
-    page.wait_for_function("() => document.getElementById('email-smtp-server').value === 'smtp.example.com'")
-    save_settings(page)
-
-    # Only what was changed is sent, not the server name that was already there.
-    assert sent == [{"SEARCH_API_KEY": "made-up-key", "SEARCH_ENGINE_ID": "made-up-id"}]
-    assert page.errors == []
-
-
-def test_appearance_settings_apply_after_a_reload(page):
-    ask(page, "hello")
-    open_settings(page, "appearance")
-    page.check("#appearance-compact-density")
-    page.check("#appearance-show-timestamps")
-    page.fill("#settings-avatar", "T")
-    save_settings(page)
-    page.reload()
-
-    look = page.evaluate("""() => {
-        const row = document.querySelector('.msg-row.user');
-        return { gap: getComputedStyle(document.documentElement).getPropertyValue('--gap').trim(),
-                 badge: getComputedStyle(row, '::after').content,
-                 time: getComputedStyle(row.querySelector('.timestamp')).opacity };
-    }""")
-    assert look == {"gap": "12px", "badge": '"T"', "time": "1"}
-
-
-def test_escape_closes_settings_and_leaves_a_reply_running(page, web_app, monkeypatch):
+def test_escape_leaves_settings_and_leaves_a_reply_running(page, web_app, monkeypatch):
     async def slow(messages, **kwargs):
         import asyncio
 
@@ -748,8 +540,9 @@ def test_escape_closes_settings_and_leaves_a_reply_running(page, web_app, monkey
     page.click("#send-btn")
     wait_for_text(page, "w3")
     page.click("#settings-btn")
+    page.wait_for_selector("#settings section")
     page.keyboard.press("Escape")
-    page.wait_for_selector("#settings-modal", state="hidden")
+    page.wait_for_selector("#settings-view", state="hidden")
     assert page.evaluate("window.__activeStream !== null")
 
     page.keyboard.press("Escape")
@@ -827,62 +620,6 @@ def test_the_text_does_not_move_when_a_reply_finishes(page, web_app, monkeypatch
     page.wait_for_selector(".msg-row.assistant .content p")
     writing = page.locator(".msg-row.assistant .content p").bounding_box()
     done.set()
-    page.wait_for_function("document.getElementById('send-btn').dataset.streaming === 'false'")
+    until(page, "document.getElementById('send-btn').dataset.streaming === 'false'")
 
     assert page.locator(".msg-row.assistant .content p").bounding_box() == writing
-
-
-def test_nothing_is_saved_when_one_value_is_refused(page, web_app):
-    """Settings said "Not saved" but had already stored the other changes."""
-    open_settings(page, "model")
-    page.wait_for_function("document.getElementById('model-max-tokens').value !== ''")
-    page.fill("#model-temperature", "1.5")
-    page.fill("#model-max-tokens", "999999")
-    page.evaluate("switchTab('appearance')")
-    page.check("#appearance-compact-density")
-    page.click("#settings-form footer .main")
-    page.wait_for_selector(".toast.error")
-
-    assert "whole number from 1 to 393,216" in page.inner_text(".toast.error")
-    assert page.evaluate("getPref('ds_compact_density')") is False
-    assert web_app.load_config()["temperature"] == 0.7
-    assert page.evaluate("document.getElementById('settings-modal').open")
-
-
-def test_an_emptied_number_goes_back_to_the_default(page, web_app):
-    web_app.update_config("temperature", 1.5)
-    open_settings(page, "model")
-    page.wait_for_function("document.getElementById('model-temperature').value === '1.5'")
-    page.fill("#model-temperature", "")
-    save_settings(page)
-    assert web_app.load_config()["temperature"] == 0.7
-
-
-def test_refreshing_the_models_keeps_an_unsaved_choice(page, web_app, monkeypatch):
-    monkeypatch.setattr(web_app.client, "_fetch_models", lambda: ["deepseek-flash", "deepseek-v4-pro", "deepseek-next"])
-    open_settings(page, "model")
-    current = web_app.client.get_default_model()
-    page.locator(f"#model-selection-container input:not([value='{current}'])").first.check()
-    chosen = page.input_value("#model-selection-container input:checked")
-    page.click("#refresh-models")
-    page.wait_for_selector("#model-selection-container input[value='deepseek-next']")
-    assert page.input_value("#model-selection-container input:checked") == chosen
-    monkeypatch.setattr(web_app.client, "_models_cache", None)
-
-
-def test_a_key_nobody_tested_is_not_called_ready(page):
-    label = lambda tool: page.evaluate("t => TOOL_STATES[toolState(t)]", tool)
-    assert label(None) == "Not set up"
-    assert label({"status": "ready", "api_key_validated": False}) == "Key saved, not tested"
-    assert label({"status": "ready", "api_key_validated": True}) == "Ready"
-    assert label({"status": "error", "api_key_validated": True}) == "The key does not work"
-    assert label({"status": "ready", "dry_run": True}) == "Rehearsal only, sends nothing"
-
-
-def test_enter_in_the_name_of_a_prompt_saves_the_prompt(page):
-    open_settings(page, "general")
-    page.fill("#settings-system-prompt", "Answer in rhyme.")
-    page.fill("#preset-name", "Poet")
-    page.press("#preset-name", "Enter")
-    assert "Poet" in page.evaluate("getPref('ds_prompt_presets').map(p => p.name)")
-    assert page.evaluate("document.getElementById('settings-modal').open")

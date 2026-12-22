@@ -197,9 +197,10 @@
         savedNote.replaceChildren();
         if (!data.saving || !chats.length) {
             savedNote.append(data.saving ? 'Your chats are saved on this computer. ' : 'New chats are not being saved. ',
-                button('Change this', () => { closeSidebar(); openSettingsModal('chats'); }));
+                button('Change this', () => { closeSidebar(); openSettings('Saved chats'); }));
         }
         savedNote.hidden = !savedNote.childNodes.length;
+        document.dispatchEvent(new CustomEvent('ds:chats', { detail: data }));
         return data;
     };
     refreshSavedChats();
@@ -220,7 +221,8 @@
     }
 
     window.closeSidebar = function () {
-        if (!document.body.classList.contains('rail-open')) return;
+        // Settings has a drawer of its own, and closes it by itself.
+        if (!document.body.classList.contains('rail-open') || byId('sidebar').hidden) return;
         document.body.classList.remove('rail-open');
         opener.setAttribute('aria-expanded', 'false');
         byId('page').inert = false;

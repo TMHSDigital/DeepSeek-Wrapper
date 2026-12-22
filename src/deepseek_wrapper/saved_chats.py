@@ -40,7 +40,7 @@ def chat_title(messages: list) -> str:
     return "Untitled chat"
 
 
-def _replace(source: str, target: str) -> None:
+def replace_file(source: str, target: str) -> None:
     """os.replace, tried again briefly: Windows refuses while another program reads the target."""
     for attempt in range(4):
         try:
@@ -89,7 +89,7 @@ class SavedChats:
                     json.dump(data, f)
                     f.flush()
                     os.fsync(f.fileno())
-                _replace(tmp, path)
+                replace_file(tmp, path)
                 return True
             except (OSError, ValueError) as e:
                 logger.error("Could not save chat %s (%s)", chat_id, type(e).__name__)

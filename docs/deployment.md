@@ -22,7 +22,7 @@ For a more production-ready local deployment:
 uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-Keep a single worker: chat histories, the selected model, tools registered from the Settings panel and tool caches live in the server process, so with several workers each request could land on a process with different state.
+Keep a single worker: chat histories, the selected model, tools set up in Settings and tool caches live in the server process, so with several workers each request could land on a process with different state.
 
 The web UI has no login. It only answers requests whose `Host` header is listed in `ALLOWED_HOSTS` (default `localhost,127.0.0.1`), and it refuses state-changing requests sent from other sites. Before binding to `0.0.0.0`, set `ALLOWED_HOSTS` to the host names you serve it under, set a fixed `SESSION_SECRET_KEY`, and put it behind a reverse proxy that requires authentication.
 
@@ -52,6 +52,9 @@ their own lines, because Docker does not strip inline comments.
 ```bash
 DEEPSEEK_API_KEY=your_api_key_here docker compose up -d
 ```
+
+Settings cannot change keys, email or automatic deletion in a container, because the app cannot tell who is at its computer.
+Pass them as environment variables.
 
 When the container is reached under another host name than `localhost`, set `ALLOWED_HOSTS` to that name and set
 a fixed `SESSION_SECRET_KEY` (both are passed through by `docker-compose.yml`).
@@ -103,7 +106,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. Deleting a chat also deletes its uploads | 30 |
 | `SAVE_CHATS` | Keep chats as files. Unset: the switch in Settings decides, and only a browser on the computer that runs the app can use saved chats. `true`: every visitor's chats are saved **and every visitor can read and delete all of them**. `false`: never | unset |
 | `SAVED_CHATS_DIR` | Folder for the saved chats (plain, unencrypted files) | `saved_chats` in the working directory |
-| `CHAT_RETENTION_DAYS` | Saved chats unchanged for this many days are deleted; `0` keeps them | 0 |
+| `CHAT_RETENTION_DAYS` | Saved chats unchanged for this many days are deleted; `0` keeps them. Unset: the choice in Settings, which is Never at first | unset |
 | `MAX_CONTEXT_TOKENS` | Rough token budget for the history sent with each message; the oldest messages are left out beyond it, and the reply says how many | 64000 |
 | `UPLOAD_MAX_CHARS` | Most characters of an uploaded file's text sent to the model; longer files are cut and labeled as truncated | 20000 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
@@ -113,7 +116,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `EMAIL_SMTP_PORT` | SMTP port | 587 |
 | `EMAIL_USERNAME` | SMTP username |  |
 | `EMAIL_PASSWORD` | SMTP password |  |
-| `EMAIL_ALLOWED_RECIPIENTS` | Comma-separated addresses or `@domain` entries the email tool may send to | The account's own address |
+| `EMAIL_ALLOWED_RECIPIENTS` | Comma-separated addresses or `@domain` entries the email tool may send to, besides the account's own address |  |
 | `EMAIL_DRY_RUN` | Log emails instead of sending them; only `false`, `0`, `no` or `off` sends real email | true |
 | `EMAIL_TEMPLATE_DIR` | Email templates directory | ./email_templates |
 | `WOLFRAM_ALPHA_APP_ID` | App ID for Wolfram Alpha tool |  |
@@ -128,6 +131,8 @@ For high-traffic deployments, consider:
 4. Setting up a load balancer for horizontal scaling
 
 ## Security Recommendations
+
+The page only runs its own scripts and three libraries from jsDelivr, and other sites cannot show it in a frame.
 
 1. Always use HTTPS in production
 2. Set up proper authentication if exposing to public internet

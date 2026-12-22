@@ -4,7 +4,7 @@ import requests
 from typing import Dict, Any, List
 import os
 
-from .base import RetryableError, Tool
+from .base import RetryableError, SettingsRefused, SettingsUnchecked, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +167,18 @@ class WebSearchTool(Tool[Dict[str, Any]]):
             self.last_api_validation = current_time
             return self.has_valid_credentials
     
+    def check_settings(self) -> None:
+        response = self._ask_once("https://www.googleapis.com/customsearch/v1",
+                                  {"key": self.api_key, "cx": self.search_engine_id, "q": "test", "num": 1}, "Google")
+        if response.status_code == 200:
+            return
+        if response.status_code == 429 or (response.status_code == 403 and is_quota_error(response)):
+            raise SettingsUnchecked("Google says today's free searches are used up, so the key could not be tested.")
+        if response.status_code in (400, 401, 403, 404):
+            raise SettingsRefused("Google did not accept the key or the search engine ID. Check both, and that the "
+                                  "Custom Search API is switched on for the key.")
+        raise SettingsUnchecked(f"Google could not say whether the key works (status {response.status_code}). Try again later.")
+
     def _run(self, query: str, num_results: int = 3, safe_search: bool = True) -> Dict[str, Any]:
         """Search the web for information.
         

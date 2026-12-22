@@ -74,19 +74,9 @@ def test_no_message_and_no_history_is_refused(web_client, model):
     assert resp.status_code == 400
 
 
-def test_answer_extraction_replaces_the_streamed_text(web_app, web_client, model):
-    update_config("extract_answer_only", True)
+def test_the_removed_final_answer_setting_does_nothing(web_app, web_client, model):
+    update_config("extract_answer_only", True)  # as an earlier version saved it
     model["events"] = [{"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
-    events = _events(web_client.post("/chat/stream", json={"user_message": "q"}))
-
-    assert {"type": "replace_content", "content": "42"} in events
-    assert _history(web_app)[-1]["content"] == "42"
-
-
-def test_no_answer_extraction_when_reasoning_is_separate(web_app, web_client, model):
-    update_config("extract_answer_only", True)
-    model["events"] = [{"type": "reasoning", "text": "thinking"},
-                       {"type": "content", "text": "Let me think.\n\nAnswer: 42"}]
     events = _events(web_client.post("/chat/stream", json={"user_message": "q"}))
 
     assert not any(e["type"] == "replace_content" for e in events)

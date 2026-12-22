@@ -7,6 +7,21 @@ _REAL_FETCH_MODELS = _Client._fetch_models
 
 
 @pytest.fixture(autouse=True)
+def no_outside_connections(monkeypatch):
+    """No test may reach DeepSeek or any other service: only this computer has an address here."""
+    import socket
+    real = socket.getaddrinfo
+
+    def local_only(host, *args, **kwargs):
+        name = host.decode() if isinstance(host, bytes) else host
+        if name not in (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0"):
+            raise socket.gaierror(f"tests may not connect to {name}")
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_settings(tmp_path_factory, monkeypatch):
     """Every test gets a throwaway config file and a dummy API key.
 
@@ -59,8 +74,12 @@ def web_app(tmp_path, monkeypatch):
     for name in ("SAVE_CHATS", "SAVED_CHATS_DIR", "CHAT_RETENTION_DAYS", "ALLOWED_HOSTS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(web, "saved_chats", web.SavedChats(str(tmp_path / "saved_chats")))
-    if hasattr(web, "ENV_FILE"):
-        monkeypatch.setattr(web, "ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setattr(web, "ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setattr(web, "LOCAL_ACCESS_DIR", str(tmp_path))
+    monkeypatch.setattr(web, "SET_OUTSIDE", frozenset())
+    monkeypatch.setattr(web, "client", web.client)  # put back when a test replaces it
+    monkeypatch.setattr(web, "tool_tests", {})
+    monkeypatch.setattr(web, "key_check", {})
     # Saving settings can register tools on the shared client; undo that.
     shared_client = web.client
     tools = dict(shared_client._tool_registry.tools)
@@ -86,6 +105,65 @@ def web_client(web_app):
             return html + "".join("\n" + self.get(src).text for src in scripts)
 
     return PageClient(web_app.app, base_url="http://localhost")
+
+
+@pytest.fixture
+def local_client(web_app):
+    """A browser on the computer that runs the app, on the app's own page, with a pass for the access code."""
+    from fastapi.testclient import TestClient
+    shown = web_app.local_access.browser_pass(web_app.LOCAL_ACCESS_DIR)
+    return TestClient(web_app.app, base_url="http://localhost", client=("127.0.0.1", 50000),
+                      headers={"Origin": "http://localhost", "X-Local-Access": shown})
+
+
+@pytest.fixture
+def live_server(web_app, monkeypatch):
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+    from browser import REPLY
+
+    async def fake_events(messages, **kwargs):
+        yield {"type": "content", "text": REPLY}
+
+    monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_events)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started:
+        if time.time() > deadline:
+            pytest.fail("test server did not start")
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture
+def page(live_server, web_app):
+    """The chat page as the launcher opens it: with a ticket that shows it is on this computer."""
+    from browser import launch, sync_api
+
+    from deepseek_wrapper.local_access import page_address
+    with sync_api.sync_playwright() as p:
+        browser = launch(p)
+        pg = browser.new_context().new_page()
+        pg.set_default_timeout(10000)
+        pg.errors = []
+        pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
+        port = int(live_server.rsplit(":", 1)[1])
+        pg.goto(page_address(live_server + "/", web_app.local_access.ticket(web_app.LOCAL_ACCESS_DIR, port)))
+        pg.wait_for_load_state("networkidle")
+        yield pg
+        browser.close()
 
 
 @pytest.fixture

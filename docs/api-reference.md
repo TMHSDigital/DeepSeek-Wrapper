@@ -301,8 +301,8 @@ The DeepSeek Wrapper comes with several built-in tools:
   ```
 
 - **EmailTool** (`from deepseek_wrapper.tools import EmailTool`) - Send email over SMTP (`EMAIL_SMTP_SERVER`,
-  `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`). It only sends to `EMAIL_ALLOWED_RECIPIENTS` (by default
-  your own address), and it does not send at all unless `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; in a dry run
+  `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`). It only sends to your own address and
+  to `EMAIL_ALLOWED_RECIPIENTS`, and it does not send at all unless `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; in a dry run
   it reports what it would have sent.
 
 - **WolframAlphaTool** - Query Wolfram Alpha for computational knowledge
@@ -434,7 +434,16 @@ except DeepSeekAuthError as e:
 | POST | `/save_api_keys` |
 | POST | `/api/save-api-keys` |
 | GET | `/api/key-status` |
+| GET | `/api/settings` |
 | POST | `/api/deepseek-key` |
+| POST | `/api/deepseek-key/check` |
+| POST | `/api/tools/{kind}` |
+| DELETE | `/api/tools/{kind}` |
+| POST | `/api/tools/{kind}/test` |
+| POST | `/api/email-sending` |
+| GET | `/api/chat-retention` |
+| POST | `/api/chat-retention` |
+| POST | `/api/local-access` |
 | GET | `/api/tool-status` |
 | POST | `/api/clear-caches` |
 | GET | `/api/models` |
@@ -502,9 +511,10 @@ responses `{"error": "..."}` with status 400, 413, 415 or 500.
 
 ### Saved chats
 
-- `GET /api/conversations`: `{"available", "saving", "locked", "folder", "retention_days", "conversations"}`, where each
-  conversation is `{"id", "title", "updated", "messages"}`, newest first. `available` is false for a visitor who may not
-  use saved chats (then the list is empty), `locked` is true when `SAVE_CHATS` decides.
+- `GET /api/conversations`: `{"available", "saving", "locked", "folder", "retention_days", "retention_locked",
+  "conversations"}`, where each conversation is `{"id", "title", "updated", "messages"}`, newest first. `available` is false for a visitor who may not
+  use saved chats (then the list is empty), `locked` is true when `SAVE_CHATS` decides, and
+  `retention_locked` when `CHAT_RETENTION_DAYS` does.
 - `DELETE /api/conversations/{chat_id}` and `DELETE /api/conversations`: delete one saved chat, or all, with their uploads.
 
 ### Settings and status routes
@@ -512,16 +522,37 @@ responses `{"error": "..."}` with status 400, 413, 415 or 500.
 State-changing routes accept only `Content-Type: application/json` (415 otherwise) and refuse requests sent from
 other sites (403). Errors are `{"success": false, "error": "..."}`.
 
-- `POST /save_api_keys` (alias `/api/save-api-keys`): `{"SEARCH_API_KEY": "...", ...}`. Only the tool settings
-  listed in Settings are accepted; values must be text.
-- `POST /api/deepseek-key`: `{"api_key": "..."}`. Only while no DeepSeek key is set (409 otherwise): saves it as
-  `DEEPSEEK_API_KEY` in `.env` and starts the client. Without a key the app still starts, and the page asks for one.
+**Local only** routes answer 403 with `"needs"` unless the request comes from a page of this app in a browser on the computer
+that runs it. `"elsewhere"`: a remote address, a proxy, a host name that is not local, an `Origin` that is not the page's own,
+or `ALLOWED_HOSTS` with other names. `"code"`: the header `X-Local-Access` does not hold a pass
+from `POST /api/local-access`. No route returns a saved key or password.
+
+- `GET /api/settings`: version, reply settings and their defaults, and the state of the key and of each tool. Names of
+  servers, addresses and IDs are only included for a local visitor.
+- `POST /api/deepseek-key` (local only): `{"api_key": "..."}`. Asks DeepSeek about the key, then saves it as
+  `DEEPSEEK_API_KEY` in `.env` and uses it. 400 when DeepSeek refuses it and 502 when it cannot be asked: the key in use
+  stays. 409 when the variable is set where the app is started.
+- `POST /api/deepseek-key/check` (local only): tests the key in use and reads the balance (`GET /models` and
+  `GET /user/balance`).
+- `POST /api/tools/{kind}` (local only), for `web_search`, `weather`, `wolfram_alpha` or `email`: saves the settings given, then
+  tests them. An empty key or password stays as it is; any other empty value is removed. `POST /api/tools/{kind}/test` only
+  tests, and `DELETE /api/tools/{kind}` removes them. The answer holds the tool's `state`: `off`, `untested`, `works`, `refused` or
+  `unchecked` (the service could not be asked).
+- `POST /api/email-sending` (local only): `{"on": true}` sends emails for real.
+- `GET /api/chat-retention?days=30` (local only): how many saved chats that would delete now (`would_delete`).
+  `POST /api/chat-retention` with `{"days": 30, "would_delete": 4}` switches it on, or answers 409 with the new number when it
+  has changed. `days` is 0 (never), 30, 90 or 365.
+- `POST /api/local-access`: `{"code": "..."}` with the code from `local-access-code.txt`, or `{"ticket": "..."}` from the address
+  the launcher opens. Answers `{"success": true, "pass": "..."}`; the pass works until the app stops.
+- `POST /save_api_keys` (alias `/api/save-api-keys`, local only): `{"SEARCH_API_KEY": "...", ...}`. Saves tool settings without a
+  test; values must be text, and empty ones are ignored.
 - `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.
-- `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2),
-  `max_tokens` (1 to 393216) or `save_chats` (bool; 403 for a visitor who may not use saved chats, 409 when `SAVE_CHATS`
+- `POST /api/set-config`: `{"key": ..., "value": ...}` for `temperature` (0 to 2), `reasoning` (`off`, `low`, `high` or
+  `max`), `max_tokens` (1 to 393216, or null for no limit) or `save_chats` (bool; 403 for a visitor who may not use saved chats, 409 when `SAVE_CHATS`
   decides).
 - `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
 - `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.
+  `GET /api/key-status` gives a visitor who is not local only true or false.
 - `POST /api/import`: the list `GET /api/export?format=json` returns; replaces the open chat, or starts a new one if that is
   saved. Only known
   fields are kept (role, content, timestamp, reasoning, usage, tools, truncated, stopped, error, left_out, uploads);

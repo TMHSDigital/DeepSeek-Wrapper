@@ -2,12 +2,12 @@
 from typing import Tuple
 
 from deepseek_wrapper.config import MissingAPIKeyError
-from deepseek_wrapper.errors import DeepSeekAPIError
+from deepseek_wrapper.errors import DeepSeekAPIError, without_key
 
 
 def explain_error(error: BaseException) -> Tuple[str, str]:
     """Return (what happened, what to do) in plain words for an error raised while answering."""
-    detail = str(error).strip()
+    detail = without_key(str(error)).strip()
     status = getattr(error, "status_code", None)
     if isinstance(error, MissingAPIKeyError):
         return ("No DeepSeek API key is set.",

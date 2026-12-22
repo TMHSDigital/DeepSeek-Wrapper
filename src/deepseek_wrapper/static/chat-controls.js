@@ -122,7 +122,8 @@
         if (!hasFiles(e)) return;
         e.preventDefault();
         uploadArea.hidden = true;
-        if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+        const file = e.dataTransfer.files[0];
+        if (file) closeSettings(() => uploadFile(file));
     });
 
     // Copy a message. Code blocks keep their fences.
@@ -154,14 +155,11 @@
     themeToggle.addEventListener('click', function() {
         setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
         applyAppearance();
-        nameThemeToggle();
+        settingsChanged();
     });
+    // The colours also change with the computer and in Settings.
+    new MutationObserver(nameThemeToggle).observe(document.documentElement, { attributeFilter: ['data-theme'] });
     nameThemeToggle();
-
-    // Model list next to the message box
-    document.getElementById('model-picker').addEventListener('change', async function() {
-        if (!await setModel(this.value)) loadCurrentModel();
-    });
 
     // Export from the server's copy of the conversation (raw Markdown, reasoning, files, dates).
     function exportChat(format) {
@@ -227,8 +225,8 @@
             moreMenu.querySelector('summary').focus();
         }
         if (!e.altKey || e.ctrlKey || document.querySelector('dialog[open]')) return;
-        const action = { t: () => themeToggle.click(), e: () => exportChat('md'), u: () => fileInput.click(),
-                         s: () => messageBox.focus() }[e.key];
+        const action = { t: () => themeToggle.click(), e: () => exportChat('md'), u: () => closeSettings(() => fileInput.click()),
+                         s: () => closeSettings(() => messageBox.focus()) }[e.key];
         if (action) { e.preventDefault(); action(); }
     });
 
@@ -244,17 +242,18 @@
         const list = palette.querySelector('#cmdk-list');
         const actions = [
             ['New chat', '', () => document.getElementById('reset-form').requestSubmit()],
-            ['Settings', '', () => openSettingsModal()],
-            ['Change the model', '', () => openSettingsModal('model')],
-            ['Saved chats settings', '', () => openSettingsModal('chats')],
+            ['Settings', '', () => openSettings()],
+            ['Change the model', '', () => openSettings('Replies')],
+            ['DeepSeek key and balance', '', () => openSettings('DeepSeek key')],
+            ['Saved chats settings', '', () => openSettings('Saved chats')],
             ['Switch between light and dark', 'Alt+T', () => themeToggle.click()],
-            ['Attach a file', 'Alt+U', () => fileInput.click()],
+            ['Attach a file', 'Alt+U', () => closeSettings(() => fileInput.click())],
             ['Export as Markdown', 'Alt+E', () => exportChat('md')],
             ['Export as JSON', '', () => exportChat('json')],
             ['Import a JSON export', '', () => importInput.click()],
-            ['Regenerate the last reply', '', () => regenerateLast()],
-            ['Edit the last message', '', () => editLast()],
-            ['Go to the message box', 'Alt+S', () => messageBox.focus()],
+            ['Regenerate the last reply', '', () => closeSettings(() => regenerateLast())],
+            ['Edit the last message', '', () => closeSettings(() => editLast())],
+            ['Go to the message box', 'Alt+S', () => closeSettings(() => messageBox.focus())],
         ];
 
         function render() {

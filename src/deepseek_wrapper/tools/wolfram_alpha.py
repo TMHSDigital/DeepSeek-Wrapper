@@ -3,7 +3,7 @@ import os
 import xml.etree.ElementTree as ET
 from typing import Dict, Any
 
-from .base import RetryableError, Tool
+from .base import RetryableError, SettingsRefused, SettingsUnchecked, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,21 @@ class WolframAlphaTool(Tool[Dict[str, Any]]):
         self.retry_delay = kwargs.get("retry_delay", 1)  # seconds
         self.retry_backoff = kwargs.get("retry_backoff", 2)
     
+    def check_settings(self) -> None:
+        response = self._ask_once("https://api.wolframalpha.com/v2/query",
+                                  {"input": "1+1", "appid": self.app_id, "format": "plaintext"}, "Wolfram Alpha")
+        try:
+            # From the Wolfram Alpha API over HTTPS; expat does not resolve external entities.
+            root = ET.fromstring(response.content)  # nosec B314
+        except ET.ParseError:
+            root = None
+        if response.status_code in (401, 403) or (root is not None and root.get("error") == "true"):
+            raise SettingsRefused("Wolfram Alpha did not accept this App ID. Check that you copied all of it, or make "
+                                  "a new one at developer.wolframalpha.com.")
+        if response.status_code != 200 or root is None or root.tag != "queryresult":
+            raise SettingsUnchecked("Wolfram Alpha could not say whether the App ID works "
+                                    f"(status {response.status_code}). Try again later.")
+
     def _run(self, query: str, units: str = "metric", timeout: int = 10) -> Dict[str, Any]:
         """Query Wolfram Alpha for information.
         

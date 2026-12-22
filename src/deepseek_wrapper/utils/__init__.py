@@ -5,12 +5,13 @@ import logging
 import asyncio
 import inspect
 from typing import Callable, Any, TypeVar
+from ..errors import without_key
 from .realtime import get_realtime_info
 
 
 def describe_error(e: BaseException) -> str:
     """A readable message for an exception, naming its type when its text is empty."""
-    text = str(e)
+    text = without_key(str(e))
     return f"{type(e).__name__}: {text}" if text else type(e).__name__
 
 T = TypeVar('T')

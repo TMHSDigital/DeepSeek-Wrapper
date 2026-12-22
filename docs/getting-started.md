@@ -62,7 +62,7 @@ deepseek-wrapper web --open
 ```
 
 This opens [http://localhost:8000](http://localhost:8000). Send a message; the reply should start within a few seconds.
-If no key is set, the page asks for one and saves it to `.env`.
+If no key is set, the page asks for one, tests it and saves it to `.env`.
 
 While changing the code, use `uvicorn deepseek_wrapper.web:app --reload`. Each reload drops chats that are not saved.
 

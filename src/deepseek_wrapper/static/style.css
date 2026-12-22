@@ -18,6 +18,7 @@
     --soft: #51656d;
     --line: #d6e0e3;
     --edge: #a9bac0;
+    --field: #71868f;
     --accent: #0e5e73;
     --accent-hover: #0a4a5b;
     --on-accent: #fff;
@@ -49,6 +50,7 @@
     --soft: #98adb5;
     --line: #26383f;
     --edge: #49606a;
+    --field: #6f8a94;
     --accent: #84cbdd;
     --accent-hover: #a6dbe9;
     --on-accent: #06222b;
@@ -206,9 +208,6 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .msg-row.long:not(.unfolded) .content { max-height: 232px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 72px), transparent); }
 .fold-btn { grid-column: 1; justify-self: start; margin: 6px 0 0 -8px; padding: 3px 8px; border: 0; background: none; color: var(--accent); font-size: 14px; font-weight: 600; }
 .fold-btn:hover { background: var(--on); }
-[data-avatar] .msg-row.user:not([data-file]) { padding-left: 50px; }
-[data-avatar] .msg-row.user:not([data-file])::after { content: var(--avatar); position: absolute; left: 12px; top: 11px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; }
-[data-avatar][data-compact] .msg-row.user:not([data-file])::after { top: 6px; }
 .msg-row[data-file] { margin-bottom: 12px; }
 .msg-row[data-file] .content { width: fit-content; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; overflow-wrap: anywhere; }
 .msg-row[data-file] img { display: block; max-width: 240px; max-height: 180px; border-radius: 4px; }
@@ -247,7 +246,7 @@ kbd { font: 13px var(--font); color: var(--soft); }
 .content blockquote p { margin: 0; }
 .content img { max-width: 100%; }
 .content hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
-.content :not(pre) > code, .modal-content code { padding: 1px 5px; border-radius: 5px; background: var(--code); box-shadow: inset 0 0 0 1px var(--line); font: .9em var(--mono); overflow-wrap: anywhere; }
+.content :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--code); box-shadow: inset 0 0 0 1px var(--line); font: .9em var(--mono); overflow-wrap: anywhere; }
 .content table { display: block; width: fit-content; max-width: 100%; margin: 14px 0 18px; font-variant-numeric: lining-nums; overflow-x: auto; border-collapse: collapse; font-size: 15px; }
 .content th, .content td { padding: 8px 28px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
 .content th { padding-top: 0; border-color: var(--edge); font-size: 14px; font-weight: 600; color: var(--soft); }
@@ -293,13 +292,8 @@ body:has(.empty-chat) #user_message { min-height: 52px; }
 .starters button:hover { background: var(--hover); color: var(--ink); }
 
 /* No API key yet */
-.api-key-banner { flex: none; padding: 18px 24px; background: var(--tint); border-bottom: 1px solid var(--line); }
-.api-key-banner > * { max-width: var(--column); margin-inline: auto; }
-.api-key-banner form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.api-key-banner label { flex-basis: 100%; font-weight: 600; }
-.api-key-banner input { flex: 1 1 16em; min-width: 0; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--raised); }
-#api-key-status:not(:empty) { flex-basis: 100%; }
-.api-key-banner small { display: block; margin-top: 8px; font-size: 14px; color: var(--soft); }
+.api-key-banner { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 20px; padding: 14px 24px; background: var(--tint); border-bottom: 1px solid var(--line); }
+.api-key-banner p { margin: 0; }
 
 /* Message box */
 .composer { flex: none; position: relative; padding: 0 24px 20px; }
@@ -309,7 +303,7 @@ body:not(:has(.empty-chat)) .composer::before { content: ""; position: absolute;
 #chat-form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
 #user_message { display: block; width: 100%; max-height: 38dvh; padding: 5px 8px 0; border: 0; outline: 0; background: none; resize: none; scrollbar-width: thin; }
 .under { display: flex; align-items: center; gap: 2px; margin-top: 8px; }
-.under select { min-width: 0; padding-block: 5px; border-color: transparent; background-color: transparent; font-size: 14px; color: var(--soft); text-overflow: ellipsis; field-sizing: content; }
+.under select { min-width: 0; padding-block: 5px; border-color: transparent; background-color: transparent; font-size: 14px; color: var(--soft); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; field-sizing: content; }
 .under select:hover { background-color: var(--hover); color: var(--ink); }
 #send-btn { margin-left: auto; }
 #chat-form:has(#user_message:placeholder-shown) #send-btn:not([data-streaming="true"]) { background: var(--on); border-color: var(--on); color: var(--soft); }
@@ -350,7 +344,7 @@ dialog[open]::backdrop { animation: appear .16s; }
     .phone-only { display: revert; }
     .icon-only.phone-only { display: grid; }
     .rail { position: fixed; inset: 0 auto 0 0; z-index: 4; width: min(320px, calc(100vw - 56px)); visibility: hidden; translate: -100% 0; transition: translate .18s ease-out, visibility .18s; }
-    .rail-open .rail { visibility: visible; translate: 0 0; box-shadow: var(--shadow); }
+    .rail-open .rail { visibility: visible; translate: 0 0; box-shadow: var(--shadow); transition: translate .18s ease-out; }  /* visible at once, so that it can take the focus */
     .rail-open #sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 3; background: var(--shade); }
     .rail button, .rail summary, #saved-list a, button, select { min-height: 40px; }
     #saved-list a { padding-block: 9px; }
@@ -366,7 +360,6 @@ dialog[open]::backdrop { animation: appear .16s; }
     #scroll-bottom { right: 16px; }
     .composer { padding: 0 10px max(10px, env(safe-area-inset-bottom)); }
     .under select { font-size: 15px; }
-    .api-key-banner { padding: 14px 16px; }
     #question-list button { min-height: 0; padding-block: 8px; }
     #question-list button::before { top: 13px; }
     /* The box stays within reach of the thumb; the suggestions move above it. */

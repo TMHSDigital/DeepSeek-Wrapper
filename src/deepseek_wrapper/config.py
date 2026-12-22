@@ -56,7 +56,8 @@ class DeepSeekConfig:
         """
         config = load_config()
 
-        self.api_key = api_key or config.get("api_key")
+        # A space or line break around it would make every request fail.
+        self.api_key = str(api_key or config.get("api_key") or "").strip()
         # Without a trailing slash, so "{base_url}/chat/completions" is always one path.
         self.base_url = (base_url or config.get("base_url") or "").rstrip("/")
         self.timeout = float(timeout if timeout is not None else config.get("timeout", 30.0))

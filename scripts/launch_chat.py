@@ -79,6 +79,19 @@ def find_chat_or_port(first):
     return (sock.getsockname()[1], sock) if sock else (None, None)
 
 
+def with_ticket(url, port):
+    """The address with a ticket that shows the page is opened on this computer.
+
+    Settings asks for that before it changes keys. The ticket is made here, from the
+    code in this folder, so nothing is sent to the program that answers on the port.
+    """
+    try:
+        from deepseek_wrapper.local_access import LocalAccess, page_address
+        return page_address(url, LocalAccess().ticket(ROOT, port))
+    except ImportError:
+        return url
+
+
 def open_when_ready(url, port, server):
     while not server.should_exit:
         if server.started and port_state(port) == "chat":
@@ -86,7 +99,7 @@ def open_when_ready(url, port, server):
             print()
             print("Keep this window open while you use it.")
             print("Closing this window stops the chat.", flush=True)
-            if not webbrowser.open(url):
+            if not webbrowser.open(with_ticket(url, port)):
                 print("Your browser did not open. Open the address above yourself.", flush=True)
             return
         time.sleep(0.1)
@@ -107,7 +120,7 @@ def main():
     url = "http://{}:{}/".format(HOST, port)
     if port and not sock:
         print("The chat is already running. Opening " + url, flush=True)
-        webbrowser.open(url)
+        webbrowser.open(with_ticket(url, port))
         return 0
     if not sock:
         print("No free port was found on this computer. Restart it and try again.")

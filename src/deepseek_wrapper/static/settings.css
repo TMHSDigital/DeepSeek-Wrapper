@@ -1,0 +1,179 @@
+/* The Settings page. Colours, type and the basic elements come from style.css. */
+
+/* The sidebar lists the sections with what each is set to. */
+.settings-rail .back { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; text-align: left; }
+.settings-rail .back:hover { background: var(--raised); border-color: var(--accent); color: var(--accent); }
+.settings-rail nav { min-height: 0; overflow-y: auto; }
+.sections { list-style: none; margin: 18px 0 0; padding: 0; }
+.sections button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 10px; text-align: left; outline-offset: -2px; }
+.sections .name { white-space: nowrap; }
+.sections .value { min-width: 0; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sections .failed { color: var(--bad); }
+.sections [aria-current], .sections [aria-current]:hover { background: var(--on); font-weight: 600; }
+.sections [aria-current] .value { font-weight: 400; color: var(--ink); }
+.sections [aria-current] .failed { color: var(--bad); }
+
+.settings-page { flex: 1; min-height: 0; overflow-y: auto; padding: 36px 24px 0; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.settings-page > * { max-width: 800px; margin-inline: auto; }
+.settings-page::after { content: ""; display: block; height: 40dvh; }  /* so that the last section can reach the top */
+.settings-page .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 12px; }
+.settings-page h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; }
+.settings-page section { display: grid; grid-template-columns: 172px minmax(0, 1fr); column-gap: 28px; padding: 30px 0 34px; }
+.settings-page section > h2 { grid-row: 1 / span 9; }
+.settings-page section > :not(h2) { grid-column: 2; }
+.settings-page section:not([hidden]) ~ section { border-top: 1px solid var(--line); }
+.settings-page .row { display: grid; gap: 8px; }
+.settings-page .row:not([hidden]) ~ .row { margin-top: 24px; }
+.settings-page:focus, .settings-page :is(h1, h2):focus, .settings-page [tabindex="-1"]:focus { outline: 0; }
+.settings-status { flex: none; padding: 12px 24px; border-top: 1px solid var(--line); }
+.settings-status:not(:has(.saved-line > *)) { padding-block: 0; border: 0; }  /* stays in the page, so that its first message is read out */
+.set .saved-line:empty { min-height: 0; }
+
+.set {
+    font-size: 15px; line-height: 1.5;
+
+    & p { margin: 0; max-width: 62ch; text-wrap: pretty; overflow-wrap: anywhere; }
+    & small { display: block; max-width: 58ch; font-size: 14px; line-height: 1.45; font-weight: 400; color: var(--soft); text-wrap: pretty; }
+    & h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+    & h3 { margin: 0; font-size: 15px; line-height: 1.5; font-weight: 600; }
+    & code { font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+
+    & input:not([type=radio], [type=checkbox], [type=range]), & textarea, & select { width: 100%; min-width: 0; padding: 7px 12px; border: 1px solid var(--field); border-radius: 8px; background-color: var(--bg); }
+    & input:disabled, & select:disabled { opacity: .6; cursor: default; }
+    & select { width: auto; padding-right: 32px; }
+    & textarea { display: block; resize: vertical; line-height: 1.5; scrollbar-width: thin; }
+    & :is(input, textarea):not([type=radio], [type=checkbox], [type=range]):focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+    & [aria-invalid] { border-color: var(--bad) !important; }
+    & input[type=radio]:not(:checked) { border-color: var(--field); }
+    & input[type=range] { width: 100%; max-width: 320px; margin: 0; accent-color: var(--accent); }
+    & .top input { width: 230px; }
+
+    & .stack { display: grid; gap: 12px; justify-items: start; }
+    & .stack > * { max-width: 100%; }
+    & .stack > :is(.check, .line, form, .variety, .keys, [role=status]) { width: 100%; }
+    & .error { color: var(--bad); font-size: 14px; }
+    & .error:empty { display: none; }
+    & strong.ok { color: var(--ok); }
+    & strong.bad, & button.bad { color: var(--bad); }
+    & button.quiet.bad:hover { background: var(--bad-bg); }
+    & .link { padding: 0; border: 0; border-radius: 2px; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    & .link:hover { background: none; color: var(--accent-hover); }
+    & .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    & .after, & .none { font-size: 14px; color: var(--soft); }
+    & .busy { display: flex; align-items: center; gap: 10px; color: var(--soft); }
+    & .busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: beat .9s ease-in-out infinite alternate; }
+
+    /* A few exclusive choices in one line */
+    & .choice { display: inline-flex; justify-self: start; width: fit-content; padding: 3px; gap: 2px; border-radius: 10px; background: var(--tint); }
+    & .choice label { position: relative; cursor: pointer; }
+    & .choice input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+    & .choice span { display: grid; place-items: center; min-width: 58px; min-height: 30px; padding: 2px 12px; border-radius: 7px; text-align: center; line-height: 1.25; color: var(--soft); transition: background-color .12s, color .12s; }
+    & .choice label:hover span { color: var(--ink); }
+    & .choice :checked + span { background: var(--raised); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--edge); }
+    & .choice :focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+    & .variety label { display: flex; justify-content: space-between; max-width: 320px; font-weight: 600; }
+    & .variety:has(:disabled) label { color: var(--soft); }
+    & .variety output { font-weight: 400; color: var(--soft); }
+    & .unit { display: flex; align-items: center; gap: 10px; color: var(--soft); }
+    & .unit input { width: 178px; color: var(--ink); }
+
+    & .check { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 10px 0; cursor: pointer; }
+    & .check > span { font-weight: 600; }
+    & .check input { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 1px 0 0; border: 1px solid var(--field); border-radius: 11px; background: var(--hover); cursor: inherit; transition: background-color .15s, border-color .15s; }
+    & .check input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--soft); transition: translate .18s var(--ease), background-color .15s; }
+    & .check input:checked { background: var(--accent); border-color: var(--accent); }
+    & .check input:checked::before { translate: 16px 0; background: var(--on-accent); }
+    & .switches { display: grid; margin-top: 14px; }
+    & .switches .check:last-child { padding-bottom: 0; }
+    & .chats > .check { padding-top: 0; }
+
+    /* Rows of one box: the models and the prompts */
+    & .rows { width: 100%; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    & .rows > * + * { border-top: 1px solid var(--line); }
+    & .model-option { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; cursor: pointer; }
+    & .model-option:hover { background: var(--hover); }
+    & .model-option:has(:checked) { background: var(--tint); }
+    & .model-option input { margin-top: 2px; }
+    & .model-option-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+
+    & .prompts { display: grid; gap: 12px; justify-items: start; width: 100%; }
+    & .prompt-top { display: flex; align-items: center; padding-right: 6px; }
+    & .prompt-top .model-option { flex: 1; min-width: 0; }
+    & .prompt-top button { flex: none; padding: 4px 10px; font-size: 14px; color: var(--accent); }
+    & .prompt:has(.prompt-top :checked) { background: var(--tint); }
+    & .prompt-top .model-option:hover { background: none; }
+    & .prompt-top:hover { background: var(--hover); }
+    & .prompt-body, & .prompt-edit { display: grid; gap: 10px; justify-items: start; padding: 0 14px 14px 44px; }
+    & .prompt-text { white-space: pre-wrap; font-size: 14px; color: var(--soft); }
+    & .prompt-text.folded { white-space: normal; max-height: 104px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+    & .prompt-edit { justify-items: stretch; gap: 6px; }
+    & .prompt-edit label { font-weight: 600; }
+    & .prompt-edit textarea { margin-bottom: 6px; }
+    & .prompts > .prompt-edit { width: 100%; padding: 0; }
+
+    & .inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    & .inline :is(label, .error, small) { flex-basis: 100%; }
+    & .inline label { font-weight: 600; }
+    & .inline input { flex: 1 1 200px; width: auto; }
+
+    /* A label and its value on one line */
+    & .line { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+    & .line > :first-child { font-weight: 600; }
+    & .line select { justify-self: start; }
+    & .folder { display: flex; align-items: center; gap: 6px; }
+    & .folder button { flex: none; padding: 3px 8px; font-size: 14px; color: var(--accent); }
+
+    & .tool:not([hidden]) ~ .tool { border-top: 1px solid var(--line); }
+    & .tool summary { display: flex; align-items: center; gap: 8px; padding: 10px 0; list-style: none; font-weight: 600; border-radius: 6px; }
+    & .tool summary::-webkit-details-marker { display: none; }
+    & .tool summary:hover { color: var(--accent); }
+    & .tool-body { padding: 2px 0 20px 23px; }
+    & .tool-body form { display: grid; gap: 10px; }
+    & .tool-body form .acts { margin-top: 4px; }
+    & .tools > .after { max-width: none; padding-top: 12px; border-top: 1px solid var(--line); }
+    & .tool-state { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--soft); }
+    & .tool-state.ready { color: var(--ok); }
+    & .tool-state.failed { color: var(--bad); }
+
+    /* A question that takes the place of the button that asked it */
+    & .sure { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px 12px; border-radius: 10px; background: var(--bad-bg); }
+    & .sure p { flex-basis: 100%; font-weight: 500; }
+    & .sure button:not(.danger) { background: var(--raised); }
+
+    & .keys { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; margin: 0; }
+    & .keys dt { color: var(--soft); }
+    & .keys dd { margin: 0; }
+    & kbd { color: var(--ink); }
+
+    & .saved-line { max-width: 800px; min-height: 20px; margin-inline: auto; font-size: 14px; line-height: 20px; color: var(--soft); }
+    & .saved-line.bad { color: var(--bad); }
+    & .saved-line:focus { outline: 0; }
+    & .saved-line .link { margin-left: 8px; min-height: 0; }
+}
+@media (forced-colors: active) {
+    .set .check input::before { background: ButtonText; }
+    .set .check input:checked { background: Highlight; forced-color-adjust: none; }
+    .set .choice :checked + span { outline: 2px solid Highlight; }
+}
+
+@media (max-width: 800px) {
+    .settings-page { padding: 20px 16px 0; }
+    .settings-page .top { flex-wrap: wrap; gap: 14px; }
+    .settings-page h1 { display: none; }
+    .settings-page section { grid-template-columns: minmax(0, 1fr); padding: 22px 0 26px; }
+    .settings-page section > h2 { grid-row: auto; margin-bottom: 14px; }
+    .settings-page section > :not(h2) { grid-column: 1; }
+    .settings-status { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); }
+    .set .top input { width: 100%; }
+    .set :is(button, select, summary, input:not([type=radio], [type=checkbox], [type=range])) { min-height: 40px; }
+    .set .link { min-height: 32px; }
+    .set .saved-line .link { display: inline-block; margin: -10px 0; padding: 10px 8px; }
+    .set .choice { display: flex; width: 100%; }
+    .set .choice label { flex: 1; }
+    .set .choice span { min-width: 0; min-height: 40px; padding: 2px 8px; }
+    .set .tool summary { padding: 12px 0; }
+}
+@media (max-width: 480px) {
+    .set .line { grid-template-columns: minmax(0, 1fr); }
+    .set :is(.prompt-body, .prompt-edit) { padding-left: 14px; }
+}

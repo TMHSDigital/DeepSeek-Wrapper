@@ -39,3 +39,23 @@
     if (typeof marked === 'undefined') {
         console.error('Marked.js failed to load!');
     }
+
+    // Show a short message at the bottom of the window
+    function showToast(message, type = 'success') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        // Showing the popover again puts it above a dialog that opened meanwhile.
+        if (container.hidePopover) {
+            if (container.matches(':popover-open')) container.hidePopover();
+            container.showPopover();
+        }
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => toast.classList.add('show'), 10);
+        setTimeout(() => {
+            toast.remove();
+            if (!container.childElementCount && container.hidePopover) container.hidePopover();
+        }, type === 'error' ? 8000 : 3000);
+    }

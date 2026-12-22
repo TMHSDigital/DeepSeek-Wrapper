@@ -157,40 +157,40 @@ def test_a_server_without_encryption_never_gets_the_password(tmp_path):
 
 @pytest.mark.parametrize("change", [
     {"EMAIL_SMTP_SERVER": "mail.other.test"}, {"EMAIL_SMTP_PORT": "2525"}, {"EMAIL_USERNAME": "you@example.com"}])
-def test_a_changed_account_needs_the_password_again(web_app, web_client, account, change):
-    resp = web_client.post("/save_api_keys", json=change)
+def test_a_changed_account_needs_the_password_again(web_app, local_client, account, change):
+    resp = local_client.post("/save_api_keys", json=change)
     assert resp.status_code == 400 and "password again" in resp.json()["error"]
     assert not os.path.exists(web_app.ENV_FILE)
     tool = account()
     assert (tool.smtp_server, tool.smtp_port, tool.username) == ("smtp.example.com", 587, "me@example.com")
 
-    assert web_client.post("/save_api_keys", json={**change, "EMAIL_PASSWORD": "another"}).status_code == 200
+    assert local_client.post("/save_api_keys", json={**change, "EMAIL_PASSWORD": "another"}).status_code == 200
     assert account().password == "another"
 
 
-def test_a_blank_password_does_not_count_as_entered(web_client, account):
+def test_a_blank_password_does_not_count_as_entered(local_client, account):
     for blank in ("", "   ", None):
-        resp = web_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "mail.other.test", "EMAIL_PASSWORD": blank})
+        resp = local_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "mail.other.test", "EMAIL_PASSWORD": blank})
         assert resp.status_code == 400, blank
     assert account().smtp_server == "smtp.example.com"
 
 
-def test_the_default_server_counts_as_the_old_one(web_client, account, monkeypatch):
+def test_the_default_server_counts_as_the_old_one(local_client, account, monkeypatch):
     monkeypatch.delenv("EMAIL_SMTP_SERVER")
-    assert web_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "mail.other.test"}).status_code == 400
-    assert web_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "smtp.gmail.com"}).status_code == 200
+    assert local_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "mail.other.test"}).status_code == 400
+    assert local_client.post("/save_api_keys", json={"EMAIL_SMTP_SERVER": "smtp.gmail.com"}).status_code == 200
 
 
-def test_unchanged_account_details_can_be_saved_without_the_password(web_client, account):
+def test_unchanged_account_details_can_be_saved_without_the_password(local_client, account):
     same = {name: value for name, value in ACCOUNT.items() if name != "EMAIL_PASSWORD"}
-    assert web_client.post("/save_api_keys", json=same).status_code == 200
+    assert local_client.post("/save_api_keys", json=same).status_code == 200
 
 
-def test_a_password_from_the_environment_cannot_be_paired_with_a_new_server(web_app, web_client, account, monkeypatch):
+def test_a_password_from_the_environment_cannot_be_paired_with_a_new_server(web_app, local_client, account, monkeypatch):
     """After a restart the environment's password would win over .env and meet the new server."""
     monkeypatch.setattr(web_app, "SET_OUTSIDE", frozenset({"EMAIL_PASSWORD"}))
     for change in ({"EMAIL_SMTP_SERVER": "mail.other.test"},
                    {"EMAIL_SMTP_SERVER": "mail.other.test", "EMAIL_PASSWORD": "another"}):
-        resp = web_client.post("/save_api_keys", json=change)
+        resp = local_client.post("/save_api_keys", json=change)
         assert resp.status_code == 409 and "where the app is started" in resp.json()["error"]
     assert not os.path.exists(web_app.ENV_FILE)
