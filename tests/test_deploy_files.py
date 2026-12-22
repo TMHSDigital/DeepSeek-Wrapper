@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_docker_image_excludes_local_secrets_and_state():
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
-    for entry in (".env", "config.json", ".venv/", "uploads/"):
+    for entry in ("**/.env", "**/config.json", ".venv/", "**/uploads/", "**/conversations/", "**/saved_chats/"):
         assert entry in ignored
 
 

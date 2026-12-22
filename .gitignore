@@ -1,24 +1,49 @@
-__pycache__/
+# Private: keys, settings, chats and files people attached
 .env
-*.pyc
 .env.*
+*.env
+.envrc
 !.env.example
+config.json
+config.json.*
+conversations/
+saved_chats/
+uploads/
+api_key_links.md
+project_prompt.md
+
+# Logs
+*.log
+logs/
+
+# Python environments (.venv-chat is made by "DeepSeek Chat.cmd")
 .venv/
+.venv-chat/
+venv/
+
+# Caches, coverage and build output
+__pycache__/
+*.py[cod]
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 dist/
 build/
 *.egg-info/
-.cache/
-.coverage
-.pytest_cache/
-.mypy_cache/
+
+# Editors and local tools
 .DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
 .idea/
 .vscode/
-*.log 
-project_prompt.md
-api_key_links.md
-uploads/
-# Private chats kept by the web UI
-saved_chats/
-# Local settings written by the app (see config.example.json)
-config.json
+.cursor/
+.claude/
+.claude-reports/
+.playwright-mcp/

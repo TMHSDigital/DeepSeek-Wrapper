@@ -291,8 +291,8 @@ def test_the_folder_ignores_itself_and_the_repo_ignores_it(web_app, local):
     _ask(local(), "hi")
     assert "\n*\n" in Path(web_app.saved_chats.folder, ".gitignore").read_text(encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
-    for name in (".gitignore", ".dockerignore"):
-        assert "saved_chats/" in (root / name).read_text(encoding="utf-8").split()
+    for name, entry in ((".gitignore", "saved_chats/"), (".dockerignore", "**/saved_chats/")):
+        assert entry in (root / name).read_text(encoding="utf-8").split()
 
 
 def test_old_chats_are_deleted_only_when_a_limit_is_set(web_app, local, monkeypatch):
