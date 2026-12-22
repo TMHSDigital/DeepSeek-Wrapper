@@ -3,7 +3,7 @@
 ## General Questions
 
 ### What is DeepSeek Wrapper?
-DeepSeek Wrapper is a modern web interface and client library for interacting with DeepSeek's AI models. It provides a user-friendly chat interface, document processing capabilities, and a clean API for developers.
+A Python client for the DeepSeek API, with a chat page you run yourself and a command for the terminal.
 
 ### Which DeepSeek models are supported?
 The wrapper supports the current DeepSeek chat models (and FIM completion on the beta base URL); there is no embeddings support. You can configure which model you want to use through environment variables or the API.
@@ -18,7 +18,7 @@ You can install it by cloning the repository and installing the dependencies wit
 
 ### What are the system requirements?
 - Python 3.10 or higher
-- Modern web browser (for UI)
+- A current web browser, for the chat page
 - Internet connection
 - DeepSeek API key
 
@@ -37,13 +37,13 @@ No, the wrapper needs to connect to the DeepSeek API servers, which requires an 
 In the web UI, click the reset icon next to Send (or choose "Reset Conversation" in the Ctrl+K command palette). Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
 
 ### Can I upload files to provide context?
-Yes, you can upload PDF, DOCX, and TXT files using the file upload button next to the input field. The content will be processed and included in the context for your next message.
+Yes, with **Attach File** under the message box. The text of PDF, DOCX and plain-text files (such as .txt, .md, .csv, .json and .py) is sent with your next message. See [the full list](web-ui-guide.md#supported-file-types).
 
 ### How do I set a custom system prompt?
 In the web UI, click the settings icon and enter your system prompt in the appropriate field. In the API, include the `system_prompt` parameter in your request.
 
 ### Can I export my conversations?
-Yes: the Export button in the header (or Alt+E) downloads the conversation as a Markdown file.
+Yes: the Export button in the header (or Alt+E) downloads it as Markdown. To continue it later, choose "Export Conversation (JSON)" in the Ctrl+K palette and bring it back with Import.
 
 ## Troubleshooting
 
@@ -59,11 +59,10 @@ Yes: the Export button in the header (or Alt+E) downloads the conversation as a 
 - Make sure there are no extra spaces or quotes around the key
 
 ### The AI responses are cut off
-- This may be due to token limits. Try shortening your messages or context
-- Check your internet connection, as streaming might be interrupted
+- The reply says so when it hit the length limit. Raise **Maximum reply length** in Settings → Model (2,048 tokens by default)
 
 ### File uploads aren't working
-- Ensure the file is in a supported format (PDF, DOCX, TXT)
+- Ensure the file is a [supported type](web-ui-guide.md#supported-file-types)
 - Check that the file size is within the limit (20 MB)
 - Verify that the uploads directory exists and is writable
 
@@ -79,7 +78,7 @@ Yes, the frontend is built with HTML, CSS, and JavaScript. You can modify or ext
 Add the extension to `ALLOWED_UPLOAD_EXTENSIONS` in `src/deepseek_wrapper/web.py` and to the file input's `accept` list in `templates/chat.html`, then read its text in `extract_upload`.
 
 ### Is there an API for programmatic access?
-Yes. Use the Python client API, or the implemented FastAPI endpoints documented in the [API Reference](api-reference.md). Some broader REST endpoints are X planned.
+Yes. Use the Python client API, or the implemented FastAPI endpoints documented in the [API Reference](api-reference.md).
 
 ## Pricing & Limits
 
@@ -117,8 +116,8 @@ What the app keeps:
 - **Settings**: keys saved from the Settings panel go to `.env`; other settings to `config.json`.
 - **Browser storage**: your avatar, system prompt and display preferences stay in the browser's local storage until you clear it; New Chat does not remove them.
 - **Tool results**: cached in the server's memory for 5 minutes (until a restart); Settings → Tools can clear them.
-- **Logs**: the app does not log message text. The web server's access log does record the address of each
-  streamed reply, which currently includes the message (see issue #29).
+- **Logs**: the app does not log message text, and messages are sent in the request body, so they do not appear in
+  the web server's access log either.
 
 ### Are my API keys protected?
-API keys are stored in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform. 
+API keys are stored in the `.env` file, which should not be committed to version control. In production, use secure environment variable handling appropriate for your deployment platform.

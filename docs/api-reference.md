@@ -1,13 +1,10 @@
 # API Reference
 
-This document provides detailed information about the DeepSeek Wrapper API.
-
-<div style="background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
-<h2 style="margin-top: 0;">Table of Contents</h2>
+The Python client first, then the HTTP endpoints of the web UI.
 
 - [Client](#client)
-  - [DeepSeekClient](#deepseek-client)
-  - [DeepSeekConfig](#deepseek-config)
+  - [DeepSeek Client](#deepseek-client)
+  - [DeepSeek Config](#deepseek-config)
 - [Realtime Information](#realtime-information)
   - [get_realtime_info()](#get_realtime_info)
 - [Tools](#tools)
@@ -18,7 +15,7 @@ This document provides detailed information about the DeepSeek Wrapper API.
 - [Error Handling](#error-handling)
   - [DeepSeekAPIError](#deepseekapierror)
   - [DeepSeekAuthError](#deepseekautherror)
-</div>
+- [REST API Endpoints](#rest-api-endpoints)
 
 ## Client
 
@@ -249,7 +246,7 @@ Output example:
 
 ## Tools
 
-The DeepSeek Wrapper includes a powerful tools system that allows the AI to perform actions and access external data.
+A tool is something the model can ask to run, such as a weather lookup. You register tools with the client.
 
 ### Tool Registry
 
@@ -303,11 +300,12 @@ The DeepSeek Wrapper comes with several built-in tools:
   result = tool.run(query="latest news about AI", num_results=5)
   ```
 
-- **WolframAlphaTool** - Query Wolfram Alpha for computational knowledge
 - **EmailTool** (`from deepseek_wrapper.tools import EmailTool`) - Send email over SMTP (`EMAIL_SMTP_SERVER`,
   `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`). It only sends to `EMAIL_ALLOWED_RECIPIENTS` (by default
   your own address), and it does not send at all unless `EMAIL_DRY_RUN` is `false`, `0`, `no` or `off`; in a dry run
   it reports what it would have sent.
+
+- **WolframAlphaTool** - Query Wolfram Alpha for computational knowledge
   ```python
   from deepseek_wrapper import WolframAlphaTool
   tool = WolframAlphaTool()
@@ -420,42 +418,30 @@ except DeepSeekAuthError as e:
 
 ## REST API Endpoints
 
-This section documents the actual FastAPI endpoints exposed by the app and marks planned endpoints for future releases.
-
-### Status legend
-- ✓ Implemented
-- X Planned (not implemented yet)
-
 ### Endpoint summary
 
-| Status | Method | Path |
-|--------|--------|------|
-| ✓ | GET | `/` |
-| ✓ | POST | `/chat` |
-| ✓ | POST | `/reset` |
-| ✓ | POST | `/upload` |
-| ✓ | POST | `/chat/stream` |
-| ✓ | POST | `/save_api_keys` |
-| ✓ | POST | `/api/save-api-keys` |
-| ✓ | GET | `/api/key-status` |
-| ✓ | POST | `/api/deepseek-key` |
-| ✓ | GET | `/api/tool-status` |
-| ✓ | POST | `/api/clear-caches` |
-| ✓ | GET | `/api/models` |
-| ✓ | POST | `/api/set-model` |
-| ✓ | GET | `/api/config` |
-| ✓ | POST | `/api/set-config` |
-| ✓ | GET | `/api/export` (`?format=md` or `json`) |
-| ✓ | GET | `/healthz` (`?deep=1` also checks the DeepSeek API) |
-| ✓ | POST | `/api/import` |
-| X | POST | `/api/chat` |
-| X | POST | `/api/generate` |
-| X | GET | `/api/generate/stream` |
-| X | POST | `/api/embeddings` |
-| X | GET/POST/DELETE | `/api/conversations*` |
-| X | GET/POST/DELETE | `/api/webhooks*` |
+| Method | Path |
+|--------|------|
+| GET | `/` |
+| POST | `/chat` |
+| POST | `/reset` |
+| POST | `/upload` |
+| POST | `/chat/stream` |
+| POST | `/save_api_keys` |
+| POST | `/api/save-api-keys` |
+| GET | `/api/key-status` |
+| POST | `/api/deepseek-key` |
+| GET | `/api/tool-status` |
+| POST | `/api/clear-caches` |
+| GET | `/api/models` |
+| POST | `/api/set-model` |
+| GET | `/api/config` |
+| POST | `/api/set-config` |
+| GET | `/api/export` (`?format=md` or `json`) |
+| GET | `/healthz` (`?deep=1` also checks the DeepSeek API) |
+| POST | `/api/import` |
 
-### Streaming chat (✓ POST `/chat/stream`)
+### Streaming chat (POST `/chat/stream`)
 
 Server-Sent Events stream of assistant output. The request is a JSON body (`Content-Type: application/json`,
 415 otherwise), so the message and system prompt never appear in the URL, access logs or browser history:
@@ -526,5 +512,5 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
   refused), `"unreachable"` or `"no_api_key"`; anything but `"ok"` answers 503 with `"status": "degraded"`. The deep
   result is reused for 30 seconds.
 
-### Chat (✓ POST `/chat`)
+### Chat (POST `/chat`)
 Form field `user_message` with current session history; returns the rendered HTML page.

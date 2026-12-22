@@ -1,25 +1,10 @@
-# Getting Started with DeepSeek Wrapper
+# Getting Started
 
-<div style="padding: 20px; background: #f8f9fa; border-radius: 8px; margin-bottom: 25px;">
-  <p style="margin-top: 0;"><strong>This guide will help you set up and run the DeepSeek Wrapper on your local machine.</strong></p>
-</div>
+You need:
 
-## Prerequisites
-
-<div style="display: flex; flex-wrap: wrap; gap: 15px; margin: 20px 0;">
-  <div style="flex: 1; min-width: 200px; padding: 15px; background: #E8F4FD; border-radius: 8px;">
-    <strong>Python 3.10+</strong><br>
-    <small>Required to run the application</small>
-  </div>
-  <div style="flex: 1; min-width: 200px; padding: 15px; background: #E8F4FD; border-radius: 8px;">
-    <strong>DeepSeek API Key</strong><br>
-    <small><a href="https://platform.deepseek.com">Sign up here</a></small>
-  </div>
-  <div style="flex: 1; min-width: 200px; padding: 15px; background: #E8F4FD; border-radius: 8px;">
-    <strong>Git</strong><br>
-    <small>Optional, for cloning the repository</small>
-  </div>
-</div>
+- Python 3.10 or newer
+- A DeepSeek API key, from [platform.deepseek.com](https://platform.deepseek.com)
+- Git, or a downloaded copy of the source
 
 ## Installation
 
@@ -65,64 +50,26 @@ Windows PowerShell quickstart to create `.env`:
 "DEEPSEEK_API_KEY=sk-your-key" | Out-File -FilePath .env -Encoding ascii
 ```
 
-## Running the Application
+## Running the chat page
 
-<div style="padding: 15px; background: #F5FFF7; border-radius: 8px; border-left: 4px solid #50C878; margin-bottom: 25px;">
-  <p style="margin-top: 0;"><strong>To start the web interface, run:</strong></p>
-  
-  ```bash
-  # On Windows, macOS, or Linux
-  uvicorn deepseek_wrapper.web:app --reload
-  ```
-  
-  <p>The application will start and be accessible at <a href="http://localhost:8000">http://localhost:8000</a> by default.</p>
-</div>
+```bash
+deepseek-wrapper web --open
+```
 
-## Verifying Installation
+This opens [http://localhost:8000](http://localhost:8000). Send a message; the reply should start within a few seconds.
+If no key is set, the page asks for one and saves it to `.env`.
 
-<div style="counter-reset: step;">
-  <div style="display: flex; margin-bottom: 10px; align-items: center;">
-    <div style="background: #4A90E2; color: white; border-radius: 50%; width: 25px; height: 25px; display: flex; align-items: center; justify-content: center; margin-right: 10px; flex-shrink: 0;">1</div>
-    <div>Open your browser and navigate to <a href="http://localhost:8000">http://localhost:8000</a></div>
-  </div>
-  
-  <div style="display: flex; margin-bottom: 10px; align-items: center;">
-    <div style="background: #4A90E2; color: white; border-radius: 50%; width: 25px; height: 25px; display: flex; align-items: center; justify-content: center; margin-right: 10px; flex-shrink: 0;">2</div>
-    <div>Try sending a message in the chat interface</div>
-  </div>
-  
-  <div style="display: flex; margin-bottom: 20px; align-items: center;">
-    <div style="background: #4A90E2; color: white; border-radius: 50%; width: 25px; height: 25px; display: flex; align-items: center; justify-content: center; margin-right: 10px; flex-shrink: 0;">3</div>
-    <div>You should receive a response from the DeepSeek AI</div>
-  </div>
-</div>
+While changing the code, use `uvicorn deepseek_wrapper.web:app --reload`. Each reload drops the chats in memory.
 
-## Next Steps
+## If something does not work
 
-<div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0;">
-  <a href="web-ui-guide.md" style="flex: 1; min-width: 200px; padding: 15px; background: #F5F9FF; border-radius: 8px; text-decoration: none; color: inherit;">
-    <strong style="color: #4A90E2;">Web UI Guide</strong><br>
-    Details on using the interface
-  </a>
-  <a href="features.md" style="flex: 1; min-width: 200px; padding: 15px; background: #F5F9FF; border-radius: 8px; text-decoration: none; color: inherit;">
-    <strong style="color: #4A90E2;">Features</strong><br>
-    Learn about all features
-  </a>
-  <a href="api-reference.md" style="flex: 1; min-width: 200px; padding: 15px; background: #F5F9FF; border-radius: 8px; text-decoration: none; color: inherit;">
-    <strong style="color: #4A90E2;">API Reference</strong><br>
-    Documentation for developers
-  </a>
-</div>
+- **"No DeepSeek API key is set"**: the app reads `.env` from the folder you start it in, or the nearest one above it.
+- **`deepseek-wrapper` is not found**: activate the virtual environment first, or run `python -m deepseek_wrapper web`.
+- **Port 8000 is in use**: add `--port 8001`.
 
-## Troubleshooting
+More in the [FAQ](faq.md).
 
-<div style="padding: 15px; background: #FFF5F5; border-radius: 8px; border-left: 4px solid #FF6B6B; margin-top: 20px;">
-  <p style="margin-top: 0;"><strong>Common Issues</strong></p>
-  <ul>
-    <li>Ensure your API key is correctly set in the <code>.env</code> file</li>
-    <li>Check your internet connection</li>
-    <li>Verify that you have the correct Python version (3.10+)</li>
-    <li>Make sure all dependencies are installed properly</li>
-  </ul>
-  <p>For more help, see the <a href="faq.md">FAQ</a> or open an issue on GitHub.</p>
-</div> 
+## Next
+
+- [Web UI Guide](web-ui-guide.md)
+- [API Reference](api-reference.md)
