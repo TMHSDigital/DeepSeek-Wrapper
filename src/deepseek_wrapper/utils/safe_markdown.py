@@ -3,11 +3,13 @@
 Raw HTML in the source is shown as text, links may only use http, https
 or mailto URLs (or relative ones), images are shown only from this site
 (others become links), and only a fixed set of attributes survives on the
-generated elements.
+generated elements. The finished HTML is checked once more, tag by tag, so that
+a Markdown extension that writes HTML of its own cannot add anything.
 """
 import functools
 import html
 import re
+from html.parser import HTMLParser
 
 import markdown
 from markdown.extensions import Extension
@@ -72,10 +74,66 @@ class _AttributeFilter(Treeprocessor):
                     del element.attrib[name]
 
 
+ALLOWED_TAGS = frozenset(
+    "a abbr blockquote br code dd del div dl dt em h1 h2 h3 h4 h5 h6 hr img li ol p pre s span strong sub sup "
+    "table tbody td tfoot th thead tr ul".split())
+
+
+class _FinalCheck(HTMLParser):
+    """Writes the HTML again with nothing in it but the allowed tags and attributes."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.out = []
+
+    def handle_starttag(self, tag, attrs, end=""):
+        if tag not in ALLOWED_TAGS:
+            self.out.append(html.escape(self.get_starttag_text() or ""))
+            return
+        kept = []
+        for name, value in attrs:
+            value = value or ""
+            if name == "style":
+                keep = _TEXT_ALIGN.match(value)
+            elif name == "src":
+                keep = tag == "img" and is_same_site_path(value)
+            else:
+                keep = name in ALLOWED_ATTRIBUTES and (name != "href" or is_safe_url(value))
+            if keep:
+                kept.append(f' {name}="{html.escape(value)}"')
+        self.out.append(f"<{tag}{''.join(kept)}{end}>")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs, end=" /")
+
+    def handle_endtag(self, tag):
+        self.out.append(f"</{tag}>" if tag in ALLOWED_TAGS else html.escape(f"</{tag}>"))
+
+    def handle_data(self, data):
+        self.out.append(data.replace("<", "&lt;").replace(">", "&gt;"))
+
+    def handle_entityref(self, name):
+        self.out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        self.out.append(f"&#{name};")
+    # Comments, declarations and processing instructions are left out: Markdown makes none.
+
+
+def _final_check(text: str) -> str:
+    checker = _FinalCheck()
+    checker.feed(text)
+    checker.close()
+    return "".join(checker.out)
+
+
 class _SafeHtmlExtension(Extension):
     def extendMarkdown(self, md):
         md.preprocessors.deregister("html_block", strict=False)
         md.inlinePatterns.deregister("html", strict=False)
+        # "```{.python onclick=...}" would put any attribute on the code block, past the filter below.
+        fenced = md.preprocessors["fenced_code_block"]
+        fenced.checked_for_deps, fenced.use_attr_list = True, False
         # Run last, after attr_list and the other tree processors.
         md.treeprocessors.register(_AttributeFilter(md), "safe_attributes", 0)
 
@@ -83,4 +141,4 @@ class _SafeHtmlExtension(Extension):
 @functools.lru_cache(maxsize=2048)
 def render_markdown(text: str) -> str:
     """Safe HTML for Markdown text. Cached: stored replies are rendered once, not on every page load."""
-    return markdown.markdown(text or "", extensions=["extra", "sane_lists", _SafeHtmlExtension()])
+    return _final_check(markdown.markdown(text or "", extensions=["extra", "sane_lists", _SafeHtmlExtension()]))
