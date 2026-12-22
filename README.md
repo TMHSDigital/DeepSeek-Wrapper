@@ -33,7 +33,12 @@ pip install -e ".[web]"
 
 ### Quickstart (Web UI)
 
-PowerShell:
+**Windows, with a double-click:** open the folder and double-click `DeepSeek Chat.cmd`. It finds a Python that can run the
+chat (or asks before downloading what is missing), and opens the page in your browser. Keep its window open while you
+chat; closing it stops the chat. For a desktop icon, right-click the file and choose *Show more options*, *Send to*,
+*Desktop (create shortcut)*.
+
+Or in PowerShell:
 
 ```powershell
 python -m venv .venv

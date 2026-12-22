@@ -1,0 +1,2 @@
+# cmd.exe needs Windows line endings; keep them as they are in every checkout.
+*.cmd -text whitespace=cr-at-eol

@@ -13,6 +13,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - A failed reply says what happened and what to do, and has a Try again button. A message that never reached the app goes back into the message box.
 - The page follows a new reply until you scroll up. This is now on by default.
 - Two tabs can hold two different chats.
+- `DeepSeek Chat.cmd` starts the chat on Windows with a double-click and opens it in the browser.
 
 ### Fixes
 
@@ -28,6 +29,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Internal
 
+- `conversations/`, other `.env` variants, logs, coverage output and local tool folders are ignored by git and Docker.
 - Faster start: PDF and Word support load with the first upload that needs them.
 
 ## [0.4.0] - 2026-12-13

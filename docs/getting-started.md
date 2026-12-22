@@ -52,6 +52,11 @@ Windows PowerShell quickstart to create `.env`:
 
 ## Running the chat page
 
+On Windows, double-click `DeepSeek Chat.cmd` in the project folder. It opens the chat if it already runs, picks another
+port if 8000 is taken, and stops the chat when you close its window.
+
+Anywhere, from a terminal:
+
 ```bash
 deepseek-wrapper web --open
 ```
