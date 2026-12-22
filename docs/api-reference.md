@@ -423,6 +423,10 @@ except DeepSeekAuthError as e:
 | Method | Path |
 |--------|------|
 | GET | `/` |
+| GET | `/c/{chat_id}` (open a chat) |
+| GET | `/api/conversations` |
+| DELETE | `/api/conversations` |
+| DELETE | `/api/conversations/{chat_id}` |
 | POST | `/chat` |
 | POST | `/reset` |
 | POST | `/upload` |
@@ -458,16 +462,19 @@ request. `GET /chat/stream` is not accepted (405). Requests from other sites are
 Message types:
 
 ```json
-{ "type": "user_msg_received", "message": {"role":"user","content":"...","id":"...","timestamp":"2026-12-12T10:00:00Z"} }
+{ "type": "user_msg_received", "message": {"role":"user","content":"...","id":"...","timestamp":"2026-12-12T10:00:00Z"}, "saved": true }
 { "type": "assistant_msg_start", "message": {"role":"assistant","content":"","timestamp":"..."} }
 { "type": "context_trimmed", "left_out": 12, "note": "The 12 oldest messages in this chat were not sent ..." }
 { "type": "reasoning_chunk", "chunk": "thinking text (reasoning models)" }
 { "type": "tool_call", "name": "weather" }
 { "type": "content_chunk", "chunk": "partial text" }
 { "type": "replace_content", "content": "final processed text" }
-{ "type": "complete", "message": {"role":"assistant","content":"...","timestamp":"..."}, "content_html": "<p>...</p>" }
-{ "type": "error", "error": "message" }
+{ "type": "complete", "message": {"role":"assistant","content":"...","timestamp":"..."}, "content_html": "<p>...</p>", "notes_html": "", "usage_html": "" }
+{ "type": "error", "error": "Your DeepSeek account is out of credit.", "hint": "Add credit at platform.deepseek.com, then try again." }
 ```
+
+`saved` is only there while chats are being saved; `false` means the file could not be written. `notes_html` and
+`usage_html` are what the page shows under the reply.
 
 The `complete` message can also carry `reasoning`, `tools` (`[{name, arguments, success}]`), `usage`
 (`{prompt_tokens, completion_tokens}`, plus `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens` when
@@ -475,7 +482,12 @@ DeepSeek reports how much of the prompt came from its context cache, which is bi
 of the oldest messages were not sent to the model because of `MAX_CONTEXT_TOKENS`; `context_trimmed` announces the
 same before the reply). Timestamps are ISO 8601 in
 UTC. When the client closes the stream (Stop), no `complete` is sent and the partial reply is saved with
-`stopped: true`; after an `error` event the partial reply is saved with `stopped: true` and `error`.
+`stopped: true`; after an `error` event the partial reply is saved with `stopped: true`, `error` and
+`error_hint`.
+
+Query parameters: `chat` names the chat (32 hex digits, from the page's `data-chat-id`); add `new=1` while it has no
+messages. Without `chat`, the browser's current chat is used. A chat that was deleted answers 404. `/upload`,
+`/api/export`, `/api/import` and `/reset` take the same parameters.
 
 Body fields:
 - `user_message`: the message to answer, at most 200,000 characters. Optional when the last stored message is an
@@ -488,6 +500,13 @@ Body fields:
 Errors before the stream starts (malformed body, message too long, nothing to regenerate, no message) are JSON
 responses `{"error": "..."}` with status 400, 413, 415 or 500.
 
+### Saved chats
+
+- `GET /api/conversations`: `{"available", "saving", "locked", "folder", "retention_days", "conversations"}`, where each
+  conversation is `{"id", "title", "updated", "messages"}`, newest first. `available` is false for a visitor who may not
+  use saved chats (then the list is empty), `locked` is true when `SAVE_CHATS` decides.
+- `DELETE /api/conversations/{chat_id}` and `DELETE /api/conversations`: delete one saved chat, or all, with their uploads.
+
 ### Settings and status routes
 
 State-changing routes accept only `Content-Type: application/json` (415 otherwise) and refuse requests sent from
@@ -498,11 +517,13 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
 - `POST /api/deepseek-key`: `{"api_key": "..."}`. Only while no DeepSeek key is set (409 otherwise): saves it as
   `DEEPSEEK_API_KEY` in `.env` and starts the client. Without a key the app still starts, and the page asks for one.
 - `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.
-- `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2) or
-  `max_tokens` (1 to 32768).
+- `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2),
+  `max_tokens` (1 to 32768) or `save_chats` (bool; 403 for a visitor who may not use saved chats, 409 when `SAVE_CHATS`
+  decides).
 - `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
 - `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.
-- `POST /api/import`: the list `GET /api/export?format=json` returns; replaces this browser's conversation. Only known
+- `POST /api/import`: the list `GET /api/export?format=json` returns; replaces the open chat, or starts a new one if that is
+  saved. Only known
   fields are kept (role, content, timestamp, reasoning, usage, tools, truncated, stopped, error, left_out, uploads);
   user messages get new ids; uploads whose stored file is gone are dropped. Answers
   `{"success": true, "messages": N, "missing_files": M}`, or 400 (with the first problem found and nothing changed),

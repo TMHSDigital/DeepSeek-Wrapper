@@ -10,7 +10,7 @@ A Python client for the DeepSeek API, with a chat page you run on your own machi
 
 - **Python client**: sync and async calls, streaming, retries with backoff, and tool calling.
 - **Chat page**: streamed replies with the model's reasoning, file uploads, saved system prompts, and Markdown or
-  JSON export. Conversations are kept in the server's memory and are lost when it restarts.
+  JSON export. Chats are saved on your computer and listed in the sidebar; Settings can switch that off.
 - **Terminal**: `deepseek-wrapper ask` for one question (it reads piped text), `deepseek-wrapper chat` for a session.
 - **Tools the model can call**: date and time, calculator, weather, web search, Wolfram Alpha and email. The last four
   need their own keys or account settings.

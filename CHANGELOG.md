@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Features
+
+- Saved chats: the chat page keeps your chats on this computer, lists them in the sidebar, and can reopen them after a restart. Delete one from the list, or all of them in Settings, where saving can also be switched off. Saving is on, but only for a browser on the computer that runs the app; `SAVE_CHATS`, `SAVED_CHATS_DIR` and `CHAT_RETENTION_DAYS` change that. (#75)
+- New chat page: a sidebar lists the questions in the open chat and the saved chats, and the model and prompt are chosen next to the message box. On a phone the sidebar opens from a button.
+- A failed reply says what happened and what to do, and has a Try again button. A message that never reached the app goes back into the message box.
+- The page follows a new reply until you scroll up. This is now on by default.
+- Two tabs can hold two different chats.
+
+### Fixes
+
+- The fields for tool keys in Settings can be opened again, and saving sends only the ones you changed.
+- Compact spacing, always-visible times and the letter beside your messages take effect, also after a reload.
+- "Show older messages" no longer hides them again when a new message arrives.
+- The page fits a phone: Settings, the theme button and long messages are no longer cut off.
+- Esc closes Settings.
+
+### Documentation
+
+- README and docs rewritten in plain words and checked against the code.
+
+### Internal
+
+- Faster start: PDF and Word support load with the first upload that needs them.
+
 ## [0.4.0] - 2026-12-13
 
 ### Breaking changes

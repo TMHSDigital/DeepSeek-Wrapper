@@ -34,16 +34,16 @@ No, the wrapper needs to connect to the DeepSeek API servers, which requires an 
 ## Usage
 
 ### How do I start a new conversation?
-In the web UI, click the reset icon next to Send (or choose "Reset Conversation" in the Ctrl+K command palette). Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
+In the web UI, click **New chat** in the sidebar. The chat you leave stays in the list of saved chats, unless saving is off. Programmatically, post to `/chat` with a `user_message` form field to begin a session-backed exchange.
 
 ### Can I upload files to provide context?
 Yes, with **Attach File** under the message box. The text of PDF, DOCX and plain-text files (such as .txt, .md, .csv, .json and .py) is sent with your next message. See [the full list](web-ui-guide.md#supported-file-types).
 
 ### How do I set a custom system prompt?
-In the web UI, click the settings icon and enter your system prompt in the appropriate field. In the API, include the `system_prompt` parameter in your request.
+In the web UI, open Settings and enter it under **Prompt**. In the API, include the `system_prompt` parameter in your request.
 
 ### Can I export my conversations?
-Yes: the Export button in the header (or Alt+E) downloads it as Markdown. To continue it later, choose "Export Conversation (JSON)" in the Ctrl+K palette and bring it back with Import.
+Yes: **More**, then **Export as Markdown** (or Alt+E). **Export as JSON** makes a file that **Import a JSON export** can bring back, also on another computer.
 
 ## Troubleshooting
 
@@ -59,7 +59,7 @@ Yes: the Export button in the header (or Alt+E) downloads it as Markdown. To con
 - Make sure there are no extra spaces or quotes around the key
 
 ### The AI responses are cut off
-- The reply says so when it hit the length limit. Raise **Maximum reply length** in Settings → Model (2,048 tokens by default)
+- The reply says so when it hit the length limit. Raise **Maximum reply length** in Settings, Replies (2,048 tokens by default)
 
 ### File uploads aren't working
 - Ensure the file is a [supported type](web-ui-guide.md#supported-file-types)
@@ -103,7 +103,7 @@ Outside services the app contacts:
 | Service | When | What is sent |
 |---|---|---|
 | DeepSeek API | Every reply | The chat history, the system prompt, text extracted from uploads, and tool results |
-| Google Fonts and jsDelivr | Every page load of the web UI | Your browser's IP address and usual request headers (fonts and the Markdown, sanitizer and code-highlighting scripts) |
+| jsDelivr | Every page load of the web UI | Your browser's IP address and usual request headers (the Markdown, sanitizer and code-highlighting scripts) |
 | Google Custom Search | When the web search tool runs (`SEARCH_API_KEY` set) | The search query |
 | OpenWeatherMap | When the weather tool runs (`OPENWEATHERMAP_API_KEY` set) | The location asked about |
 | Wolfram Alpha | When the Wolfram Alpha tool runs (`WOLFRAM_ALPHA_APP_ID` set) | The query |
@@ -111,11 +111,14 @@ Outside services the app contacts:
 
 What the app keeps:
 
-- **Chat history**: in the server's memory only, until New Chat or a restart.
-- **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted by New Chat or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
+- **Chats**: as plain, unencrypted files in `SAVED_CHATS_DIR` (default `./saved_chats`, which git ignores), one per chat
+  with its last 500 messages, until you delete them. Settings, Saved chats shows the folder, switches saving off and deletes them all.
+  Only a browser on the computer that runs the app sees them, unless `SAVE_CHATS=true`. That includes other people who use
+  the same computer while the app runs. With saving off, a chat is only in the server's memory, until New chat or a restart.
+- **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted with their chat, or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
 - **Settings**: keys saved from the Settings panel go to `.env`; other settings to `config.json`.
-- **Browser storage**: your avatar, system prompt and display preferences stay in the browser's local storage until you clear it; New Chat does not remove them.
-- **Tool results**: cached in the server's memory for 5 minutes (until a restart); Settings → Tools can clear them.
+- **Browser storage**: your system prompts and display preferences stay in the browser's local storage until you clear it.
+- **Tool results**: cached in the server's memory for 5 minutes (until a restart); Settings, Tools can clear them.
 - **Logs**: the app does not log message text, and messages are sent in the request body, so they do not appear in
   the web server's access log either.
 

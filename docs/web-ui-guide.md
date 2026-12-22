@@ -4,22 +4,38 @@
 
 ![The chat page](images/ui-overview.png)
 
-- **Header**: the current model (click it to change), the Prompt menu, Export, Import, Settings and the theme button
-- **Attach File**: uploads a document for the model to read
-- **Reset**: The icon next to Send starts a new conversation (the current one is discarded)
-- **Export**: Downloads the conversation as Markdown (Alt+E)
-- **Command Palette**: Press Ctrl+K to access quick actions
+- **Sidebar**: New chat, the questions in the open chat (click one to go to it), your saved chats, and Settings, the
+  light and dark switch and More (export, import, all commands)
+- **Message box**: Attach, the model, the system prompt for the next message, and Send
 
-## Starting a New Chat
+On a phone the sidebar is behind the **Chats** button at the top.
 
-1. When you first open the application, you'll see an empty chat
-2. Type your message in the input box at the bottom of the screen
-3. Press Enter or click the send button to submit your message
-4. The AI will respond in the chat area
-5. While it answers, the Send button becomes **Stop** (or press Esc); the partial reply is kept
-6. Hover the last reply for **Regenerate**, or your last message for **Edit & resend**
+## Sending a message
 
-## Chat Features
+1. Type in the message box and press Enter (Shift+Enter starts a new line)
+2. While the reply arrives, Send becomes **Stop** (or press Esc); what was written so far is kept
+3. Under the last reply is **Regenerate**; under your last message, **Edit**
+
+The page moves along with the reply until you scroll up. **Go to the latest** takes you back to the end.
+
+If a reply fails, a red box says what happened and what to do, with a **Try again** button. If your message never reached
+the app, it is put back in the message box.
+
+## Saved chats
+
+Your chats are saved on the computer that runs the app and listed in the sidebar, newest first. Click one to go on with it,
+also after a restart. Each keeps its last 500 messages. To delete one, point at it and choose **Delete** (always visible on
+a touch screen); files you attached to it are deleted too.
+
+Settings, **Saved chats** shows the folder, deletes all chats at once, and switches saving off. While it is off, a new chat
+is only kept in the server's memory, until you start another one or the app stops. Chats saved earlier stay until you
+delete them.
+
+The files are not encrypted, and the app has no login: anyone who can use this computer while the app runs can open them.
+A browser on another computer or phone gets no saved chats unless `SAVE_CHATS=true` is set; see
+[Deployment](deployment.md#environment-variables).
+
+## Chat features
 
 ### Markdown Support
 
@@ -35,29 +51,29 @@ Each code block has a copy button and shows its language.
 
 ### Long conversations
 
-Messages are grouped by day, and only the most recent ones are shown at first. Use the “Load older messages” button to reveal earlier messages. You can configure how many messages remain visible (30/50/100) in Settings → Appearance.
+Messages are grouped by day, and only the most recent ones are shown at first. **Show older messages** at the top brings back the rest. Settings, Look sets how many are shown (30, 50 or 100).
 
 The model only receives as much of a long conversation as fits in `MAX_CONTEXT_TOKENS` (64,000 by default). When older messages had to be left out, the reply says so underneath, for example "The 12 oldest messages in this chat were not sent to the model". Start a new chat, or raise `MAX_CONTEXT_TOKENS`, to change that.
 
 ### Command Palette
 
-Press Ctrl+K to open the command palette for quick actions such as toggling theme, opening Settings, exporting, or focusing the input.
+Ctrl+K opens a searchable list of everything the page can do.
 
 ### Accessibility and Motion Preferences
 
-Under Settings → Appearance you can enable Reduced Motion to disable animations, and toggle timestamps or compact density.
+Settings, Look has switches for less motion, times that are always visible, and compact spacing. The system's own
+"reduce motion" setting is followed too.
 
 ### Watching the model think
 
-While the model works, the reply shows "Thinking…", or the tool it is using. **Show details** opens its reasoning as it
-arrives. When the reply is done the reasoning stays available under the same button. To have it open every time, turn
-on "Expand thinking details by default" in Settings → Behavior.
+While the model works, the reply shows "Thinking", or the tool it is using. **Reasoning** opens what the model writes to
+itself, as it arrives and afterwards. To have it open every time, turn on "Show reasoning opened" in Settings, Replies.
 
 ### Uploading Files
 
 To provide context from a document:
 
-1. Click **Attach File** under the message box, or drop a file on the page
+1. Click **Attach** in the message box, drop a file on the page, or paste an image
 2. Pick a [supported file](#supported-file-types)
 3. Ask about it: its text is sent with your next message
 
@@ -91,46 +107,46 @@ After uploading a document, you can reference it in your messages in various way
 #### Where uploads are kept
 
 - Files are stored on the server in `UPLOAD_DIR` and served back to the page
-- They are deleted when you start a new conversation, or after `UPLOAD_RETENTION_DAYS` (30 by default)
+- They are deleted with their chat, or after `UPLOAD_RETENTION_DAYS` (30 by default)
 - The extracted text is part of the conversation and is sent to DeepSeek with your messages
 
 ## Customizing Your Experience
 
-### Profile Settings
+### Settings
 
-1. Click the settings icon in the top right corner
-2. In the modal, you can:
-   - Configure system prompts
-   - Adjust UI preferences
+Open Settings at the bottom of the sidebar.
 
-![Settings modal in DeepSeek Chat](images/settings-modal.png)
+![The Tools page of Settings](images/settings-modal.png)
 
-#### Settings and their defaults
+| Setting | What it does | Default |
+|---------|--------------|---------|
+| System prompt | Instructions sent with every message | empty (built-in assistant prompt) |
+| Model, temperature, maximum reply length | Used for every reply; shared by everyone who uses this app | `deepseek-flash`, 0.7, 2,048 tokens |
+| Follow new replies | The page scrolls along until you scroll up | on |
+| Show reasoning opened | Otherwise it is one click away | off |
+| Show only the final answer | For models that mix reasoning into the reply | off |
+| Compact spacing | Smaller gaps | off |
+| Always show message times | Otherwise they appear when you point at a message | off |
+| Reduce motion | No animations | off |
+| Messages shown when a chat opens | 30, 50 or 100 | 50 |
+| Letter or symbol beside your messages | One or two characters | none |
+| Save my chats on this computer | See [Saved chats](#saved-chats) | on |
 
-| Setting | Description | Default |
-|---------|-------------|---------|
-| System Prompt | Instructions sent with every message | empty (built-in assistant prompt) |
-| Compact density | Smaller spacing | off |
-| Show timestamps | Always show message times | off |
-| Prefer reduced motion | Minimal animations | off |
-| Visible messages in history | 30, 50 or 100 before "Load older messages" | 50 |
-| Auto-scroll during streaming (Behavior tab) | Keep the newest text in view | off |
-
-The theme (light or dark) is switched with the button in the header or Alt+T.
+The light and dark switch is next to Settings (or Alt+T).
 
 ### System Prompts
 
-1. Open Settings and enter your prompt in **System Prompt**
-2. Save; the next message uses it
+1. Open Settings and enter your prompt in **System prompt**
+2. Save settings; the next message uses it
 
 #### Saved prompts
 
-Keep several prompts and switch between them from the **Prompt** menu in the top bar. **Default** uses the built-in assistant prompt; **Custom** appears when the current prompt is not one of the saved ones. Three examples (Code reviewer, Translator, Concise answers) are included and can be deleted.
+Keep several prompts and switch between them in the list next to the model (on a phone: in Settings, Prompt). **Default prompt** uses the built-in assistant prompt; **Custom prompt** appears when the current prompt is not one of the saved ones. Three examples (Code reviewer, Translator, Concise answers) are included and can be deleted.
 
-To manage them, open Settings → General:
+To manage them, open Settings, Prompt:
 
-- **Save**: stores the text in System Prompt under the name you enter (an existing name is updated)
-- **Load**: copies a saved prompt into System Prompt, to edit or to use after Save
+- **Save prompt**: stores the text in System prompt under the name you enter (an existing name is updated)
+- **Load**: copies a saved prompt into System prompt, to edit or to use after Save settings
 - **Rename** and **Delete**: act on the prompt chosen in the list
 
 Saved prompts are kept in this browser only.
@@ -155,9 +171,9 @@ Include error handling in your examples when appropriate.
 
 ### Tool Configuration and API Keys
 
-Add the settings of the tools you want to `.env` and restart the app; `.env.example` lists them all. A tool is available
-to the model once its settings are filled in. Settings → Tools shows which tools are ready. (Its fields for entering
-keys are hidden by a known problem, so use `.env` for now.)
+In Settings, **Tools**, open a tool, enter its keys and save. The keys are written to `.env` and the tool works from the next
+message. You can also write them into `.env` yourself and restart the app; `.env.example` lists them all. To remove a key,
+delete it from `.env`.
 
 #### Available Tools
 
@@ -190,10 +206,10 @@ The model decides when a tool is needed. The tools it used are listed under the 
 
 #### Tool Status and Caching
 
-The Tools tab shows which tools are ready, whether their keys were accepted, and when each was last used.
+The Tools page of Settings shows which tools are ready and whether their keys work.
 
-Results are cached in memory so that a repeated question does not call the service again. You can clear one tool's
-cache or all of them; the next call then fetches a fresh result.
+Results are kept in memory so that a repeated question does not call the service again. **Clear stored tool results**
+empties that store; the next call then fetches a fresh result.
 
 | Setting | Default Value | Description |
 |---------|---------------|-------------|
@@ -203,15 +219,15 @@ cache or all of them; the next call then fetches a fresh result.
 
 #### Model Selection
 
-The Model tab in Settings lists the models the DeepSeek API offers (`GET /models`). Pick one and save; the header shows the active model, and the next reply uses it. If the API's list cannot be fetched, the tab shows the built-in list: `deepseek-flash` (default) and `deepseek-v4-pro`.
+The list in the message box, and Settings, Replies, show the models the DeepSeek API offers (`GET /models`). The next reply uses the one you pick. If the API's list cannot be fetched, the built-in list is shown: `deepseek-flash` (default) and `deepseek-v4-pro`.
 
 DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved choice of a retired model is replaced by `deepseek-flash`.
 
-### Conversation Management
+### Export and import
 
-- **Starting a new conversation**: Click the reset icon next to Send, or choose "Reset Conversation" in the command palette
-- **Saving a conversation**: Export it as Markdown (Alt+E); conversations are kept in the server's memory only, until you reset or the server restarts
-- **Keeping a conversation to continue later**: choose "Export Conversation (JSON)" in the command palette (Ctrl+K). Later, click **Import** in the top bar and pick that file: it replaces the current conversation, which you can then continue. Uploaded files come back only if they are still on the server.
+- **More**, **Export as Markdown** (Alt+E) saves the open chat to read or share
+- **More**, **Export as JSON** saves it so that **Import a JSON export** can bring it back, here or on another computer.
+  Uploaded files come back only if they are still on the server.
 
 ## Keyboard Shortcuts
 
@@ -219,13 +235,9 @@ DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved 
 |----------|--------|
 | `Enter` | Send your message |
 | `Shift+Enter` | New line in the input |
-| `Esc` | Stop the reply being generated, or close the upload area or command palette |
-| `Ctrl+K` | Open the command palette |
+| `Esc` | Stop the reply being generated, or close Settings, the sidebar on a phone or the list of commands |
+| `Ctrl+K` | All commands |
 | `Alt+T` | Switch between light and dark theme |
-| `Alt+E` | Export the conversation as Markdown |
-| `Alt+U` | Upload a file |
-| `Alt+S` | Focus the message input |
-
-## Mobile Usage
-
-Chatting works on a phone, but the Settings and theme buttons are off the edge of a narrow screen. Use a wider window to change settings.
+| `Alt+E` | Export the chat as Markdown |
+| `Alt+U` | Attach a file |
+| `Alt+S` | Go to the message box |

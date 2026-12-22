@@ -26,6 +26,11 @@ Keep a single worker: chat histories, the selected model, tools registered from 
 
 The web UI has no login. It only answers requests whose `Host` header is listed in `ALLOWED_HOSTS` (default `localhost,127.0.0.1`), and it refuses state-changing requests sent from other sites. Before binding to `0.0.0.0`, set `ALLOWED_HOSTS` to the host names you serve it under, set a fixed `SESSION_SECRET_KEY`, and put it behind a reverse proxy that requires authentication.
 
+Saved chats are one list for the whole app, so they are off for anyone who is not on the computer that runs it. A proxy on
+that same computer can hide this: the app notices the usual headers (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `Via`),
+but a proxy that sends none and rewrites `Host` to `127.0.0.1`, as nginx does by default, looks like a local browser.
+Set `SAVE_CHATS=false` whenever you put a proxy or tunnel in front of the app.
+
 ## Docker Deployment
 
 The repository includes a `Dockerfile` and a `docker-compose.yml`. The image runs one uvicorn worker as a
@@ -92,10 +97,13 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `SESSION_SECRET_KEY` | Secret that signs the session cookie | Random per process (sessions reset on restart) |
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
 | `SESSION_COOKIE_SECURE` | Set to `true` when the app is served over HTTPS, so the session cookie is never sent over plain HTTP | false |
-| `SESSION_MAX_AGE` | How long the session cookie (and with it the conversation) lasts, in seconds | 1209600 (14 days) |
+| `SESSION_MAX_AGE` | How long the session cookie (and with it a chat that is not saved) lasts, in seconds | 1209600 (14 days) |
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `UPLOAD_DIR` | Directory where uploaded files are stored. Use a folder for uploads only: the app serves and deletes only the files it stored there | `uploads` in the working directory |
-| `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. New Chat also deletes that conversation's uploads | 30 |
+| `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. Deleting a chat also deletes its uploads | 30 |
+| `SAVE_CHATS` | Keep chats as files. Unset: the switch in Settings decides, and only a browser on the computer that runs the app can use saved chats. `true`: every visitor's chats are saved **and every visitor can read and delete all of them**. `false`: never | unset |
+| `SAVED_CHATS_DIR` | Folder for the saved chats (plain, unencrypted files) | `saved_chats` in the working directory |
+| `CHAT_RETENTION_DAYS` | Saved chats unchanged for this many days are deleted; `0` keeps them | 0 |
 | `MAX_CONTEXT_TOKENS` | Rough token budget for the history sent with each message; the oldest messages are left out beyond it, and the reply says how many | 64000 |
 | `UPLOAD_MAX_CHARS` | Most characters of an uploaded file's text sent to the model; longer files are cut and labeled as truncated | 20000 |
 | `SEARCH_API_KEY` | API key for Web Search tool |  |
@@ -116,7 +124,7 @@ For high-traffic deployments, consider:
 
 1. Using a reverse proxy like Nginx in front of the application
 2. Implementing Redis for session storage
-3. Moving chat history and settings out of process memory first, then deploying multiple workers or instances
+3. Moving unsaved chats and settings out of process memory first, then deploying multiple workers or instances
 4. Setting up a load balancer for horizontal scaling
 
 ## Security Recommendations
