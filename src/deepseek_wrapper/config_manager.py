@@ -36,8 +36,8 @@ DEFAULT_CONFIG = {
     "save_chats": True,
 }
 
-# Largest max_tokens the web UI accepts.
-MAX_TOKENS_LIMIT = 32768
+# Largest max_tokens the web UI accepts: what the DeepSeek API allows for its current models.
+MAX_TOKENS_LIMIT = 393216
 
 # Environment variables for each setting; the first one that is set wins.
 ENV_VARS = {

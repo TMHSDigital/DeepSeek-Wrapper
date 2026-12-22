@@ -146,7 +146,7 @@ Keep several prompts and switch between them in the list next to the model (on a
 
 To manage them, open Settings, Prompt:
 
-- **Save prompt**: stores the text in System prompt under the name you enter (an existing name is updated)
+- **Save prompt** (or Enter in the name field): stores the text in System prompt under the name you enter (an existing name is updated)
 - **Load**: copies a saved prompt into System prompt, to edit or to use after Save settings
 - **Rename** and **Delete**: act on the prompt chosen in the list
 
@@ -207,7 +207,9 @@ The model decides when a tool is needed. The tools it used are listed under the 
 
 #### Tool Status and Caching
 
-The Tools page of Settings shows which tools are ready and whether their keys work.
+The Tools page of Settings shows the state of each tool. **Key saved, not tested** means the key has not been used since
+the app started or the key was saved. **Ready** means it worked, and **The key does not work** that the service refused it.
+Email says **Rehearsal only, sends nothing** until `EMAIL_DRY_RUN` is `false` in `.env`.
 
 Results are kept in memory so that a repeated question does not call the service again. **Clear stored tool results**
 empties that store; the next call then fetches a fresh result.
@@ -220,7 +222,11 @@ empties that store; the next call then fetches a fresh result.
 
 #### Model Selection
 
-The list in the message box, and Settings, Replies, show the models the DeepSeek API offers (`GET /models`). The next reply uses the one you pick. If the API's list cannot be fetched, the built-in list is shown: `deepseek-flash` (default) and `deepseek-v4-pro`.
+The list in the message box, and Settings, Replies, show the models the DeepSeek API offers (`GET /models`). The next reply uses the one you pick. If the API's list cannot be fetched, the built-in list is shown: `deepseek-flash` (default) and `deepseek-v4-pro`. If `DEEPSEEK_DEFAULT_MODEL` is set where the app is
+started, it applies again after a restart, and Settings says so.
+
+Temperature has no effect while a model reasons before it answers, which both current models do. An emptied number
+field goes back to the default. The maximum reply length can be up to 393,216 tokens, DeepSeek's own limit.
 
 DeepSeek retired `deepseek-chat` and `deepseek-reasoner` on 2026-07-24. A saved choice of a retired model is replaced by `deepseek-flash`.
 

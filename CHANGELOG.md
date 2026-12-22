@@ -28,6 +28,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - The text no longer jumps when a reply finishes or while a chat loads.
 - A question picked in the sidebar is the one marked there, also when several fit on the screen.
 - The buttons on a question no longer cover its last words in a narrow window.
+- Settings saves nothing when a value is refused. Before, part of the changes were kept although it said "Not saved".
+- An emptied temperature or reply length goes back to the default. Before, the old value stayed.
+- The maximum reply length can be up to 393,216 tokens, which is DeepSeek's limit, not 32,768.
+- "Refresh the list" of models asks DeepSeek for its list, and keeps a model you picked but did not save yet.
+- Settings says so when `DEEPSEEK_DEFAULT_MODEL` will replace the chosen model after a restart.
+- A tool is only called ready after its key has worked. Email says when it only rehearses sending.
+- Enter in the name of a prompt saves the prompt. Before, it closed Settings without saving it.
 - New chat always opens an empty chat. When clicked right after a reply, it could go on with the old one.
 
 ### Documentation

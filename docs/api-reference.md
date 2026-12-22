@@ -518,7 +518,7 @@ other sites (403). Errors are `{"success": false, "error": "..."}`.
   `DEEPSEEK_API_KEY` in `.env` and starts the client. Without a key the app still starts, and the page asks for one.
 - `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.
 - `POST /api/set-config`: `{"key": ..., "value": ...}` for `extract_answer_only` (bool), `temperature` (0 to 2),
-  `max_tokens` (1 to 32768) or `save_chats` (bool; 403 for a visitor who may not use saved chats, 409 when `SAVE_CHATS`
+  `max_tokens` (1 to 393216) or `save_chats` (bool; 403 for a visitor who may not use saved chats, 409 when `SAVE_CHATS`
   decides).
 - `POST /api/clear-caches` (optionally `?tool_name=weather`): clear tool result caches.
 - `GET /api/tool-status`, `GET /api/key-status`, `GET /api/models`, `GET /api/config`: read-only status.

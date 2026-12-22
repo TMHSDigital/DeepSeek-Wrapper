@@ -77,7 +77,7 @@ def test_generation_settings_are_saved_and_used(web_app, web_client, monkeypatch
 
 @pytest.mark.parametrize("key, value", [
     ("temperature", 3), ("temperature", -0.1), ("temperature", "0.5"), ("temperature", True),
-    ("max_tokens", 0), ("max_tokens", 100000), ("max_tokens", 1.5),
+    ("max_tokens", 0), ("max_tokens", 400000), ("max_tokens", 1.5),
 ])
 def test_generation_settings_are_range_checked(web_client, key, value):
     resp = web_client.post("/api/set-config", json={"key": key, "value": value})

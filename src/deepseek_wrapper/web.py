@@ -1817,20 +1817,24 @@ async def clear_tool_caches(request: Request, tool_name: Optional[str] = None):
         }, status_code=500)
 
 @app.get("/api/models")
-async def get_models():
-    """Get available models and current default model."""
+async def get_models(refresh: bool = Query(False)):
+    """Get available models and current default model; ``?refresh=1`` asks DeepSeek for its list again."""
     if not client:
         return no_api_key_response()
     
     try:
         # Asks the API for its model list; keep that request off the event loop.
-        available_models = await asyncio.to_thread(client.get_available_models)
+        available_models = await asyncio.to_thread(client.get_available_models, refresh)
         current_model = client.get_default_model()
         
         return JSONResponse({
             "success": True,
             "models": available_models,
-            "current_model": current_model
+            "current_model": current_model,
+            # False when DeepSeek could not be asked and this is the built-in list
+            "from_api": client.models_from_api,
+            # The environment wins again at the next start, over a model chosen in the page
+            "set_outside": bool(os.getenv("DEEPSEEK_DEFAULT_MODEL")),
         })
     except Exception as e:
         logger.error(f"Error getting models: {str(e)}", exc_info=True)
@@ -1924,9 +1928,9 @@ async def set_config(request: Request):
             )
         numeric = key in CONFIG_RANGES
         if not isinstance(value, expected_type) or (numeric and isinstance(value, bool)):
-            kind = " or ".join(t.__name__ for t in expected_type)
+            kind = {(bool,): "true or false", (int,): "a whole number"}.get(expected_type, "a number")
             return JSONResponse(
-                {"success": False, "error": f"Setting '{key}' must be a {kind}"},
+                {"success": False, "error": f"Setting '{key}' must be {kind}"},
                 status_code=400
             )
         if numeric and not CONFIG_RANGES[key][0] <= value <= CONFIG_RANGES[key][1]:

@@ -130,6 +130,10 @@ class EmailTool(Tool[Dict[str, Any]]):
         self.templates = {}
         self._load_templates()
         
+    def get_status(self) -> Dict[str, Any]:
+        """The tool's status, with whether it only rehearses sending."""
+        return {**super().get_status(), "dry_run": is_dry_run()}
+
     def _load_templates(self):
         """Load email templates from the template directory."""
         if self.template_dir and os.path.exists(self.template_dir):

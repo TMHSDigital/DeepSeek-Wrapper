@@ -89,6 +89,13 @@
         say(existing === -1 ? `Saved "${name}".` : `Updated "${name}".`);
     });
 
+    // Enter in the name field saves the prompt, not the whole Settings form.
+    nameInput?.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        byId('preset-save').click();
+    });
+
     byId('preset-load')?.addEventListener('click', () => {
         const chosen = presets()[selectedIndex()];
         if (!chosen) return say('Choose a saved prompt first.');

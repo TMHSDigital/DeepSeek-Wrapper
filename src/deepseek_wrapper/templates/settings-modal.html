@@ -41,16 +41,17 @@
                 <fieldset>
                     <legend>Model</legend>
                     <div id="model-selection-container">Loading models</div>
+                    <p id="model-set-outside" hidden>DEEPSEEK_DEFAULT_MODEL is set where the app is started. A model chosen here is used until the app restarts.</p>
                     <button type="button" id="refresh-models">Refresh the list</button>
                 </fieldset>
                 <div class="field-pair">
                 <label class="field">Temperature (0 to 2)
                     <input type="number" id="model-temperature" min="0" max="2" step="0.1" placeholder="0.7">
-                    <small>Lower is more focused, higher more varied. Reasoning models ignore it.</small>
+                    <small>Lower is more focused, higher more varied. It has no effect while the model reasons before it answers, which both current DeepSeek models do.</small>
                 </label>
                 <label class="field">Maximum reply length (tokens)
-                    <input type="number" id="model-max-tokens" min="1" max="32768" step="1" placeholder="2048">
-                    <small>2,000 tokens are roughly 1,500 English words.</small>
+                    <input type="number" id="model-max-tokens" min="1" max="393216" step="1" placeholder="2048">
+                    <small>2,000 tokens are roughly 1,500 English words. The reasoning may count too.</small>
                 </label>
                 </div>
                 <label class="check"><input type="checkbox" id="behavior-auto-scroll">
@@ -114,7 +115,7 @@
                         <small>Mail is only sent when EMAIL_DRY_RUN is false in .env. Until then it is a rehearsal.</small></label>
                 </details>
                 <div class="preset-row">
-                    <button type="button" id="refresh-tool-status">Check again</button>
+                    <button type="button" id="refresh-tool-status">Refresh status</button>
                     <button type="button" id="clear-tool-caches">Clear stored tool results</button>
                 </div>
                 <small id="tool-status-note" role="status"></small>

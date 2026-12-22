@@ -178,6 +178,7 @@ class DeepSeekClient:
         self._async_client = httpx.AsyncClient(timeout=self.config.timeout, verify=tls)
         self._tool_registry = ToolRegistry()
         self._models_cache: Optional[Tuple[float, List[str]]] = None
+        self.models_from_api = False  # whether the last model list came from the API
 
     @property
     def _headers(self) -> Dict[str, str]:
@@ -919,17 +920,20 @@ class DeepSeekClient:
             raise DeepSeekAPIError("The model list from the API was empty.")
         return models
 
-    def get_available_models(self) -> List[str]:
+    def get_available_models(self, refresh: bool = False) -> List[str]:
         """Get the models the API serves, falling back to the built-in list.
 
         The API's list is cached for MODEL_LIST_TTL seconds; after a failure
         the built-in list is used for MODEL_LIST_RETRY_AFTER seconds.
 
+        Args:
+            refresh: Ask the API now, whatever is cached.
+
         Returns:
             List of available model names
         """
         now = time.monotonic()
-        if self._models_cache and now - self._models_cache[0] < self.MODEL_LIST_TTL:
+        if not refresh and self._models_cache and now - self._models_cache[0] < self.MODEL_LIST_TTL:
             return list(self._models_cache[1])
         try:
             models = self._fetch_models()
@@ -937,8 +941,10 @@ class DeepSeekClient:
             logger.warning("Could not get the model list from the API (%s); using the built-in list",
                            describe_error(e))
             fallback = self.config.get_available_models()
+            self.models_from_api = False
             # Cache the fallback briefly so a down API does not slow every request.
             self._models_cache = (now - self.MODEL_LIST_TTL + self.MODEL_LIST_RETRY_AFTER, fallback)
             return list(fallback)
         self._models_cache = (now, models)
+        self.models_from_api = True
         return list(models)

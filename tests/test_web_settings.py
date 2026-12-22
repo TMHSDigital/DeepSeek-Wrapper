@@ -353,7 +353,7 @@ def test_settings_modal_reports_failed_saves(web_client):
     script = web_client.get("/static/settings-modal.js").text
     save = script[script.index("window.saveSettingsModal"):script.index("// Save API keys")]
     assert "showToast('Not saved: '" in save
-    assert save.index("if (errors.length)") < save.index("showToast('Settings saved successfully')")
+    assert save.index("} catch (error) {") < save.index("showToast('Settings saved successfully')")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows read-only attribute")

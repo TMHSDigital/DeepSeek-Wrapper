@@ -830,3 +830,59 @@ def test_the_text_does_not_move_when_a_reply_finishes(page, web_app, monkeypatch
     page.wait_for_function("document.getElementById('send-btn').dataset.streaming === 'false'")
 
     assert page.locator(".msg-row.assistant .content p").bounding_box() == writing
+
+
+def test_nothing_is_saved_when_one_value_is_refused(page, web_app):
+    """Settings said "Not saved" but had already stored the other changes."""
+    open_settings(page, "model")
+    page.wait_for_function("document.getElementById('model-max-tokens').value !== ''")
+    page.fill("#model-temperature", "1.5")
+    page.fill("#model-max-tokens", "999999")
+    page.evaluate("switchTab('appearance')")
+    page.check("#appearance-compact-density")
+    page.click("#settings-form footer .main")
+    page.wait_for_selector(".toast.error")
+
+    assert "whole number from 1 to 393,216" in page.inner_text(".toast.error")
+    assert page.evaluate("getPref('ds_compact_density')") is False
+    assert web_app.load_config()["temperature"] == 0.7
+    assert page.evaluate("document.getElementById('settings-modal').open")
+
+
+def test_an_emptied_number_goes_back_to_the_default(page, web_app):
+    web_app.update_config("temperature", 1.5)
+    open_settings(page, "model")
+    page.wait_for_function("document.getElementById('model-temperature').value === '1.5'")
+    page.fill("#model-temperature", "")
+    save_settings(page)
+    assert web_app.load_config()["temperature"] == 0.7
+
+
+def test_refreshing_the_models_keeps_an_unsaved_choice(page, web_app, monkeypatch):
+    monkeypatch.setattr(web_app.client, "_fetch_models", lambda: ["deepseek-flash", "deepseek-v4-pro", "deepseek-next"])
+    open_settings(page, "model")
+    current = web_app.client.get_default_model()
+    page.locator(f"#model-selection-container input:not([value='{current}'])").first.check()
+    chosen = page.input_value("#model-selection-container input:checked")
+    page.click("#refresh-models")
+    page.wait_for_selector("#model-selection-container input[value='deepseek-next']")
+    assert page.input_value("#model-selection-container input:checked") == chosen
+    monkeypatch.setattr(web_app.client, "_models_cache", None)
+
+
+def test_a_key_nobody_tested_is_not_called_ready(page):
+    label = lambda tool: page.evaluate("t => TOOL_STATES[toolState(t)]", tool)
+    assert label(None) == "Not set up"
+    assert label({"status": "ready", "api_key_validated": False}) == "Key saved, not tested"
+    assert label({"status": "ready", "api_key_validated": True}) == "Ready"
+    assert label({"status": "error", "api_key_validated": True}) == "The key does not work"
+    assert label({"status": "ready", "dry_run": True}) == "Rehearsal only, sends nothing"
+
+
+def test_enter_in_the_name_of_a_prompt_saves_the_prompt(page):
+    open_settings(page, "general")
+    page.fill("#settings-system-prompt", "Answer in rhyme.")
+    page.fill("#preset-name", "Poet")
+    page.press("#preset-name", "Enter")
+    assert "Poet" in page.evaluate("getPref('ds_prompt_presets').map(p => p.name)")
+    assert page.evaluate("document.getElementById('settings-modal').open")

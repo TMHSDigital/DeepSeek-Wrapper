@@ -53,7 +53,11 @@ document.addEventListener('DOMContentLoaded', function() {
     modal.addEventListener('mousedown', event => { if (event.target === modal) closeSettingsModal(); });
 
     document.getElementById('refresh-models').addEventListener('click', async () => {
-        if (await loadModelOptions()) showToast('Model list refreshed');
+        const chosen = document.querySelector('#model-selection-container input:checked')?.value;
+        const data = await loadModelOptions({ refresh: true, chosen });
+        if (!data) return;
+        if (data.from_api) showToast('Model list refreshed');
+        else showToast('DeepSeek did not send its list, so this is the built-in one.', 'error');
     });
     document.getElementById('refresh-tool-status').addEventListener('click', loadToolStatus);
     document.getElementById('clear-tool-caches').addEventListener('click', clearToolCaches);
@@ -77,9 +81,28 @@ window.closeSettingsModal = function() {
     document.getElementById('settings-modal').close();
 };
 
+// Save everything or, as far as possible, nothing: the fields are checked first,
+// and what the server may refuse goes before the preferences kept in this browser.
 window.saveSettingsModal = async function() {
-    const errors = [];
-    if (await saveModelSelection() === false) errors.push('the model could not be changed');
+    const numbers = [];
+    try {
+        for (const [id, key, name] of [['model-temperature', 'temperature', 'Temperature'],
+                                       ['model-max-tokens', 'max_tokens', 'Maximum reply length']]) {
+            if (key in savedConfig) numbers.push([key, readNumber(document.getElementById(id), name)]);
+        }
+        await saveApiKeys(changedApiKeys());
+        for (const [key, value] of numbers) await saveConfig(key, value);
+        if ('extract_answer_only' in savedConfig) {
+            await saveConfig('extract_answer_only', document.getElementById('extract-answer-only').checked);
+        }
+        const saveChats = document.getElementById('save-chats');
+        if ('save_chats' in savedConfig && !saveChats.disabled) await saveConfig('save_chats', saveChats.checked);
+        if (await saveModelSelection() === false) throw new Error('the model could not be changed');
+    } catch (error) {
+        // Keep the dialog open so the user can correct the value.
+        showToast('Not saved: ' + error.message, 'error');
+        return;
+    }
 
     for (const [id, key] of Object.entries(PREF_FIELDS)) {
         const field = document.getElementById(id);
@@ -87,50 +110,43 @@ window.saveSettingsModal = async function() {
     }
     applyAppearance();
     document.dispatchEvent(new Event('ds:settings-saved'));
-
-    // Server settings: send what changed, and collect errors so the user hears what was not saved.
-    async function setConfig(key, value) {
-        if (savedConfig[key] === value) return;
-        try {
-            const response = await fetch('/api/set-config', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({key: key, value: value})
-            });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) savedConfig[key] = value;
-            else errors.push(data.error || ('could not save ' + key));
-        } catch (error) {
-            errors.push('could not save ' + key + ' (the app did not answer)');
-        }
-    }
-    if ('extract_answer_only' in savedConfig) {
-        await setConfig('extract_answer_only', document.getElementById('extract-answer-only').checked);
-    }
-    const saveChats = document.getElementById('save-chats');
-    if ('save_chats' in savedConfig && !saveChats.disabled) await setConfig('save_chats', saveChats.checked);
-    for (const [id, key, name] of [['model-temperature', 'temperature', 'Temperature'],
-                                   ['model-max-tokens', 'max_tokens', 'Maximum reply length']]) {
-        const field = document.getElementById(id);
-        if (field.value === '' && !field.validity.badInput) continue;  // left as it is
-        const value = Number(field.value);
-        if (field.validity.badInput || Number.isNaN(value)) errors.push(name + ' must be a number');
-        else await setConfig(key, value);
-    }
-
-    const keysSaved = await saveApiKeys();
-    if (keysSaved !== true) errors.push(keysSaved);
     if (typeof refreshSavedChats === 'function') refreshSavedChats();
-
-    if (errors.length) {
-        // Keep the dialog open so the user can correct the value.
-        showToast('Not saved: ' + errors.join('; '), 'error');
-        return;
-    }
 
     closeSettingsModal();
     showToast('Settings saved successfully');
 };
+
+// The number in a field; an emptied field means the default, which is its placeholder.
+function readNumber(field, name) {
+    const value = Number(field.value === '' && !field.validity.badInput ? field.placeholder : field.value || NaN);
+    const whole = field.step === '1';
+    if (Number.isNaN(value) || value < field.min || value > field.max || (whole && !Number.isInteger(value))) {
+        throw new Error(`${name} must be a ${whole ? 'whole ' : ''}number from ${field.min} to ${Number(field.max).toLocaleString('en-US')}`);
+    }
+    return value;
+}
+
+async function postJson(url, body, failure) {
+    let data;
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body)
+        });
+        data = await response.json();
+    } catch (error) {
+        throw new Error(failure + ' (the app did not answer)');
+    }
+    if (!data.success) throw new Error(data.error || failure);
+}
+
+// A server setting, if it changed.
+async function saveConfig(key, value) {
+    if (savedConfig[key] === value) return;
+    await postJson('/api/set-config', { key, value }, 'could not save ' + key);
+    savedConfig[key] = value;
+}
 
 function loadSettings() {
     for (const [id, key] of Object.entries(PREF_FIELDS)) {
@@ -169,26 +185,21 @@ function loadSettings() {
 }
 
 // Save API keys: only the fields that were changed.
-async function saveApiKeys() {
+function changedApiKeys() {
     const apiKeys = {};
     for (const [id, key] of Object.entries(TOOL_FIELDS)) {
         const field = document.getElementById(id);
         const value = field.value.trim();
         if (value === field.defaultValue) continue;
-        if (!value) return `to remove ${key}, delete it from the .env file`;
+        if (!value) throw new Error(`to remove ${key}, delete it from the .env file`);
         apiKeys[key] = value;
     }
-    if (!Object.keys(apiKeys).length) return true;
-    try {
-        const response = await fetch('/save_api_keys', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(apiKeys)
-        });
-        const data = await response.json();
-        return data.success ? true : (data.error || 'the tool settings could not be saved');
-    } catch (error) {
-        return 'the tool settings could not be saved (the app did not answer)';
+    return apiKeys;
+}
+
+async function saveApiKeys(apiKeys) {
+    if (Object.keys(apiKeys).length) {
+        await postJson('/save_api_keys', apiKeys, 'the tool settings could not be saved');
     }
 }
 
@@ -214,11 +225,27 @@ function showToast(message, type = 'success') {
 
 // Tools: one row each, with its state
 
+const TOOL_STATES = {
+    ready: 'Ready',
+    untested: 'Key saved, not tested',
+    rehearsal: 'Rehearsal only, sends nothing',
+    error: 'The key does not work',
+    not_configured: 'Not set up',
+};
+
+// The server calls a tool ready once its keys are filled in. Only a key that was used is known to work.
+function toolState(tool) {
+    if (!tool) return 'not_configured';
+    if (tool.status !== 'ready') return tool.status;
+    if (tool.dry_run) return 'rehearsal';
+    return tool.api_key_validated ? 'ready' : 'untested';
+}
+
 function setToolState(name, state) {
     const label = document.querySelector(`.tool[data-tool="${name}"] .tool-state`);
     if (!label) return;
     label.className = 'tool-state ' + state;
-    label.textContent = { ready: 'Ready', error: 'The key does not work', not_configured: 'Not set up' }[state] || state;
+    label.textContent = TOOL_STATES[state] || state;
 }
 
 async function loadToolStatus() {
@@ -227,10 +254,7 @@ async function loadToolStatus() {
     try {
         const data = await (await fetch('/api/tool-status')).json();
         if (!data.success) throw new Error(data.error || 'The tools could not be checked.');
-        names.forEach(name => {
-            const tool = data.tools.find(t => t.name === name);
-            setToolState(name, tool ? tool.status : 'not_configured');
-        });
+        names.forEach(name => setToolState(name, toolState(data.tools.find(t => t.name === name))));
         const stored = data.cache_stats.total_entries;
         note.textContent = stored ? `${stored} tool ${stored === 1 ? 'result is' : 'results are'} stored for reuse.` : '';
         document.getElementById('clear-tool-caches').disabled = !stored;
@@ -331,16 +355,19 @@ function modelDescription(model) {
     return 'Offered by the DeepSeek API.';
 }
 
-async function loadModelOptions() {
+// Fill the list of models. After a refresh, a choice that is not saved yet stays chosen.
+async function loadModelOptions({ refresh = false, chosen } = {}) {
     const container = document.getElementById('model-selection-container');
     try {
-        const data = await (await fetch('/api/models')).json();
+        const data = await (await fetch('/api/models' + (refresh ? '?refresh=1' : ''))).json();
         if (!data.success) {
             container.textContent = data.error || 'The models could not be loaded.';
             return false;
         }
         availableModels = data.models;
         currentModel = data.current_model;
+        if (!availableModels.includes(chosen)) chosen = currentModel;
+        document.getElementById('model-set-outside').hidden = !data.set_outside;
         container.replaceChildren(...availableModels.map(model => {
             const modelElement = document.createElement('label');
             modelElement.className = 'model-option';
@@ -351,10 +378,10 @@ async function loadModelOptions() {
             modelElement.querySelector('small').textContent = modelDescription(model);
             const input = modelElement.querySelector('input');
             input.value = model;
-            input.checked = model === currentModel;
+            input.checked = model === chosen;
             return modelElement;
         }));
-        return true;
+        return data;
     } catch (error) {
         container.textContent = 'The models could not be loaded: the app did not answer.';
         return false;
