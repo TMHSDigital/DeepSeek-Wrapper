@@ -194,16 +194,22 @@ def save_chats_env():
     return None if not value else value in ("1", "true", "yes", "on")
 
 
+# Headers a reverse proxy adds: the visitor may be anywhere, even if the proxy is local.
+PROXY_HEADERS = ("forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip")
+
+
 def can_use_saved_chats(request: Request) -> bool:
     """Whether this visitor may see the saved chats, which are one list for the whole app.
 
     There are no user accounts, so by default that is only someone on this
     computer: the app answers to local names only and the request comes from
-    a loopback address. SAVE_CHATS=true opens the list to every visitor.
+    a loopback address, not through a proxy. SAVE_CHATS=true opens the list to every visitor.
     """
     if save_chats_env():
         return True
     if not set(allowed_hosts()) <= LOCAL_HOSTS or request.client is None:
+        return False
+    if any(name in request.headers for name in PROXY_HEADERS):
         return False
     try:
         return ipaddress.ip_address(request.client.host).is_loopback
@@ -706,19 +712,11 @@ def render_history(history):
             msg["content_html"] = render_markdown(msg["content"])
             if msg.get("reasoning"):
                 msg["reasoning_html"] = html.escape(msg["reasoning"])
-            if msg.get("tools"):
-                msg["content_html"] += tools_used_html(msg["tools"])
-            if msg.get("usage"):
-                msg["content_html"] += usage_html(msg["usage"])
-            if msg.get("error"):
-                msg["content_html"] += error_html(msg["error"], msg.get("error_hint"))
-            elif msg.get("stopped"):
-                msg["content_html"] += '<p class="stopped-note"><em>Stopped</em></p>'
-            elif msg.get("truncated"):
-                msg["content_html"] += f'<p class="stopped-note"><em>{TRUNCATED_NOTE}</em></p>'
-            if msg.get("left_out"):
-                msg["content_html"] += (f'<p class="stopped-note context-note"><em>'
-                                        f'{html.escape(context_note(msg["left_out"]))}</em></p>')
+            msg["notes_html"], msg["usage_html"] = notes_html(msg), usage_html(msg.get("usage"))
+        elif msg.get("upload_text"):
+            title = html.escape(msg["content"].split("\n", 1)[0].strip("[]").removeprefix("File: "))
+            msg["content_html"] = (f'<details class="file-text"><summary>Text of {title} for the model</summary>'
+                                   f'<div>{html.escape(msg["content"])}</div></details>')
         else:
             msg["content_html"] = html.escape(msg["content"] or "")
         rendered.append(msg)
@@ -734,6 +732,22 @@ def error_html(error, hint=None):
     return (f'<div class="problem"><strong>{html.escape(error)}</strong>'
             + (f'<p>{html.escape(hint)}</p>' if hint else "")
             + '<button type="button" class="retry-btn">Try again</button></div>')
+
+
+def notes_html(msg):
+    """What is shown under a reply's text: tools used, why it ended early, messages left out."""
+    notes = []
+    if msg.get("tools"):
+        notes.append(tools_used_html(msg["tools"]))
+    if msg.get("error"):
+        notes.append(error_html(msg["error"], msg.get("error_hint")))
+    elif msg.get("stopped"):
+        notes.append('<p class="stopped-note">Stopped</p>')
+    elif msg.get("truncated"):
+        notes.append(f'<p class="stopped-note">{TRUNCATED_NOTE}</p>')
+    if msg.get("left_out"):
+        notes.append(f'<p class="context-note">{html.escape(context_note(msg["left_out"]))}</p>')
+    return "".join(notes)
 
 
 def tools_used_html(tools):
@@ -754,6 +768,8 @@ def usage_text(usage):
 
 
 def usage_html(usage):
+    if not usage:
+        return ""
     return '<p class="usage-note">' + html.escape(usage_text(usage)) + '</p>'
 
 
@@ -1365,7 +1381,9 @@ async def open_chat_stream(request: Request, body: ChatStreamRequest):
                 if not stopped:
                     # Send the server's rendering so the reply looks the same after a reload.
                     content_html = await asyncio.to_thread(render_markdown, complete_msg["content"])
-                    yield f"data: {json.dumps({'type': 'complete', 'message': complete_msg, 'content_html': content_html})}\n\n"
+                    done = {"type": "complete", "message": complete_msg, "content_html": content_html,
+                            "notes_html": notes_html(complete_msg), "usage_html": usage_html(usage)}
+                    yield f"data: {json.dumps(done)}\n\n"
             except Exception as e:
                 error, hint = explain_error(e)
                 logger.error("chat_stream: error while streaming the reply: %s", e, exc_info=True)
@@ -1653,11 +1671,13 @@ async def healthz(deep: bool = Query(False)):
 async def get_api_key_status():
     """Check which API keys are set in the environment variables."""
     status = {
-        # Just check if keys exist, don't return the actual values
+        # For keys and passwords only whether they are set, never the value
         "DEEPSEEK_API_KEY": client is not None,
         "SEARCH_API_KEY": bool(os.getenv("SEARCH_API_KEY")),
         "OPENWEATHERMAP_API_KEY": bool(os.getenv("OPENWEATHERMAP_API_KEY")),
+        "SEARCH_ENGINE_ID": os.getenv("SEARCH_ENGINE_ID", ""),
         "EMAIL_SMTP_SERVER": os.getenv("EMAIL_SMTP_SERVER", ""),
+        "EMAIL_SMTP_PORT": os.getenv("EMAIL_SMTP_PORT", ""),
         "EMAIL_USERNAME": os.getenv("EMAIL_USERNAME", ""),
         "EMAIL_PASSWORD": bool(os.getenv("EMAIL_PASSWORD")),
         "WOLFRAM_ALPHA_APP_ID": bool(os.getenv("WOLFRAM_ALPHA_APP_ID"))

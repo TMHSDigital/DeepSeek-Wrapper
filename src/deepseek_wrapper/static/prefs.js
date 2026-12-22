@@ -3,17 +3,16 @@
 // instead of calling localStorage directly, so every script agrees on the defaults.
 const PREFERENCES = {
     theme: { type: 'string', default: () => (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') },
-    ds_avatar: { type: 'string', default: 'U' },
+    // Shown beside the reader's own messages; empty shows nothing.
+    ds_badge: { type: 'string', default: '' },
     // Empty means the server's own default system prompt.
     ds_system_prompt: { type: 'string', default: '' },
-    ds_extract_answer_only: { type: 'bool', default: false },
     ds_compact_density: { type: 'bool', default: false },
     ds_show_timestamps: { type: 'bool', default: false },
     ds_reduced_motion: { type: 'bool', default: false },
     ds_history_window: { type: 'int', default: 50 },
-    ds_auto_scroll: { type: 'bool', default: false },
+    ds_follow_replies: { type: 'bool', default: true },
     ds_details_default: { type: 'bool', default: false },
-    ds_help_seen: { type: 'bool', default: false },
     // Saved system prompts: a list of {name, prompt}. The examples can be deleted.
     ds_prompt_presets: { type: 'json', default: () => [
         { name: 'Code reviewer', prompt: 'You are a careful senior code reviewer. Point out bugs, risky edge cases and unclear code first, then smaller style issues. Quote the lines you mean and suggest concrete fixes.' },
@@ -60,3 +59,17 @@ function setPref(key, value) {
         else localStorage.setItem(key, stored);
     } catch (e) { /* storage blocked */ }
 }
+
+// Put the saved look on the page. Runs here, in <head>, so that the page is
+// never drawn in the wrong colours first, and again whenever Settings change.
+function applyAppearance() {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', getPref('theme') === 'dark' ? 'dark' : 'light');
+    root.toggleAttribute('data-compact', getPref('ds_compact_density'));
+    root.toggleAttribute('data-show-timestamps', getPref('ds_show_timestamps'));
+    root.toggleAttribute('data-reduced-motion', getPref('ds_reduced_motion'));
+    const avatar = getPref('ds_badge').trim();
+    root.toggleAttribute('data-avatar', avatar !== '');
+    root.style.setProperty('--avatar', JSON.stringify(avatar));
+}
+applyAppearance();

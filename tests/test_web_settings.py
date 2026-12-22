@@ -321,7 +321,7 @@ def test_settings_modal_can_save_every_tool_setting(web_client):
         assert f'id="{field}"' in page
     script = web_client.get("/static/settings-modal.js").text
     for key in ("SEARCH_ENGINE_ID", "WOLFRAM_ALPHA_APP_ID", "EMAIL_SMTP_PORT"):
-        assert f"apiKeys.{key} =" in script
+        assert f"'{key}'" in script
     # The old per-tool switches only hid the input panel; they are gone.
     assert "tool-toggle" not in page and "tool-toggle" not in script
 

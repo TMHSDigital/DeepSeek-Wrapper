@@ -73,7 +73,7 @@ def live_server(web_app, monkeypatch):
 def page(live_server):
     with sync_api.sync_playwright() as p:
         browser = _launch(p)
-        pg = browser.new_page()
+        pg = browser.new_context().new_page()
         pg.errors = []
         pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
         pg.goto(live_server + "/")
@@ -115,7 +115,7 @@ def test_settings_modal_opens_and_lists_models(page):
 
 
 def test_choosing_a_model_in_settings_switches_the_model(page, web_app):
-    """#1: the model picked in Settings is used and shown in the header."""
+    """#1: the model picked in Settings is used and shown next to the message box."""
     page.click("#settings-btn")
     page.wait_for_selector("#settings-modal.show", timeout=5000)
     page.wait_for_selector("#model-selection-container .model-option", state="attached", timeout=5000)
@@ -130,7 +130,7 @@ def test_choosing_a_model_in_settings_switches_the_model(page, web_app):
         page.evaluate("() => window.saveSettingsModal()")
 
         page.wait_for_function(
-            "name => document.getElementById('current-model-indicator').textContent.includes(name)",
+            "name => document.getElementById('model-picker').value === name",
             arg=other, timeout=5000,
         )
         assert web_app.client.get_default_model() == other
@@ -143,14 +143,14 @@ def test_settings_modal_shows_saved_preferences(page):
     """#31: opening Settings threw before the saved preferences were filled in."""
     page.evaluate(
         "() => { localStorage.setItem('ds_history_window', '100');"
-        " localStorage.setItem('ds_auto_scroll', 'true');"
+        " localStorage.setItem('ds_follow_replies', 'false');"
         " localStorage.setItem('ds_details_default', 'true'); }"
     )
     page.click("#settings-btn")
     page.wait_for_selector("#settings-modal.show", timeout=5000)
 
     assert page.input_value("#appearance-history-window") == "100"
-    assert page.is_checked("#behavior-auto-scroll")
+    assert not page.is_checked("#behavior-auto-scroll")
     assert page.is_checked("#behavior-details-default")
     assert page.errors == []
 
@@ -167,11 +167,11 @@ def test_preferences_share_one_set_of_defaults(page):
     stored = page.evaluate("""() => ({
         prompt: localStorage.getItem('ds_system_prompt'),
         window: localStorage.getItem('ds_history_window'),
-        defaults: [getPref('ds_system_prompt'), getPref('ds_avatar'), getPref('ds_history_window')],
+        defaults: [getPref('ds_system_prompt'), getPref('ds_follow_replies'), getPref('ds_history_window')],
     })""")
     assert stored["prompt"] is None
     assert stored["window"] == "50"
-    assert stored["defaults"] == ["", "U", 50]
+    assert stored["defaults"] == ["", True, 50]
     assert page.errors == []
 
 
@@ -274,10 +274,10 @@ def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "hello")
         pg.click("#send-btn")
-        pg.wait_for_selector("#chat-history .stopped-note", timeout=15000)
+        pg.wait_for_selector("#chat-history .problem", timeout=15000)
         bubble = pg.locator("#chat-history .msg-row").last
         text = bubble.inner_text()
-        bars = bubble.locator(".thinking-bar").count()
+        bars = bubble.locator(".live-status").count()
         browser.close()
 
     assert "Partial answer" in text and "upstream down" in text
@@ -332,7 +332,7 @@ def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkey
             .filter(s => getComputedStyle(s).display !== 'none')
             .filter(s => { let el = s.nextElementSibling;
                 while (el && !el.classList.contains('date-separator')) {
-                    if (el.classList.contains('msg-row') && el.style.display !== 'none') return false;
+                    if (el.classList.contains('msg-row') && !el.hidden) return false;
                     el = el.nextElementSibling; }
                 return true; }).length""")
         visible = pg.locator("#chat-history .date-separator:visible").count()
@@ -384,7 +384,7 @@ def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_
 
         # The built-in examples are offered; "Default" is selected.
         options = pg.locator("#prompt-picker option").all_inner_texts()
-        assert options[0] == "Default" and "Code reviewer" in options
+        assert options[0] == "Default prompt" and "Code reviewer" in options
         assert pg.input_value("#prompt-picker") == ""
 
         # Save a new prompt in Settings.
@@ -396,7 +396,7 @@ def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_
         assert "Pirate" in pg.locator("#preset-list option").all_inner_texts()
         pg.evaluate("() => window.closeSettingsModal && window.closeSettingsModal()")
 
-        # Pick it from the top bar and send: the server gets it as the system prompt.
+        # Pick it next to the message box and send: the server gets it as the system prompt.
         pg.select_option("#prompt-picker", label="Pirate")
         pg.fill("#user_message", "hello")
         pg.click("#send-btn")
@@ -405,7 +405,7 @@ def test_saved_prompts_can_be_saved_picked_renamed_and_deleted(live_server, web_
         assert seen[-1].startswith("Answer like a pirate.")
 
         # Back to Default: no custom prompt is sent.
-        pg.select_option("#prompt-picker", label="Default")
+        pg.select_option("#prompt-picker", label="Default prompt")
         assert pg.evaluate("() => localStorage.getItem('ds_system_prompt')") is None
 
         # Rename and delete in Settings; the changes survive a reload.
@@ -490,3 +490,286 @@ def test_stop_button_stops_a_reply_while_the_message_box_is_empty(page, web_app,
     assert page.get_attribute("#send-btn", "aria-label") == "Send message"
     assert finished == []
     assert page.errors == []
+
+
+def ask(page, text):
+    page.fill("#user_message", text)
+    page.click("#send-btn")
+    page.wait_for_function(
+        "text => [...document.querySelectorAll('.msg-row.user .content')].some(c => c.innerText === text)",
+        arg=text, timeout=15000)
+    page.wait_for_function("() => !window.__activeStream", timeout=15000)
+
+
+def questions(page):
+    return page.locator("#question-list button").all_inner_texts()
+
+
+def wait_for_text(page, text):
+    page.wait_for_function("t => document.getElementById('chat-history').innerText.includes(t)",
+                           arg=text, timeout=15000)
+
+
+def open_settings(page, tab):
+    page.click("#settings-btn")
+    page.click(f".modal-tab-btn[data-tab='{tab}']")
+
+
+def save_settings(page):
+    page.click("#settings-form button[type=submit]")
+    page.wait_for_selector("#settings-modal", state="hidden")
+
+
+def test_the_chat_sits_beside_the_sidebar_and_fills_the_window(page):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    chat = page.locator("#page").bounding_box()
+    rail = page.locator("#sidebar").bounding_box()
+
+    assert (rail["x"], rail["width"]) == (0, 280)
+    assert (chat["x"], chat["y"], chat["width"], chat["height"]) == (280, 0, 1000, 800)
+    assert page.is_visible("#send-btn")
+
+
+def test_on_a_phone_the_sidebar_waits_behind_a_button(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    ask(page, "hello " + "averylongword" * 12)
+
+    assert page.locator("#page").bounding_box()["width"] == 390
+    assert page.evaluate("document.documentElement.scrollWidth") == 390
+    assert page.locator("#user_message").bounding_box()["width"] > 300
+    assert not page.is_visible("#settings-btn")
+
+    page.click("#sidebar-open")
+    page.wait_for_selector("#settings-btn", state="visible")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#settings-btn", state="hidden")
+    assert page.evaluate("document.activeElement.id") == "sidebar-open"
+
+    page.click("#sidebar-open")
+    page.click("#question-list button")
+    page.wait_for_selector("#settings-btn", state="hidden")
+    assert page.errors == []
+
+
+def test_saved_chats_are_listed_reopened_and_deleted(page, web_app, monkeypatch):
+    """#75"""
+    ask(page, "first question")
+    ask(page, "second question")
+    assert questions(page) == ["first question", "second question"]
+    address = page.evaluate("location.pathname")
+    assert address.startswith("/c/")
+
+    page.click(".new-chat")
+    page.wait_for_selector(".empty-chat")
+    ask(page, "another chat")
+    page.wait_for_function("() => document.querySelectorAll('#saved-list a').length === 2")
+
+    # Everything held in memory is gone, as after a restart.
+    store = next(v for v in vars(web_app).values() if isinstance(v, web_app.ConversationStore))
+    for chat_id in web_app.saved_chats.ids():
+        store.forget(chat_id)
+    page.click(f"#saved-list a[href='{address}']")
+    page.wait_for_url("**" + address)
+    page.wait_for_load_state("networkidle")
+    assert questions(page) == ["first question", "second question"]
+    assert REPLY in page.inner_text("#chat-history")
+
+    # Deleting asks first, and "Keep" keeps it.
+    other = page.locator("#saved-list li", has_text="another chat")
+    other.hover()
+    other.locator(".delete").click()
+    page.click("#saved-list .confirm button:has-text('Keep')")
+    assert page.locator("#saved-list a").count() == 2
+    other.hover()
+    other.locator(".delete").click()
+    page.click("#saved-list .confirm button:has-text('Delete')")
+    page.wait_for_function("() => document.querySelectorAll('#saved-list a').length === 1")
+    page.wait_for_selector("#saved-list .confirm", state="detached")
+
+    # Delete all, from Settings; the open chat was one of them.
+    open_settings(page, "chats")
+    page.click("#delete-all-btn")
+    page.click("#delete-all-yes")
+    page.wait_for_selector(".empty-chat")
+    assert list(web_app.saved_chats.ids()) == []
+    assert page.errors == []
+
+
+def test_saving_chats_can_be_switched_off(page, web_app):
+    open_settings(page, "chats")
+    page.wait_for_function("() => document.getElementById('chats-folder').textContent !== ''")
+    assert page.is_checked("#save-chats")
+    page.uncheck("#save-chats")
+    save_settings(page)
+
+    ask(page, "do not keep this")
+
+    assert page.evaluate("location.pathname") == "/"
+    assert list(web_app.saved_chats.ids()) == []
+    assert "not being saved" in page.inner_text("#saved-note")
+    assert page.errors == []
+
+
+def test_two_tabs_keep_their_own_chats(page, live_server):
+    ask(page, "tab one")
+    other = page.context.new_page()
+    other.goto(live_server + "/")
+    other.click(".new-chat")
+    other.wait_for_selector(".empty-chat")
+    ask(other, "tab two")
+    ask(page, "tab one again")
+    page.reload()
+
+    assert questions(page) == ["tab one", "tab one again"]
+    assert questions(other) == ["tab two"]
+
+
+def test_try_again_asks_once_more_without_repeating_the_question(page, web_app, monkeypatch):
+    from deepseek_wrapper.errors import DeepSeekAPIError
+
+    tries = []
+
+    async def fail_once(messages, **kwargs):
+        tries.append([m["content"] for m in messages if m["role"] == "user"])
+        if len(tries) == 1:
+            raise DeepSeekAPIError("Insufficient Balance", status_code=402)
+        yield {"type": "content", "text": REPLY}
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fail_once)
+    ask(page, "hello")
+    assert "out of credit" in page.inner_text(".problem")
+    page.reload()  # the card is still there afterwards, and still works
+    page.wait_for_load_state("networkidle")
+    page.click(".retry-btn")
+    wait_for_text(page, REPLY)
+    page.wait_for_function("() => !window.__activeStream")
+
+    assert tries == [["hello"], ["hello"]]
+    assert page.locator(".problem").count() == 0
+    assert questions(page) == ["hello"]
+
+
+def test_a_message_that_was_not_delivered_is_kept_and_sent_again(page):
+    page.route("**/chat/stream*", lambda route: route.abort())
+    page.fill("#user_message", "please arrive")
+    page.click("#send-btn")
+    page.wait_for_selector(".problem")
+    assert page.input_value("#user_message") == "please arrive"
+    assert questions(page) == []
+
+    page.unroute("**/chat/stream*")
+    page.click(".retry-btn")
+    wait_for_text(page, REPLY)
+
+    assert page.locator(".problem").count() == 0
+    assert page.input_value("#user_message") == ""
+    assert questions(page) == ["please arrive"]
+
+
+def test_the_page_follows_a_reply_until_the_reader_scrolls_up(page, web_app, monkeypatch):
+    async def long_reply(messages, **kwargs):
+        import asyncio
+
+        for i in range(120):
+            yield {"type": "content", "text": f"line {i}\n\n"}
+            await asyncio.sleep(0.03)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", long_reply)
+    left = ("(() => { const c = document.getElementById('chat-history');"
+            " return c.scrollHeight - c.scrollTop - c.clientHeight; })()")
+    top = "document.getElementById('chat-history').scrollTop"
+    page.fill("#user_message", "count")
+    page.click("#send-btn")
+    wait_for_text(page, "line 40")
+    assert page.evaluate(left) < 60
+
+    page.mouse.move(700, 300)
+    page.mouse.wheel(0, -400)
+    page.wait_for_function(left + " > 200")
+    page.wait_for_timeout(200)
+    reading_at = page.evaluate(top)
+    wait_for_text(page, "line 80")
+    assert page.evaluate(top) == reading_at
+
+    page.click("#scroll-bottom")
+    page.wait_for_function("() => !window.__activeStream", timeout=15000)
+    page.wait_for_function(left + " < 5")
+    assert page.errors == []
+
+
+def test_tool_keys_can_be_entered_in_settings(page, monkeypatch):
+    monkeypatch.setenv("EMAIL_SMTP_SERVER", "smtp.example.com")
+    monkeypatch.delenv("SEARCH_ENGINE_ID", raising=False)
+    sent = []
+    page.route("**/save_api_keys", lambda route: (sent.append(route.request.post_data_json),
+                                                  route.fulfill(json={"success": True})))
+    open_settings(page, "tools")
+    page.click(".tool[data-tool='web_search'] summary")
+    page.fill("#websearch-api-key", "made-up-key")
+    page.fill("#websearch-engine-id", "made-up-id")
+    page.wait_for_function("() => document.getElementById('email-smtp-server').value === 'smtp.example.com'")
+    save_settings(page)
+
+    # Only what was changed is sent, not the server name that was already there.
+    assert sent == [{"SEARCH_API_KEY": "made-up-key", "SEARCH_ENGINE_ID": "made-up-id"}]
+    assert page.errors == []
+
+
+def test_appearance_settings_apply_after_a_reload(page):
+    ask(page, "hello")
+    open_settings(page, "appearance")
+    page.check("#appearance-compact-density")
+    page.check("#appearance-show-timestamps")
+    page.fill("#settings-avatar", "T")
+    save_settings(page)
+    page.reload()
+
+    look = page.evaluate("""() => {
+        const row = document.querySelector('.msg-row.user');
+        return { gap: getComputedStyle(document.documentElement).getPropertyValue('--gap').trim(),
+                 badge: getComputedStyle(row, '::after').content,
+                 time: getComputedStyle(row.querySelector('.timestamp')).opacity };
+    }""")
+    assert look == {"gap": "12px", "badge": '"T"', "time": "1"}
+
+
+def test_escape_closes_settings_and_leaves_a_reply_running(page, web_app, monkeypatch):
+    async def slow(messages, **kwargs):
+        import asyncio
+
+        for i in range(100):
+            yield {"type": "content", "text": f"w{i} "}
+            await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", slow)
+    page.fill("#user_message", "go")
+    page.click("#send-btn")
+    wait_for_text(page, "w3")
+    page.click("#settings-btn")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#settings-modal", state="hidden")
+    assert page.evaluate("window.__activeStream !== null")
+
+    page.keyboard.press("Escape")
+    assert page.evaluate("window.__activeStream === null")
+
+
+def test_a_question_among_the_older_messages_can_be_opened(live_server, web_app, monkeypatch):
+    seeded = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"msg {i}",
+               "timestamp": f"2026-12-10T12:{i:02d}:00Z"} for i in range(50)]
+    monkeypatch.setattr(web_app, "load_history", lambda request: [dict(m) for m in seeded])
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p)
+        pg = browser.new_page()
+        pg.add_init_script("localStorage.setItem('ds_history_window', '30')")
+        pg.goto(live_server + "/")
+        pg.wait_for_load_state("networkidle")
+        before = pg.locator(".msg-row:visible").count()
+        pg.locator("#question-list button").first.click()
+        pg.wait_for_timeout(300)
+        after = pg.locator(".msg-row:visible").count()
+        in_view = pg.evaluate("() => { const r = document.querySelector('.msg-row').getBoundingClientRect();"
+                              " return r.top >= 0 && r.bottom <= innerHeight; }")
+        browser.close()
+
+    assert (before, after, in_view) == (30, 50, True)

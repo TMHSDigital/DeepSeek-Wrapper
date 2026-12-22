@@ -2,211 +2,127 @@
 <html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>DeepSeek Wrapper</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ static_url('style.css') }}">
     <link rel="stylesheet" href="{{ static_url('settings-modal.css') }}">
-    <link rel="stylesheet" href="{{ static_url('prompts.css') }}">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/styles/github.min.css" integrity="sha384-eFTL69TLRZTkNfYZOLM+G04821K1qZao/4QLJbet1pP4tcF+fdXq/9CdqAbWRl/L" crossorigin="anonymous">
+    <script src="{{ static_url('prefs.js') }}"></script>
     <script id="hljs-script" src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" integrity="sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js" integrity="sha384-xO6FYFT5Zh6MXtZK1iEEBcCI5JKyFTmqxOLkPzJ5ct4phatQoti5yn1dRpsgVwTx" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
-    <script src="{{ static_url('prefs.js') }}"></script>
     <script src="{{ static_url('page-helpers.js') }}"></script>
     <script src="{{ static_url('settings-modal.js') }}"></script>
-    <style>
-    #scroll-bottom {
-        transition: opacity 0.2s;
-        opacity: 0;
-        pointer-events: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        position: absolute;
-        right: 2em;
-        bottom: 6em;
-        z-index: 10;
-    }
-    #scroll-bottom.visible {
-        opacity: 1;
-        pointer-events: auto;
-    }
-    .api-key-banner {
-        margin: 0.75em 1em;
-        padding: 0.75em 1em;
-        border: 1px solid #d97706;
-        border-radius: 8px;
-        background: rgba(217, 119, 6, 0.1);
-    }
-    .api-key-banner form {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5em;
-        align-items: center;
-    }
-    .api-key-banner label { flex-basis: 100%; font-weight: 600; }
-    .api-key-banner input { flex: 1 1 18em; padding: 0.4em 0.6em; }
-    .api-key-banner small { display: block; margin-top: 0.4em; opacity: 0.8; }
-    </style>
     <script src="{{ static_url('chat-page.js') }}"></script>
 </head>
 <body data-chat-id="{{ chat_id }}"{% if chat_saved %} data-chat-saved{% endif %}>
-    <!-- Toasts Container -->
-    <div id="toast-container"></div>
-
-    <!-- Settings Modal -->
+    <div id="toast-container" popover="manual" role="status" aria-live="polite"></div>
     {% include 'settings-modal.html' %}
-    
-    <div class="container">
-        <header class="top-bar">
+
+    <aside id="sidebar" class="rail" aria-label="Chats">
+        <div class="rail-top">
             <h1 class="app-title">DeepSeek Wrapper</h1>
-            <div class="model-indicator" title="Current model. Click to open Model settings">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c5.5 0 10 4.5 10 10s-4.5 10-10 10S2 17.5 2 12 6.5 2 12 2"></path><path d="M10 8.484C13.207 7.894 14 11.138 14 12.5c0 .469-.003 1.22-.933 1.916"></path><path d="M15 9.5a3.5 3.5 0 0 0-3-2 3.5 3.5 0 0 0-3 2"></path><path d="M9.5 15a3.5 3.5 0 0 0 5 0"></path></svg>
-                <span id="current-model-indicator" class="model-loading">
-                    <div class="model-spinner"></div>
-                    Loading...
-                </span>
-            </div>
-            <div class="top-actions">
-                <label class="prompt-picker" title="System prompt for the next message">
-                    <span>Prompt</span>
-                    <select id="prompt-picker" aria-label="System prompt for the next message"></select>
-                </label>
-                <button id="export-btn" class="export-btn" title="Export conversation (Alt+E)" aria-label="Export conversation" tabindex="0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    <span>Export</span>
-                </button>
-                <button id="import-btn" class="export-btn" title="Import a conversation exported as JSON" aria-label="Import conversation" tabindex="0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                    <span>Import</span>
-                </button>
-                <input type="file" id="import-file" accept=".json,application/json" hidden>
-                <button id="settings-btn" class="theme-toggle" title="Settings" aria-label="Settings" tabindex="0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 5 15.4a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 8 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 8c.14.31.22.65.22 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                </button>
-                <button id="theme-toggle" class="theme-toggle" title="Toggle theme (Alt+T)" aria-label="Toggle dark/light theme" tabindex="0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="light-icon"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="dark-icon" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                </button>
-            </div>
+            <button type="button" id="sidebar-close" class="phone-only">Close</button>
+        </div>
+        <form id="reset-form" method="post" action="/reset"><button type="submit" class="new-chat">New chat</button></form>
+        <nav id="questions" class="rail-part" aria-labelledby="questions-title">
+            <h2 id="questions-title">This chat</h2>
+            <ol id="question-list"></ol>
+        </nav>
+        <nav id="saved-chats" class="rail-part" aria-labelledby="saved-title" hidden>
+            <h2 id="saved-title">Saved chats</h2>
+            <ul id="saved-list"></ul>
+            <p id="saved-note"></p>
+        </nav>
+        <div class="rail-foot">
+            <button type="button" id="settings-btn">Settings</button>
+            <button type="button" id="theme-toggle" title="Switch between light and dark (Alt+T)">Dark</button>
+            <details class="menu" id="more-menu">
+                <summary>More</summary>
+                <div>
+                    <button type="button" id="export-btn" title="Alt+E">Export as Markdown</button>
+                    <button type="button" id="export-json-btn">Export as JSON</button>
+                    <button type="button" id="import-btn">Import a JSON export</button>
+                    <button type="button" id="palette-btn">All commands (Ctrl+K)</button>
+                </div>
+            </details>
+        </div>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+    </aside>
+    <div id="sidebar-backdrop"></div>
+
+    <div class="page" id="page">
+        <header class="phone-bar phone-only">
+            <button type="button" id="sidebar-open" aria-controls="sidebar" aria-expanded="false">Chats</button>
+            <strong>DeepSeek Wrapper</strong>
+            <button type="submit" form="reset-form">New chat</button>
         </header>
         {% if needs_api_key %}
-        <div class="api-key-banner" id="api-key-banner" role="region" aria-label="DeepSeek API key">
+        <section class="api-key-banner" id="api-key-banner" aria-label="DeepSeek API key">
             <form id="api-key-form">
                 <label for="deepseek-api-key">No DeepSeek API key is set. Enter your key to start chatting.</label>
                 <input type="password" id="deepseek-api-key" name="api_key" autocomplete="off" spellcheck="false" required>
-                <button type="submit">Save key</button>
+                <button type="submit" class="main">Save key</button>
                 <span id="api-key-status" role="status" aria-live="polite"></span>
             </form>
             <small>The key is saved as DEEPSEEK_API_KEY in the .env file this app reads. Get one at platform.deepseek.com.</small>
-        </div>
+        </section>
         <script src="{{ static_url('api-key.js') }}"></script>
         {% endif %}
-        
-        <main class="chat-container">
-        <div id="chat-history" class="chat-history">
-                <button id="load-older" class="load-older" style="display:none;">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                    Load older messages
-                </button>
-                {% if messages %}
+
+        <main id="chat-history" class="chat-history" tabindex="0" aria-label="Conversation">
+            <button type="button" id="load-older" class="load-older" hidden>Show older messages</button>
             {% for msg in messages %}
-                <div class="msg-row {{ msg.role }}"{% if msg.file %} data-file="true"{% endif %} data-time="{{ msg.timestamp }}">
-                            {% if msg.role == 'assistant' %}
-                            <div class="avatar">
-                                <span class="avatar-icon">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c5.5 0 10 4.5 10 10s-4.5 10-10 10S2 17.5 2 12 6.5 2 12 2"></path><path d="M10 8.484C13.207 7.894 14 11.138 14 12.5c0 .469-.003 1.22-.933 1.916"></path><path d="M15 9.5a3.5 3.5 0 0 0-3-2 3.5 3.5 0 0 0-3 2"></path><path d="M9.5 15a3.5 3.5 0 0 0 5 0"></path></svg>
-                                </span>
-                            </div>
-                            {% endif %}
-                    <div class="bubble {{ msg.role }}-msg">
-                                {% if msg.reasoning_html %}
-                                <details class="reasoning-details">
-                                    <summary>Reasoning</summary>
-                                    <div style="white-space: pre-wrap;">{{ msg.reasoning_html|safe }}</div>
-                                </details>
-                                {% endif %}
-                                <span class="content">{{ msg.content_html|safe }}</span>
-                                <span class="timestamp">{{ msg.timestamp }}</span>
-                                <div class="message-actions">
-                                    <button class="action-btn copy-btn" onclick="copyMessage(this)" aria-label="Copy message">
-                                        <span class="action-tooltip">Copy</span>
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                                    </button>
-                                </div>
-                            </div>
-                            {% if msg.role == 'user' %}
-                            <div class="avatar">
-                                <span class="avatar-icon">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                                </span>
-                            </div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
-                        {% else %}
-                    <div class="empty-chat">
-                        <div class="empty-chat-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.056 3 11.61c0 1.64.506 3.192 1.397 4.512L3 20.25l5.25-1.837A8.963 8.963 0 0 0 12 20.25z"></path></svg>
-                        </div>
-                        <h2>Welcome to DeepSeek Wrapper</h2>
-                        <p>Ask a question, paste code, or attach a file to begin.</p>
-                    </div>
-                        {% endif %}
+            <div class="msg-row {{ msg.role }}"{% if msg.file or msg.upload_text %} data-file="true"{% endif %} data-time="{{ msg.timestamp }}">
+                {% if msg.reasoning_html %}
+                <details class="reasoning-details">
+                    <summary>Reasoning</summary>
+                    <div class="reasoning-text">{{ msg.reasoning_html|safe }}</div>
+                </details>
+                {% endif %}
+                <div class="content">{{ msg.content_html|safe }}</div>
+                <div class="notes">{{ (msg.notes_html or '')|safe }}</div>
+                <div class="message-actions">
+                    {% if not msg.file and not msg.upload_text %}<button type="button" class="action-btn copy-btn">Copy</button>{% endif %}
+                    <span class="timestamp">{{ msg.timestamp }}</span>
+                    {{ (msg.usage_html or '')|safe }}
+                </div>
             </div>
-            <div id="scroll-bottom" class="scroll-bottom-btn" title="Scroll to bottom">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            {% else %}
+            <div class="empty-chat">
+                <h2>What are you working on?</h2>
+                <p>Ask a question, paste code, or attach a file.</p>
+                <div class="starters">
+                    <button type="button" data-start="Explain what this code does:&#10;">Explain a piece of code</button>
+                    <button type="button" data-start="Write a short Python script that ">Write a short script</button>
+                    <button type="button" data-start="Summarize the attached file." data-attach>Summarize a file</button>
+                </div>
             </div>
+            {% endfor %}
         </main>
 
-        <!-- Inline help (first-run) -->
-        <div id="first-run-help" class="first-run-help" hidden>
-            <div class="tips">
-                <span>Tips: Alt+T theme • Alt+E export • Ctrl+K palette • Shift+Enter newline</span>
-                <button id="dismiss-help" class="help-dismiss" aria-label="Dismiss help">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                </button>
-            </div>
-        </div>
-
-        <form id="chat-form" method="post" onsubmit="sendChat(); return false;">
-            <textarea id="user_message" name="user_message" placeholder="Type your message... (Shift+Enter for newline)" required rows="1" oninput="autoResizeTextarea(this)" onkeydown="handleKey(event)" aria-label="Message input"></textarea>
-            <button id="send-btn" type="submit" aria-label="Send message">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-            </button>
-            <button type="button" onclick="document.getElementById('reset-form').submit();" class="reset-btn" aria-label="Reset conversation">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><polyline points="23 20 23 14 17 14"></polyline><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"></path></svg>
-            </button>
-        </form>
-        <form id="reset-form" method="post" action="/reset" style="display:none;"></form>
-        
-        <form id="upload-form" enctype="multipart/form-data">
-            <label for="file-input">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.49"></path></svg>
-                Attach File
-            </label>
-            <input type="file" id="file-input" name="file" accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.py,.ini,.toml,.sql" />
-            <button id="upload-btn" type="submit" style="display:none;">Upload File</button>
-            <progress id="upload-progress" value="0" max="100" style="display:none;"></progress>
-            <span id="upload-status"></span>
-            <div id="file-chips" class="file-chips"></div>
-            <div id="image-preview"></div>
-        </form>
-        <div id="sending-status" class="sending-indicator" style="display:none;"></div>
-
-        <div id="upload-area" class="upload-area">
-            <div class="upload-area-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-            </div>
-            <div class="upload-area-text">Drop files here or click to select</div>
+        <div class="composer">
+            <button type="button" id="scroll-bottom">Go to the latest</button>
+            <form id="chat-form" method="post" action="/chat">
+                <div id="upload-line" hidden>
+                    <span id="upload-status" role="status"></span>
+                    <progress id="upload-progress" value="0" max="100" hidden></progress>
+                </div>
+                <textarea id="user_message" name="user_message" placeholder="Ask anything" required rows="1" aria-label="Message" title="Enter sends, Shift+Enter starts a new line"></textarea>
+                <div class="under">
+                    <button type="button" id="attach-btn" class="quiet" title="Attach a file (Alt+U)">Attach</button>
+                    <input type="file" id="file-input" name="file" hidden accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.py,.ini,.toml,.sql">
+                    <select id="model-picker" aria-label="Model" title="Model" disabled><option>Loading models</option></select>
+                    <select id="prompt-picker" aria-label="System prompt for the next message" title="System prompt for the next message"></select>
+                    <button id="send-btn" class="main" type="submit" aria-label="Send message">Send</button>
+                </div>
+            </form>
+            <div id="sending-status" class="visually-hidden" role="status"></div>
         </div>
     </div>
-    <script src="{{ static_url('chat-controls.js') }}"></script>
+    <div id="upload-area" hidden>Drop the file to attach it</div>
 
-    <script src="{{ static_url('message-grouping.js') }}"></script>
+    <script src="{{ static_url('chat-controls.js') }}"></script>
+    <script src="{{ static_url('sidebar.js') }}"></script>
     <script src="{{ static_url('prompts.js') }}"></script>
 </body>
-</html> 
+</html>

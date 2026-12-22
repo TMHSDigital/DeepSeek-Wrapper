@@ -1,298 +1,139 @@
-<!-- Settings Modal HTML -->
-<div class="modal-backdrop" id="settings-backdrop" onclick="window.closeSettingsModal()"></div>
-<div class="modal" id="settings-modal">
-    <div class="modal-header">
-        <h2>Chat Settings</h2>
-    </div>
-    
-    <div class="modal-tabs">
-        <button class="modal-tab-btn active" data-tab="general">General</button>
-        <button class="modal-tab-btn" data-tab="appearance">Appearance</button>
-        <button class="modal-tab-btn" data-tab="behavior">Behavior</button>
-        <button class="modal-tab-btn" data-tab="model">Model</button>
-        <button class="modal-tab-btn" data-tab="tools">Tools</button>
-    </div>
-    
-    <div class="modal-content">
-        <!-- General Tab -->
-        <div class="modal-tab-content active" id="general-tab" tabindex="0">
-            <div class="form-group">
-                <label for="settings-avatar">Avatar (letter or emoji)</label>
-                <input id="settings-avatar" maxlength="2" placeholder="Letter or emoji for avatar" />
-            </div>
-            
-            <div class="form-group">
-                <label for="settings-system-prompt">System Prompt</label>
-                <textarea id="settings-system-prompt" placeholder="Leave empty to use the default prompt"></textarea>
-            </div>
+<dialog id="settings-modal" class="settings" aria-labelledby="settings-title">
+    <form id="settings-form" novalidate>
+        <header>
+            <h2 id="settings-title">Settings</h2>
+            <button type="button" class="quiet" data-close-settings>Close</button>
+        </header>
 
-            <div class="form-group prompt-presets">
-                <label for="preset-list">Saved prompts</label>
-                <div class="preset-row">
-                    <select id="preset-list" aria-label="Saved prompts"></select>
-                    <button type="button" id="preset-load">Load</button>
-                    <button type="button" id="preset-delete">Delete</button>
-                </div>
-                <div class="preset-row">
-                    <input id="preset-name" maxlength="60" placeholder="Name for the prompt above" aria-label="Prompt name" />
-                    <button type="button" id="preset-save">Save</button>
-                    <button type="button" id="preset-rename">Rename</button>
-                </div>
-                <small id="preset-status" role="status" aria-live="polite">Save the text above under a name to switch to it later from the Prompt menu at the top.</small>
-            </div>
+        <div class="modal-tabs" role="tablist" aria-label="Settings">
+            <button type="button" role="tab" class="modal-tab-btn active" id="general-tab-btn" data-tab="general" aria-controls="general-tab" aria-selected="true">Prompt</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="model-tab-btn" data-tab="model" aria-controls="model-tab" aria-selected="false" tabindex="-1">Replies</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="appearance-tab-btn" data-tab="appearance" aria-controls="appearance-tab" aria-selected="false" tabindex="-1">Look</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="tools-tab-btn" data-tab="tools" aria-controls="tools-tab" aria-selected="false" tabindex="-1">Tools</button>
+            <button type="button" role="tab" class="modal-tab-btn" id="chats-tab-btn" data-tab="chats" aria-controls="chats-tab" aria-selected="false" tabindex="-1">Saved chats</button>
         </div>
 
-        <!-- Appearance Tab -->
-        <div class="modal-tab-content" id="appearance-tab" tabindex="0">
-            <div class="form-group">
-                <label class="checkbox-container">
-                    <input type="checkbox" id="appearance-compact-density">
-                    <span class="checkbox-label">Compact density</span>
-                    <div class="checkbox-description">Reduces paddings for a denser layout.</div>
+        <div class="modal-content">
+            <section class="modal-tab-content active" id="general-tab" role="tabpanel" aria-labelledby="general-tab-btn">
+                <label class="field">System prompt
+                    <textarea id="settings-system-prompt" rows="6" placeholder="Leave empty to use the default prompt"></textarea>
                 </label>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-container">
-                    <input type="checkbox" id="appearance-show-timestamps">
-                    <span class="checkbox-label">Show timestamps</span>
-                    <div class="checkbox-description">Always show per-message timestamps.</div>
-                </label>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-container">
-                    <input type="checkbox" id="appearance-reduced-motion">
-                    <span class="checkbox-label">Prefer reduced motion</span>
-                    <div class="checkbox-description">Minimizes animations regardless of OS setting.</div>
-                </label>
-            </div>
-            <div class="form-group">
-                <label for="appearance-history-window">Visible messages in history</label>
-                <select id="appearance-history-window">
-                    <option value="30">30</option>
-                    <option value="50" selected>50</option>
-                    <option value="100">100</option>
-                </select>
-                <small>Controls how many recent messages are shown before "Load older" appears.</small>
-            </div>
-        </div>
-
-        <!-- Behavior Tab -->
-        <div class="modal-tab-content" id="behavior-tab" tabindex="0">
-            <div class="form-group">
-                <label class="checkbox-container">
-                    <input type="checkbox" id="behavior-auto-scroll">
-                    <span class="checkbox-label">Auto-scroll during streaming</span>
-                    <div class="checkbox-description">Keep view pinned to the latest message while streaming.</div>
-                </label>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-container">
-                    <input type="checkbox" id="behavior-details-default">
-                    <span class="checkbox-label">Expand thinking details by default</span>
-                    <div class="checkbox-description">Shows the reasoning details while the model thinks.</div>
-                </label>
-            </div>
-        </div>
-        
-        <!-- Model Tab -->
-        <div class="modal-tab-content" id="model-tab" tabindex="0">
-            <div class="model-selection">
-                <div class="model-selection-header">
-                    <h3>Model Selection</h3>
-                    <button id="refresh-models" class="secondary-button" title="Refresh models">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"></path></svg>
-                        Refresh
-                    </button>
-                </div>
-                <div id="model-selection-container" class="model-selection-options">
-                    <div class="model-selection-loading">
-                        <div class="model-selection-spinner"></div>
-                        <span>Loading model information...</span>
+                <fieldset class="prompt-presets">
+                    <legend>Saved prompts</legend>
+                    <div class="preset-row">
+                        <select id="preset-list" aria-label="Saved prompts"></select>
+                        <button type="button" id="preset-load">Load</button>
+                        <button type="button" id="preset-delete">Delete</button>
                     </div>
-                </div>
-            </div>
-            
-            <div class="model-options">
-                <div class="form-group">
-                    <label for="model-temperature">Temperature (0 to 2)</label>
-                    <input type="number" id="model-temperature" min="0" max="2" step="0.1" placeholder="0.7" />
+                    <div class="preset-row">
+                        <input id="preset-name" maxlength="60" placeholder="Name for the prompt above" aria-label="Prompt name">
+                        <button type="button" id="preset-save">Save prompt</button>
+                        <button type="button" id="preset-rename">Rename</button>
+                    </div>
+                    <small id="preset-status" role="status" aria-live="polite">Save the text above under a name to pick it later from the list next to the message box.</small>
+                </fieldset>
+            </section>
+
+            <section class="modal-tab-content" id="model-tab" role="tabpanel" aria-labelledby="model-tab-btn">
+                <fieldset>
+                    <legend>Model</legend>
+                    <div id="model-selection-container">Loading models</div>
+                    <button type="button" id="refresh-models">Refresh the list</button>
+                </fieldset>
+                <label class="field">Temperature (0 to 2)
+                    <input type="number" id="model-temperature" min="0" max="2" step="0.1" placeholder="0.7">
                     <small>Lower is more focused, higher more varied. Reasoning models ignore it.</small>
+                </label>
+                <label class="field">Maximum reply length (tokens)
+                    <input type="number" id="model-max-tokens" min="1" max="32768" step="1" placeholder="2048">
+                </label>
+                <label class="check"><input type="checkbox" id="behavior-auto-scroll">
+                    <span>Follow new replies<small>The page scrolls along with the reply until you scroll up.</small></span></label>
+                <label class="check"><input type="checkbox" id="behavior-details-default">
+                    <span>Show reasoning opened<small>Otherwise it is one click away above the reply.</small></span></label>
+                <label class="check"><input type="checkbox" id="extract-answer-only">
+                    <span>Show only the final answer<small>For models that mix their reasoning into the reply.</small></span></label>
+            </section>
+
+            <section class="modal-tab-content" id="appearance-tab" role="tabpanel" aria-labelledby="appearance-tab-btn">
+                <label class="check"><input type="checkbox" id="appearance-compact-density">
+                    <span>Compact spacing<small>Fits more of the chat on the screen.</small></span></label>
+                <label class="check"><input type="checkbox" id="appearance-show-timestamps">
+                    <span>Always show message times<small>Otherwise they appear when you point at a message.</small></span></label>
+                <label class="check"><input type="checkbox" id="appearance-reduced-motion">
+                    <span>Reduce motion<small>Turns animations off, whatever the system setting is.</small></span></label>
+                <label class="field">Messages shown when a chat opens
+                    <select id="appearance-history-window">
+                        <option value="30">30</option>
+                        <option value="50" selected>50</option>
+                        <option value="100">100</option>
+                    </select>
+                    <small>"Show older messages" brings back the rest.</small>
+                </label>
+                <label class="field">Letter or symbol beside your messages
+                    <input id="settings-avatar" maxlength="2" placeholder="None">
+                </label>
+            </section>
+
+            <section class="modal-tab-content" id="tools-tab" role="tabpanel" aria-labelledby="tools-tab-btn">
+                <p>The model can use these tools once their keys are filled in. Keys are saved in the .env file on the computer that runs the app. The calculator and the clock need no key.</p>
+                <details class="tool" data-tool="web_search">
+                    <summary>Web search <span class="tool-state"></span></summary>
+                    <label class="field">Google API key
+                        <input type="password" id="websearch-api-key" autocomplete="off"></label>
+                    <label class="field">Search engine ID
+                        <input type="text" id="websearch-engine-id" autocomplete="off" placeholder="Google Programmable Search engine ID (cx)">
+                        <small>Web search needs both.</small></label>
+                </details>
+                <details class="tool" data-tool="weather">
+                    <summary>Weather <span class="tool-state"></span></summary>
+                    <label class="field">OpenWeatherMap API key
+                        <input type="password" id="weather-api-key" autocomplete="off"></label>
+                </details>
+                <details class="tool" data-tool="wolfram_alpha">
+                    <summary>Wolfram Alpha <span class="tool-state"></span></summary>
+                    <label class="field">App ID
+                        <input type="password" id="wolfram-app-id" autocomplete="off"></label>
+                </details>
+                <details class="tool" data-tool="email">
+                    <summary>Email <span class="tool-state"></span></summary>
+                    <label class="field">SMTP server
+                        <input type="text" id="email-smtp-server" autocomplete="off" placeholder="smtp.example.com"></label>
+                    <label class="field">SMTP port
+                        <input type="text" id="email-smtp-port" autocomplete="off" inputmode="numeric" placeholder="587"></label>
+                    <label class="field">User name
+                        <input type="text" id="email-username" autocomplete="off"></label>
+                    <label class="field">Password
+                        <input type="password" id="email-password" autocomplete="new-password">
+                        <small>Mail is only sent when EMAIL_DRY_RUN is false in .env. Until then it is a rehearsal.</small></label>
+                </details>
+                <div class="preset-row">
+                    <button type="button" id="refresh-tool-status">Check again</button>
+                    <button type="button" id="clear-tool-caches">Clear stored tool results</button>
                 </div>
-                <div class="form-group">
-                    <label for="model-max-tokens">Maximum reply length (tokens)</label>
-                    <input type="number" id="model-max-tokens" min="1" max="32768" step="1" placeholder="2048" />
+                <small id="tool-status-note" role="status"></small>
+            </section>
+
+            <section class="modal-tab-content" id="chats-tab" role="tabpanel" aria-labelledby="chats-tab-btn">
+                <p id="chats-unavailable" hidden>Chats are not saved here. Saved chats only work in a browser on the computer that runs the app, because everyone who can open this page would see the same list. Whoever runs the app can change that with SAVE_CHATS.</p>
+                <div id="chats-settings">
+                    <label class="check"><input type="checkbox" id="save-chats">
+                        <span>Save my chats on this computer<small>They stay after a restart and are listed in the sidebar.</small></span></label>
+                    <p id="chats-locked" hidden>This is set by SAVE_CHATS where the app is started, so it can only be changed there.</p>
+                    <p>While this is off, new messages are only kept in memory. They are gone when you start a new chat or the app stops. Chats saved earlier stay until you delete them.</p>
+                    <h3>Where they are stored</h3>
+                    <p><code id="chats-folder"></code></p>
+                    <p>One file per chat, as plain text without encryption: anyone who can read your files can read them. Files you attach are kept in the uploads folder.<span id="chats-retention"></span></p>
+                    <div id="delete-all">
+                        <button type="button" id="delete-all-btn" class="danger">Delete all saved chats</button>
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label class="checkbox-container">
-                        <input type="checkbox" id="extract-answer-only">
-                        <span class="checkbox-label">Show only final answers for reasoning models</span>
-                        <div class="checkbox-description">
-                            The model still reasons before it answers, but only the answer is shown.
-                        </div>
-                    </label>
-                </div>
-            </div>
+            </section>
         </div>
-        
-        <!-- Tools Tab -->
-        <div class="modal-tab-content" id="tools-tab" tabindex="0">
-            <div class="tool-controls">
-                <div id="tool-status-summary">
-                    <span id="active-tools-count">Checking tools status...</span>
-                </div>
-                <div class="tool-control-buttons">
-                    <button id="refresh-tool-status" class="secondary-button" title="Refresh tool status">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"></path></svg>
-                        Refresh
-                    </button>
-                    <button id="clear-tool-caches" class="cache-clear-button">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-                        Clear Tool Caches
-                    </button>
-                </div>
-            </div>
-            
-            <div class="tool-status">
-                <div class="tool-status-header">
-                    <h3>Tool Status</h3>
-                </div>
-                <div id="tool-status-container" class="tool-status-data">
-                    <div class="tool-status-loading">
-                        <div class="tool-status-spinner"></div>
-                        <span>Loading tool information...</span>
-                    </div>
-                </div>
-            </div>
-            
-            <div class="tool-list">
-                <!-- Web Search Tool -->
-                <div class="tool-item" id="tool-websearch">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Web Search</div>
-                            <div class="tool-description">Search the web for real-time information</div>
-                        </div>
-                    </div>
-                    <div class="tool-body">
-                        <div class="form-group">
-                            <label for="websearch-api-key">API Key</label>
-                            <input type="password" id="websearch-api-key" placeholder="Enter your web search API key" />
-                            <small>This will be saved in your .env file</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="websearch-engine-id">Search Engine ID</label>
-                            <input type="text" id="websearch-engine-id" placeholder="Google Programmable Search engine ID (cx)" />
-                            <small>Web search needs both the API key and the engine ID</small>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Weather Tool -->
-                <div class="tool-item" id="tool-weather">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Weather</div>
-                            <div class="tool-description">Get weather information</div>
-                        </div>
-                    </div>
-                    <div class="tool-body">
-                        <div class="form-group">
-                            <label for="weather-api-key">API Key</label>
-                            <input type="password" id="weather-api-key" placeholder="Enter your weather API key" />
-                            <small>This will be saved in your .env file</small>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Wolfram Alpha Tool -->
-                <div class="tool-item" id="tool-wolfram">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Wolfram Alpha</div>
-                            <div class="tool-description">Computations, math and factual data</div>
-                        </div>
-                    </div>
-                    <div class="tool-body">
-                        <div class="form-group">
-                            <label for="wolfram-app-id">App ID</label>
-                            <input type="password" id="wolfram-app-id" placeholder="Enter your Wolfram Alpha App ID" />
-                            <small>This will be saved in your .env file</small>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Email Tool -->
-                <div class="tool-item" id="tool-email">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Email</div>
-                            <div class="tool-description">Compose and send emails</div>
-                        </div>
-                    </div>
-                    <div class="tool-body">
-                        <div class="form-group">
-                            <label for="email-smtp-server">SMTP Server</label>
-                            <input type="text" id="email-smtp-server" placeholder="smtp.example.com" />
-                        </div>
-                        <div class="form-group">
-                            <label for="email-smtp-port">SMTP Port</label>
-                            <input type="text" id="email-smtp-port" inputmode="numeric" placeholder="587" />
-                        </div>
-                        <div class="form-group">
-                            <label for="email-username">SMTP Username</label>
-                            <input type="text" id="email-username" placeholder="Your email" />
-                        </div>
-                        <div class="form-group">
-                            <label for="email-password">SMTP Password</label>
-                            <input type="password" id="email-password" placeholder="Your password" />
-                            <small>This will be saved in your .env file</small>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Calculator Tool -->
-                <div class="tool-item" id="tool-calculator">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect><line x1="8" y1="6" x2="16" y2="6"></line><line x1="16" y1="14" x2="16" y2="18"></line><line x1="8" y1="18" x2="12" y2="18"></line><line x1="8" y1="14" x2="12" y2="14"></line><line x1="8" y1="10" x2="16" y2="10"></line></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Calculator</div>
-                            <div class="tool-description">Perform calculations</div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Date & Time Tool -->
-                <div class="tool-item" id="tool-datetime">
-                    <div class="tool-header">
-                        <div class="tool-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-                        </div>
-                        <div class="tool-info">
-                            <div class="tool-name">Date & Time</div>
-                            <div class="tool-description">Get current date and time information</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    
-    <div class="modal-footer">
-        <button onclick="window.closeSettingsModal()">Cancel</button>
-        <button onclick="window.saveSettingsModal()">Save</button>
-    </div>
-</div> 
+
+        <footer>
+            <button type="button" data-close-settings>Cancel</button>
+            <button type="submit" class="main">Save settings</button>
+        </footer>
+    </form>
+</dialog>

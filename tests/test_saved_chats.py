@@ -333,3 +333,12 @@ def test_saved_files_are_plain_json(web_app, local):
     with open(os.path.join(web_app.saved_chats.folder, cid + ".json"), encoding="utf-8") as f:
         data = json.load(f)
     assert data["id"] == cid and [m["content"] for m in data["messages"]] == ["caf\u00e9", "reply to caf\u00e9"]
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"])
+def test_visitors_through_a_proxy_on_this_computer_get_no_saved_chats(web_app, header):
+    from fastapi.testclient import TestClient
+
+    local = TestClient(web_app.app, base_url="http://localhost", client=("127.0.0.1", 50000))
+    assert local.get("/api/conversations").json()["available"] is True
+    assert local.get("/api/conversations", headers={header: "203.0.113.9"}).json()["available"] is False

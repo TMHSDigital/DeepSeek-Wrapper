@@ -1,4 +1,4 @@
-// Saved system prompts (#150): a Prompt menu in the top bar, managed in Settings → General.
+// Saved system prompts (#150): a list next to the message box, managed in Settings, Prompt.
 // The active prompt is the ds_system_prompt preference, which every message sends;
 // choosing a saved prompt just copies its text there.
 (function () {
@@ -31,15 +31,15 @@
         if (status) status.textContent = message;
     }
 
-    // Top bar: Default, each saved prompt, and Custom when the active text matches none.
+    // The list: Default, each saved prompt, and Custom when the active text matches none.
     function renderPicker() {
         if (!picker) return;
         const active = getPref('ds_system_prompt');
         const items = presets();
-        picker.replaceChildren(option('', 'Default'));
+        picker.replaceChildren(option('', 'Default prompt'));
         items.forEach((p, i) => picker.appendChild(option(String(i), p.name)));
         const match = items.findIndex(p => p.prompt === active);
-        if (active && match === -1) picker.appendChild(option('custom', 'Custom'));
+        if (active && match === -1) picker.appendChild(option('custom', 'Custom prompt'));
         picker.value = !active ? '' : (match === -1 ? 'custom' : String(match));
     }
 
@@ -79,7 +79,7 @@
         const name = nameInput.value.trim();
         const text = textArea.value.trim();
         if (!name) return say('Enter a name for the prompt.');
-        if (!text) return say('Write the prompt in the System Prompt box first.');
+        if (!text) return say('Write the prompt in the box above first.');
         const items = presets();
         const existing = items.findIndex(p => p.name === name);
         if (existing === -1) items.push({ name, prompt: text });
@@ -94,7 +94,7 @@
         if (!chosen) return say('Choose a saved prompt first.');
         textArea.value = chosen.prompt;
         nameInput.value = chosen.name;
-        say(`Loaded "${chosen.name}". Save Settings to use it.`);
+        say(`Loaded "${chosen.name}". Save settings to use it.`);
     });
 
     byId('preset-rename')?.addEventListener('click', () => {

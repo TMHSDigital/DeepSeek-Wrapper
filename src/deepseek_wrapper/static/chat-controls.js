@@ -1,302 +1,194 @@
-    const uploadForm = document.getElementById('upload-form');
-    const fileInput = document.getElementById('file-input');
-    const uploadProgress = document.getElementById('upload-progress');
-    const uploadStatus = document.getElementById('upload-status');
-    const imagePreview = document.getElementById('image-preview');
-    const fileChips = document.getElementById('file-chips');
+    // Everything around the conversation: the message box, attachments, the
+    // sidebar's buttons, keyboard shortcuts. Loaded at the end of the page.
+    const messageBox = document.getElementById('user_message');
+    const chatHistoryElem = document.getElementById('chat-history');
 
-    fileInput.addEventListener('change', function() {
-        if (this.files.length > 0) {
-            const f = this.files[0];
-            uploadStatus.textContent = `Selected: ${f.name}`;
-            uploadProgress.style.display = 'block';
-            // Render chip
-            renderFileChip(f);
-            // Automatically submit form on file selection
-            submitUploadForm(); 
-        }
+    document.getElementById('chat-form').addEventListener('submit', function(e) {
+        e.preventDefault();
+        sendChat();
+    });
+    messageBox.addEventListener('input', () => autoResizeTextarea(messageBox));
+    messageBox.addEventListener('keydown', function(e) {
+        // While an input method is composing, Enter confirms the text; it does not send.
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+        e.preventDefault();
+        if (!window.__activeStream) sendChat();
+    });
+    document.querySelectorAll('[data-start]').forEach(button => button.addEventListener('click', function() {
+        messageBox.value = button.dataset.start;
+        autoResizeTextarea(messageBox);
+        messageBox.focus();
+        if ('attach' in button.dataset) fileInput.click();
+    }));
+
+    document.getElementById('reset-form').addEventListener('submit', function() {
+        this.action = chatUrl('/reset');
     });
 
-    function renderFileChip(file){
-        if (!fileChips) return;
-        fileChips.innerHTML = '';
-        const chip = document.createElement('div');
-        chip.className = 'file-chip';
-        const sizeKb = Math.max(1, Math.round(file.size/1024));
-        chip.innerHTML = `
-            <span class="name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
-            <span class="size">${sizeKb} KB</span>
-            <button class="remove" aria-label="Remove file" title="Remove">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-            </button>
-        `;
-        chip.querySelector('button.remove').addEventListener('click', function(){
-            // Clear selection
-            fileInput.value = '';
-            uploadStatus.textContent = '';
-            uploadProgress.style.display = 'none';
-            imagePreview.innerHTML = '';
-            chip.remove();
-        });
-        fileChips.appendChild(chip);
+    // Attachments
+
+    const fileInput = document.getElementById('file-input');
+    const uploadLine = document.getElementById('upload-line');
+    const uploadProgress = document.getElementById('upload-progress');
+    const uploadStatus = document.getElementById('upload-status');
+
+    document.getElementById('attach-btn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', function() {
+        if (this.files.length) uploadFile(this.files[0]);
+        this.value = '';
+    });
+
+    function showUploadStatus(text, failed = false) {
+        uploadLine.hidden = !text;
+        uploadLine.classList.toggle('failed', failed);
+        uploadStatus.textContent = text;
     }
 
-    async function submitUploadForm() {
-        if (!fileInput.files.length) { 
-            uploadStatus.textContent = 'No file selected'; 
-            uploadProgress.style.display = 'none';
-            return; 
-        }
-        const file = fileInput.files[0];
+    function uploadFile(file) {
         const formData = new FormData();
         formData.append('file', file);
-
-        // Visually indicate upload start, even if button is hidden
-        uploadStatus.textContent = 'Uploading...';
+        showUploadStatus(`Attaching ${file.name}`);
         uploadProgress.value = 0;
-        uploadProgress.style.display = 'block';
-        imagePreview.innerHTML = '';
+        uploadProgress.hidden = false;
 
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', '/upload', true);
+        xhr.open('POST', chatUrl('/upload'), true);
         xhr.upload.onprogress = function(e) {
-            if (e.lengthComputable) {
-                uploadProgress.value = (e.loaded / e.total) * 100;
-            }
+            if (e.lengthComputable) uploadProgress.value = (e.loaded / e.total) * 100;
         };
         xhr.onload = function() {
-            uploadProgress.style.display = 'none'; // Hide progress after completion/error
+            uploadProgress.hidden = true;
             if (xhr.status === 200) {
-                const data = JSON.parse(xhr.responseText);
-                const nameChars = Array.from(data.filename);  // whole characters, so emoji are not split
-                uploadStatus.textContent = '✓ Uploaded: ' + nameChars.slice(0, 25).join('') + (nameChars.length > 25 ? '...' : '');
-                if (data.warning) uploadStatus.textContent += ' (' + data.warning + ')';
-                if (data.truncated) uploadStatus.textContent += ' (long file: only the beginning is sent to the model)';
-                if (data.content_type.startsWith('image/')) {
-                    const img = document.createElement('img');
-                    img.src = data.url;
-                    img.alt = data.filename;
-                    imagePreview.replaceChildren(img);
-                }
-                // Clear chips after successful upload
-                if (fileChips) fileChips.innerHTML = '';
+                showUploadStatus('');
+                addFileRow(JSON.parse(xhr.responseText));
+                messageBox.focus();
             } else {
                 // Show the server's reason ("File too large", "File type not allowed").
                 let reason = '';
                 try { reason = JSON.parse(xhr.responseText).error || ''; } catch (_) {}
-                uploadStatus.textContent = '✗ Upload failed' + (reason ? ': ' + reason : '');
+                showUploadStatus(`${file.name} was not attached` + (reason ? ': ' + reason : '.'), true);
             }
-            // Reset file input for next upload
-            fileInput.value = ''; 
-            // Hide status after a few seconds
-            setTimeout(() => { 
-                if (!fileInput.files.length) uploadStatus.textContent = ''; 
-                imagePreview.innerHTML = '';
-            }, 4000);
         };
         xhr.onerror = function() {
-            uploadProgress.style.display = 'none';
-            uploadStatus.textContent = '✗ Upload failed (network error)';
-            fileInput.value = '';
-            setTimeout(() => { 
-                if (!fileInput.files.length) uploadStatus.textContent = '';
-                imagePreview.innerHTML = ''; 
-            }, 4000);
+            uploadProgress.hidden = true;
+            showUploadStatus(`${file.name} was not attached: could not reach the app.`, true);
         };
         xhr.send(formData);
     }
-    
-    uploadForm.onsubmit = async function(e) { 
-        e.preventDefault(); 
-        submitUploadForm();
-    };
 
-    // Image paste support
-    document.getElementById('user_message').addEventListener('paste', async function(e) {
-        const items = e.clipboardData.items;
-        for (let i = 0; i < items.length; i++) {
-            if (items[i].type.indexOf('image') !== -1) {
-                const file = items[i].getAsFile();
-                if (file) {
-                    // Use a DataTransfer object to set files on the input
-                    const dataTransfer = new DataTransfer();
-                    dataTransfer.items.add(file);
-                    fileInput.files = dataTransfer.files;
-                    // Trigger change event to start upload
-                    fileInput.dispatchEvent(new Event('change'));
-                    e.preventDefault(); // Prevent pasting image data into textarea
-                    break; // Handle first image found
-                }
-            }
-        }
-    });
-
-    window.addEventListener('DOMContentLoaded', function() {
-        var sendingStatus = document.getElementById('sending-status');
-        if (sendingStatus) sendingStatus.style.display = 'none';
-        autoResizeTextarea(document.getElementById('user_message'));
-
-        // First-run inline help visibility
-        const helpSeen = getPref('ds_help_seen');
-        const help = document.getElementById('first-run-help');
-        if (help && !helpSeen) help.hidden = false;
-        document.getElementById('dismiss-help')?.addEventListener('click', function(){
-            setPref('ds_help_seen', true);
-            help.hidden = true;
-        });
-    });
-    const chatHistoryElem = document.getElementById('chat-history');
-    const scrollBottomBtn = document.getElementById('scroll-bottom');
-    
-    chatHistoryElem.addEventListener('scroll', function() {
-        const isScrolledUp = chatHistoryElem.scrollTop < chatHistoryElem.scrollHeight - chatHistoryElem.clientHeight - 100; // Increased threshold
-        if (isScrolledUp) {
-            scrollBottomBtn.classList.add('visible');
+    // The attached file as it will look after a reload, with any warning about it.
+    function addFileRow(data) {
+        const row = addMessageRow('user', new Date().toISOString());
+        row.dataset.file = 'true';
+        row.querySelector('.copy-btn').remove();
+        const content = row.querySelector('.content');
+        if ((data.content_type || '').startsWith('image/')) {
+            const img = document.createElement('img');
+            img.src = data.url;
+            img.alt = data.filename;
+            content.appendChild(img);
         } else {
-            scrollBottomBtn.classList.remove('visible');
+            const link = document.createElement('a');
+            link.href = data.url;
+            link.download = '';
+            link.textContent = data.filename;
+            content.appendChild(link);
         }
-    });
-    
-    scrollBottomBtn.addEventListener('click', function() {
-        chatHistoryElem.scrollTop = chatHistoryElem.scrollHeight;
-    });
-    
-    function copyMessage(button) {
-        const bubble = button.closest('.bubble');
-        if (!bubble) return;
-        
-        // Get text content from the message bubble
-        const content = bubble.querySelector('.content');
-        let textToCopy = '';
-        
-        // If it's a rendered markdown content with HTML, we need to extract the text
-        if (content.innerHTML.includes('<')) {
-            // Create a temporary div to help extract text
-            const tempDiv = document.createElement('div');
-            tempDiv.innerHTML = content.innerHTML;
-            
-            // Handle code blocks specially - preserve formatting
-            const codeBlocks = tempDiv.querySelectorAll('pre code');
-            codeBlocks.forEach(block => {
-                // Replace the code block with a placeholder that won't be affected by textContent
-                const placeholder = `__CODE_BLOCK_${Math.random().toString(36).substr(2, 9)}__`;
-                block._placeholder = placeholder;
-                block._content = block.textContent;
-                block.parentNode.textContent = placeholder;
-            });
-            
-            // Get text content
-            textToCopy = tempDiv.textContent;
-            
-            // Put back code blocks with proper formatting
-            codeBlocks.forEach(block => {
-                textToCopy = textToCopy.replace(block._placeholder, '\n```\n' + block._content + '\n```\n');
-            });
-        } else {
-            // Simple text content
-            textToCopy = content.textContent;
-        }
-        
-        // Copy to clipboard
-        navigator.clipboard.writeText(textToCopy)
-            .then(() => {
-                const tooltip = button.querySelector('.action-tooltip');
-                const originalText = tooltip.textContent;
-                tooltip.textContent = 'Copied!';
-                tooltip.style.opacity = '1';
-                setTimeout(() => {
-                    tooltip.textContent = originalText;
-                    tooltip.style.opacity = '';
-                }, 1200);
-                // Also show toast
-                if (typeof showToast === 'function') {
-                    showToast('Message copied');
-                }
-            })
-            .catch(err => {
-                console.error('Failed to copy text: ', err);
-            });
-    }
-    const themeToggle = document.getElementById('theme-toggle');
-    const htmlElement = document.documentElement;
-    const lightIcon = themeToggle.querySelector('.light-icon');
-    const darkIcon = themeToggle.querySelector('.dark-icon');
-    
-    const savedTheme = getPref('theme');
-    setTheme(savedTheme);
-    
-    themeToggle.addEventListener('click', function() {
-        const currentTheme = htmlElement.getAttribute('data-theme');
-        const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-        setTheme(newTheme);
-        setPref('theme', newTheme);
-    });
-    
-    function setTheme(theme) {
-        htmlElement.setAttribute('data-theme', theme);
-        if (theme === 'light') {
-            lightIcon.style.display = 'inline-block';
-            darkIcon.style.display = 'none';
-        } else {
-            lightIcon.style.display = 'none';
-            darkIcon.style.display = 'inline-block';
-        }
+        const warnings = [data.warning, data.truncated ? 'The file is long: only its beginning is sent to the model.' : ''];
+        warnings.filter(Boolean).forEach(text => addNote(row, text));
+        scrollToLatest();
+        if (typeof refreshSavedChats === 'function') refreshSavedChats();
     }
 
+    // Paste an image, or drop a file anywhere on the page.
+    messageBox.addEventListener('paste', function(e) {
+        const image = [...e.clipboardData.items].find(item => item.type.startsWith('image/'));
+        const file = image && image.getAsFile();
+        if (!file) return;
+        e.preventDefault();
+        uploadFile(file);
+    });
     const uploadArea = document.getElementById('upload-area');
-    
+    const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
     document.addEventListener('dragover', function(e) {
+        if (!hasFiles(e)) return;
         e.preventDefault();
-        uploadArea.classList.add('visible');
+        uploadArea.hidden = false;
     });
-    
     document.addEventListener('dragleave', function(e) {
-        // Check if the leave event is truly leaving the window/document or just moving over child elements
-        if (!e.relatedTarget || e.relatedTarget.nodeName === 'HTML') {
-            uploadArea.classList.remove('visible');
-        } else if (e.clientX === 0 && e.clientY === 0) { // Heuristic for leaving window
-             uploadArea.classList.remove('visible');
-        }
+        if (!e.relatedTarget) uploadArea.hidden = true;
     });
-        
-    uploadArea.addEventListener('dragover', function(e) { /* e.preventDefault(); is in global */ this.classList.add('drag-over'); });
-    uploadArea.addEventListener('dragleave', function() { this.classList.remove('drag-over'); });
-    
-    uploadArea.addEventListener('drop', function(e) {
+    document.addEventListener('drop', function(e) {
+        if (!hasFiles(e)) return;
         e.preventDefault();
-        this.classList.remove('drag-over');
-        this.classList.remove('visible');
-        
-        if (e.dataTransfer.files.length) {
-            fileInput.files = e.dataTransfer.files;
-            fileInput.dispatchEvent(new Event('change')); // Trigger upload
-        }
-    });
-    
-    uploadArea.addEventListener('click', function() { fileInput.click(); });
-    
-    // Export from the server's copy of the conversation (raw Markdown, reasoning, files, dates).
-    document.getElementById('export-btn').addEventListener('click', function() {
-        window.location.href = '/api/export?format=md';
+        uploadArea.hidden = true;
+        if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
     });
 
-    // Import a conversation exported as JSON; it replaces the current one (#152).
+    // Copy a message. Code blocks keep their fences.
+    async function copyMessage(button) {
+        const content = button.closest('.msg-row').querySelector('.content').cloneNode(true);
+        content.querySelectorAll('.code-block-wrapper').forEach(block => {
+            block.replaceWith('\n```\n' + block.querySelector('code, pre').textContent.replace(/\n$/, '') + '\n```\n');
+        });
+        // Laid out off screen, so that paragraphs and table rows end in line breaks.
+        content.style.cssText = 'position:fixed;left:-9999px;width:800px;white-space:pre-wrap';
+        const user = button.closest('.msg-row').classList.contains('user');
+        document.body.appendChild(content);
+        const text = (user ? content.textContent : content.innerText).trim();
+        content.remove();
+        await copyText(button, text);
+    }
+    chatHistoryElem.addEventListener('click', function(e) {
+        const button = e.target.closest('.copy-btn');
+        if (button) copyMessage(button);
+    });
+
+    // Light and dark
+
+    const themeToggle = document.getElementById('theme-toggle');
+    function nameThemeToggle() {
+        themeToggle.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark';
+        themeToggle.setAttribute('aria-label', `Switch to ${themeToggle.textContent.toLowerCase()} colours`);
+    }
+    themeToggle.addEventListener('click', function() {
+        setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+        applyAppearance();
+        nameThemeToggle();
+    });
+    nameThemeToggle();
+
+    // Model list next to the message box
+    document.getElementById('model-picker').addEventListener('change', async function() {
+        if (!await setModel(this.value)) loadCurrentModel();
+    });
+
+    // Export from the server's copy of the conversation (raw Markdown, reasoning, files, dates).
+    function exportChat(format) {
+        window.location.href = chatUrl('/api/export') + '&format=' + format;
+    }
+    document.getElementById('export-btn').addEventListener('click', () => exportChat('md'));
+    document.getElementById('export-json-btn').addEventListener('click', () => exportChat('json'));
+
+    // Import a conversation exported as JSON (#152). A saved chat stays as it
+    // is; one that is not saved would be replaced, so ask first.
     const importInput = document.getElementById('import-file');
-    document.getElementById('import-btn').addEventListener('click', function() { importInput.click(); });
+    document.getElementById('import-btn').addEventListener('click', () => importInput.click());
     importInput.addEventListener('change', async function() {
         const file = importInput.files && importInput.files[0];
         importInput.value = '';
         if (!file) return;
-        if (!window.confirm(`Replace the current conversation with "${file.name}"?`)) return;
+        const losesChat = !('chatSaved' in document.body.dataset) && chatHistoryElem.querySelector('.msg-row');
+        if (losesChat && !window.confirm(`Replace the open chat with "${file.name}"? It is not saved.`)) return;
         try {
-            const response = await fetch('/api/import', {
+            const response = await fetch(chatUrl('/api/import'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: await file.text(),
             });
             const data = await response.json().catch(() => ({}));
             if (response.ok && data.success) {
-                window.location.reload();
+                window.location.href = '/';
                 return;
             }
             showToast(data.error || 'Could not import that file.', 'error');
@@ -304,124 +196,101 @@
             showToast('Could not import that file.', 'error');
         }
     });
-    
-    document.addEventListener('keydown', function(e) {
-        if (e.altKey && e.key === 't') { e.preventDefault(); document.getElementById('theme-toggle').click(); }
-        if (e.altKey && e.key === 'e') { e.preventDefault(); document.getElementById('export-btn').click(); }
-        if (e.altKey && e.key === 'u') { e.preventDefault(); document.getElementById('file-input').click(); } // Updated to click label effectively
-        if (e.altKey && e.key === 's') { e.preventDefault(); document.getElementById('user_message').focus(); }
-        if (e.key === 'Escape') {
-            if (uploadArea.classList.contains('visible')) uploadArea.classList.remove('visible');
-        }
+
+    // Messages before the latest ones are hidden until asked for.
+    const olderButton = document.getElementById('load-older');
+    window.showOlderMessages = function() {
+        const fromEnd = chatHistoryElem.scrollHeight - chatHistoryElem.scrollTop;
+        chatHistoryElem.querySelectorAll('.msg-row').forEach(row => { row.hidden = false; });
+        olderButton.hidden = true;
+        syncDateSeparators(chatHistoryElem);
+        chatHistoryElem.scrollTop = chatHistoryElem.scrollHeight - fromEnd;  // stay where the reader was
+    };
+    olderButton.addEventListener('click', showOlderMessages);
+    (function hideOlderMessages() {
+        const rows = [...chatHistoryElem.querySelectorAll('.msg-row')];
+        const older = rows.slice(0, Math.max(0, rows.length - getPref('ds_history_window')));
+        older.forEach(row => { row.hidden = true; });
+        olderButton.hidden = !older.length;
+    })();
+
+    // Close the More menu after a choice, or when clicking elsewhere.
+    const moreMenu = document.getElementById('more-menu');
+    document.addEventListener('click', function(e) {
+        if (!moreMenu.open || (e.target.closest && e.target.closest('#more-menu > summary'))) return;
+        moreMenu.open = false;
     });
 
-    // Basic toast system (ARIA live region)
-    (function initToasts(){
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-        container.setAttribute('aria-live','polite');
-        container.setAttribute('role','status');
-    })();
-
-    // Lightweight virtualization: hide older messages and reveal on demand
-    (function initVirtualization(){
-        const chat = document.getElementById('chat-history');
-        const btn = document.getElementById('load-older');
-        if (!chat || !btn) return;
-
-        function applyWindow(){
-            const items = Array.from(chat.querySelectorAll('.msg-row'));
-            const win = getPref('ds_history_window');
-            if (items.length <= win) {
-                btn.style.display = 'none';
-                items.forEach(el => el.style.display = '');
-                return;
-            }
-            btn.style.display = '';
-            items.forEach((el, idx) => {
-                el.style.display = (idx < items.length - win) ? 'none' : '';
-            });
-            syncDateSeparators(chat);
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && moreMenu.open) {
+            moreMenu.open = false;
+            moreMenu.querySelector('summary').focus();
         }
+        if (!e.altKey || e.ctrlKey || document.querySelector('dialog[open]')) return;
+        const action = { t: () => themeToggle.click(), e: () => exportChat('md'), u: () => fileInput.click(),
+                         s: () => messageBox.focus() }[e.key];
+        if (action) { e.preventDefault(); action(); }
+    });
 
-        // Initial
-        applyWindow();
-
-        // Reveal all on click
-        btn.addEventListener('click', () => {
-            Array.from(chat.querySelectorAll('.msg-row')).forEach(el => el.style.display = '');
-            btn.style.display = 'none';
-            syncDateSeparators(chat);
-        });
-
-        // Re-apply after new messages
-        const mo = new MutationObserver(() => applyWindow());
-        mo.observe(chat, { childList: true });
-    })();
-
-    // Minimal command palette overlay (Ctrl+K) for common actions
-    (function initPalette(){
-        const overlay = document.createElement('div');
-        overlay.id = 'cmdk-overlay';
-        overlay.style.cssText = 'position:fixed;inset:0;display:none;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.35);z-index:10001;';
-        overlay.innerHTML = `
-            <div id="cmdk" role="dialog" aria-modal="true" aria-label="Command Palette" style="margin-top:10vh;background:var(--bg-main);color:var(--text-primary);border:1px solid var(--border-color);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.25);width:min(680px,90vw);overflow:hidden;">
-              <div style="padding:.75rem 1rem;border-bottom:1px solid var(--border-color);display:flex;align-items:center;gap:.5rem;">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                <input id="cmdk-input" placeholder="Type a command… (e.g., Settings, Theme, Export)" aria-label="Command input" style="flex:1;border:none;outline:none;background:transparent;color:inherit;font-size:1rem;" />
-                <span style="font-size:.75rem;color:var(--text-secondary);">Esc</span>
-              </div>
-              <div id="cmdk-list" style="max-height:50vh;overflow:auto;padding:.25rem 0;">
-              </div>
-            </div>`;
-        document.body.appendChild(overlay);
-
+    // Every command in one searchable list (Ctrl+K)
+    (function initPalette() {
+        const palette = document.createElement('dialog');
+        palette.id = 'cmdk';
+        palette.setAttribute('aria-label', 'All commands');
+        palette.innerHTML = '<input id="cmdk-input" placeholder="Type a command" aria-label="Command" autocomplete="off">' +
+            '<div id="cmdk-list"></div>';
+        document.body.appendChild(palette);
+        const input = palette.querySelector('input');
+        const list = palette.querySelector('#cmdk-list');
         const actions = [
-            { id:'settings', label:'Open Settings', hint:'Ctrl+K, type: settings', run: () => openSettingsModal() },
-            { id:'model', label:'Open Model tab', hint:'Go to Model', run: () => { openSettingsModal(); document.querySelector('.modal-tab-btn[data-tab="model"]').click(); } },
-            { id:'theme', label:'Toggle Theme', hint:'Alt+T', run: () => document.getElementById('theme-toggle').click() },
-            { id:'export', label:'Export Conversation', hint:'Alt+E', run: () => document.getElementById('export-btn').click() },
-            { id:'export-json', label:'Export Conversation (JSON)', hint:'For Import', run: () => { window.location.href = '/api/export?format=json'; } },
-            { id:'import', label:'Import Conversation', hint:'From a JSON export', run: () => document.getElementById('import-btn').click() },
-            { id:'focus', label:'Focus Input', hint:'Alt+S', run: () => document.getElementById('user_message').focus() },
-            { id:'regenerate', label:'Regenerate Last Reply', hint:'Ask again', run: () => regenerateLast() },
-            { id:'edit', label:'Edit Last Message', hint:'Edit & resend', run: () => editLast() },
-            { id:'clear', label:'Reset Conversation', hint:'Clear chat', run: () => document.getElementById('reset-form').submit() }
+            ['New chat', '', () => document.getElementById('reset-form').requestSubmit()],
+            ['Settings', '', () => openSettingsModal()],
+            ['Change the model', '', () => openSettingsModal('model')],
+            ['Saved chats settings', '', () => openSettingsModal('chats')],
+            ['Switch between light and dark', 'Alt+T', () => themeToggle.click()],
+            ['Attach a file', 'Alt+U', () => fileInput.click()],
+            ['Export as Markdown', 'Alt+E', () => exportChat('md')],
+            ['Export as JSON', '', () => exportChat('json')],
+            ['Import a JSON export', '', () => importInput.click()],
+            ['Regenerate the last reply', '', () => regenerateLast()],
+            ['Edit the last message', '', () => editLast()],
+            ['Go to the message box', 'Alt+S', () => messageBox.focus()],
         ];
 
-        function open(){ overlay.style.display='flex'; const input = document.getElementById('cmdk-input'); input.value=''; render(actions); setTimeout(()=>input.focus(), 0); }
-        function close(){ overlay.style.display='none'; }
-        function render(list){
-            const listEl = document.getElementById('cmdk-list');
-            listEl.innerHTML = '';
-            list.forEach(a => {
-                const item = document.createElement('button');
-                item.type = 'button';
-                item.style.cssText = 'display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:.6rem 1rem;background:transparent;border:none;border-bottom:1px solid var(--border-color);color:var(--text-primary);cursor:pointer';
-                item.innerHTML = `<span>${a.label}</span><span style="font-size:.8rem;color:var(--text-secondary)">${a.hint}</span>`;
-                item.addEventListener('click', () => { a.run(); close(); });
-                item.addEventListener('mouseover', () => item.style.background = 'rgba(0,0,0,0.04)');
-                item.addEventListener('mouseout', () => item.style.background = 'transparent');
-                listEl.appendChild(item);
-            });
+        function render() {
+            const query = input.value.trim().toLowerCase();
+            list.replaceChildren(...actions.filter(([label]) => label.toLowerCase().includes(query)).map(([label, keys, run], i) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                if (i === 0) button.className = 'first';
+                const hint = document.createElement('span');
+                hint.textContent = keys;
+                button.appendChild(hint);
+                button.addEventListener('click', () => { palette.close(); run(); });
+                return button;
+            }));
         }
-
-        document.addEventListener('keydown', (e) => {
-            if (e.ctrlKey && e.key.toLowerCase() === 'k') {
-                e.preventDefault();
-                if (overlay.style.display === 'flex') close(); else open();
-            } else if (e.key === 'Escape' && overlay.style.display === 'flex') {
-                close();
-            }
+        function open() {
+            if (palette.open) return palette.close();
+            if (document.querySelector('dialog[open]')) return;
+            closeSidebar();
+            input.value = '';
+            render();
+            palette.showModal();
+            input.focus();
+        }
+        input.addEventListener('input', render);
+        palette.addEventListener('keydown', function(e) {
+            const buttons = [...list.querySelectorAll('button')];
+            const at = buttons.indexOf(document.activeElement);
+            if (e.key === 'Enter' && at === -1 && buttons.length) { e.preventDefault(); buttons[0].click(); }
+            if (e.key === 'ArrowDown') { e.preventDefault(); (buttons[at + 1] || input).focus(); }
+            if (e.key === 'ArrowUp') { e.preventDefault(); (at === 0 ? input : buttons.at(at === -1 ? -1 : at - 1))?.focus(); }
         });
-
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-        overlay.querySelector('#cmdk-input').addEventListener('input', function(){
-            const q = this.value.toLowerCase();
-            const filtered = actions.filter(a => a.label.toLowerCase().includes(q) || a.id.includes(q));
-            render(filtered);
+        palette.addEventListener('mousedown', e => { if (e.target === palette) palette.close(); });
+        document.getElementById('palette-btn').addEventListener('click', open);
+        document.addEventListener('keydown', function(e) {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open(); }
         });
     })();
-    
-    document.addEventListener('keyup', function(e) { if (e.key === 'Tab') document.body.classList.add('keyboard-nav'); });
-    document.addEventListener('mousedown', function() { document.body.classList.remove('keyboard-nav'); });

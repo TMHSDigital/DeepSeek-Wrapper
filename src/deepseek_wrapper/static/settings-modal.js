@@ -1,125 +1,95 @@
-// Settings Modal JavaScript
+// The Settings dialog.
 
-// Model settings
 let availableModels = [];
-let currentModel = '';
+let currentModel = '';   // the model the server uses
+let savedConfig = {};    // server settings as last loaded, so that only changes are sent
 
-// Initialize the settings modal
+// Tool settings: the field for each one, and the name it has in .env.
+const TOOL_FIELDS = {
+    'websearch-api-key': 'SEARCH_API_KEY',
+    'websearch-engine-id': 'SEARCH_ENGINE_ID',
+    'weather-api-key': 'OPENWEATHERMAP_API_KEY',
+    'wolfram-app-id': 'WOLFRAM_ALPHA_APP_ID',
+    'email-smtp-server': 'EMAIL_SMTP_SERVER',
+    'email-smtp-port': 'EMAIL_SMTP_PORT',
+    'email-username': 'EMAIL_USERNAME',
+    'email-password': 'EMAIL_PASSWORD',
+};
+
+// Preferences kept in this browser: the field for each one.
+const PREF_FIELDS = {
+    'settings-avatar': 'ds_badge',
+    'settings-system-prompt': 'ds_system_prompt',
+    'appearance-compact-density': 'ds_compact_density',
+    'appearance-show-timestamps': 'ds_show_timestamps',
+    'appearance-reduced-motion': 'ds_reduced_motion',
+    'appearance-history-window': 'ds_history_window',
+    'behavior-auto-scroll': 'ds_follow_replies',
+    'behavior-details-default': 'ds_details_default',
+};
+
 document.addEventListener('DOMContentLoaded', function() {
-    // Add event listeners for tabs
-    document.querySelectorAll('.modal-tab-btn').forEach(button => {
-        button.addEventListener('click', function() {
-            switchTab(this.getAttribute('data-tab'));
+    const modal = document.getElementById('settings-modal');
+    const tabs = [...document.querySelectorAll('.modal-tab-btn')];
+    tabs.forEach((button, i) => {
+        button.addEventListener('click', () => switchTab(button.dataset.tab));
+        button.addEventListener('keydown', event => {
+            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const next = tabs[(i + step + tabs.length) % tabs.length];
+            switchTab(next.dataset.tab);
+            next.focus();
         });
     });
+    document.getElementById('settings-btn').addEventListener('click', () => openSettingsModal());
+    document.querySelectorAll('[data-close-settings]').forEach(b => b.addEventListener('click', closeSettingsModal));
+    document.getElementById('settings-form').addEventListener('submit', event => {
+        event.preventDefault();
+        saveSettingsModal();
+    });
+    // Esc closes a dialog by itself; a click on the backdrop lands on the dialog element.
+    modal.addEventListener('close', () => modal.classList.remove('show'));
+    modal.addEventListener('mousedown', event => { if (event.target === modal) closeSettingsModal(); });
 
-    // Attach event handler to refresh button
-    const refreshButton = document.getElementById('refresh-tool-status');
-    if (refreshButton) {
-        refreshButton.addEventListener('click', loadToolStatus);
-    }
-    
-    // Attach event handler to clear cache button
-    const clearCacheButton = document.getElementById('clear-tool-caches');
-    if (clearCacheButton) {
-        clearCacheButton.addEventListener('click', clearToolCaches);
-    }
-    
-    // Attach direct event listener to settings button
-    const settingsBtn = document.getElementById('settings-btn');
-    if (settingsBtn) {
-        settingsBtn.addEventListener('click', () => openSettingsModal());
-    }
+    document.getElementById('refresh-models').addEventListener('click', async () => {
+        if (await loadModelOptions()) showToast('Model list refreshed');
+    });
+    document.getElementById('refresh-tool-status').addEventListener('click', loadToolStatus);
+    document.getElementById('clear-tool-caches').addEventListener('click', clearToolCaches);
+    document.getElementById('delete-all-btn').addEventListener('click', confirmDeleteAll);
 });
 
-window.openSettingsModal = function() {
+window.openSettingsModal = function(tab = 'general') {
     const modal = document.getElementById('settings-modal');
-    const backdrop = document.getElementById('settings-backdrop');
-    
-    if (modal && backdrop) {
-        modal.classList.add('show');
-        backdrop.classList.add('show');
-        document.body.classList.add('modal-open');
-        
-        // Load stored settings
-        loadSettings();
-        
-        // Load tool status information
-        loadToolStatus();
-        
-        // Load model options
-        loadModelOptions();
-        
-        // Set default tab
-        switchTab('general');
-    } else {
-        console.error('Modal or backdrop elements not found:', { modal, backdrop });
-    }
-}
+    if (typeof closeSidebar === 'function') closeSidebar();
+    if (!modal.open) modal.showModal();
+    modal.classList.add('show');
+    loadSettings();
+    loadToolStatus();
+    loadModelOptions();
+    loadSavedChatsSettings();
+    switchTab(tab);
+};
 
-// Add CSS to make modal visible when .show class is applied
-document.addEventListener('DOMContentLoaded', function() {
-    const styleEl = document.createElement('style');
-    styleEl.textContent = `
-        .modal.show, .modal-backdrop.show {
-            display: block !important;
-        }
-        .modal.show {
-            display: flex !important;
-        }
-    `;
-    document.head.appendChild(styleEl);
-});
-
-// Close settings modal
 window.closeSettingsModal = function() {
-    const modal = document.getElementById('settings-modal');
-    const backdrop = document.getElementById('settings-backdrop');
-    
-    if (modal && backdrop) {
-        modal.classList.remove('show');
-        backdrop.classList.remove('show');
-        document.body.classList.remove('modal-open');
-    }
-}
+    document.getElementById('settings-modal').close();
+};
 
-// Save settings from the modal
 window.saveSettingsModal = async function() {
-    // Handle model selection
-    const modelSaved = await saveModelSelection();
-    
-    const avatar = document.getElementById('settings-avatar').value;
-    const systemPrompt = document.getElementById('settings-system-prompt').value;
-    
-    // Get extract answer only setting
-    const extractAnswerOnlyCheckbox = document.getElementById('extract-answer-only');
-    const extractAnswerOnly = extractAnswerOnlyCheckbox ? extractAnswerOnlyCheckbox.checked : false;
-    
-    // Appearance
-    const compact = document.getElementById('appearance-compact-density')?.checked || false;
-    const timestamps = document.getElementById('appearance-show-timestamps')?.checked || false;
-    const reducedMotion = document.getElementById('appearance-reduced-motion')?.checked || false;
-    const historyWindow = document.getElementById('appearance-history-window')?.value;
+    const errors = [];
+    if (await saveModelSelection() === false) errors.push('the model could not be changed');
 
-    // Behavior
-    const autoScroll = document.getElementById('behavior-auto-scroll')?.checked || false;
-    const detailsDefault = document.getElementById('behavior-details-default')?.checked || false;
+    for (const [id, key] of Object.entries(PREF_FIELDS)) {
+        const field = document.getElementById(id);
+        setPref(key, field.type === 'checkbox' ? field.checked : field.value);
+    }
+    applyAppearance();
+    document.dispatchEvent(new Event('ds:settings-saved'));
 
-    // Store in localStorage
-    localStorage.removeItem('ds_username');  // the name setting was never used
-    setPref('ds_avatar', avatar);
-    setPref('ds_system_prompt', systemPrompt);
-    setPref('ds_extract_answer_only', extractAnswerOnly);
-    setPref('ds_compact_density', compact);
-    setPref('ds_show_timestamps', timestamps);
-    setPref('ds_reduced_motion', reducedMotion);
-    setPref('ds_history_window', historyWindow);
-    setPref('ds_auto_scroll', autoScroll);
-    setPref('ds_details_default', detailsDefault);
-    
-    // Server-side settings: collect any error so the user is told what was not saved.
-    const errors = modelSaved === false ? ['Could not save the model'] : [];
+    // Server settings: send what changed, and collect errors so the user hears what was not saved.
     async function setConfig(key, value) {
+        if (savedConfig[key] === value) return;
         try {
             const response = await fetch('/api/set-config', {
                 method: 'POST',
@@ -127,672 +97,291 @@ window.saveSettingsModal = async function() {
                 body: JSON.stringify({key: key, value: value})
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok || !data.success) errors.push(data.error || ('Could not save ' + key));
+            if (response.ok && data.success) savedConfig[key] = value;
+            else errors.push(data.error || ('could not save ' + key));
         } catch (error) {
-            errors.push('Could not save ' + key + ' (network error)');
+            errors.push('could not save ' + key + ' (the app did not answer)');
         }
     }
-    await setConfig('extract_answer_only', extractAnswerOnly);
-    
-    // Generation settings (left unchanged when the field is empty)
-    for (const [id, key, parse] of [['model-temperature', 'temperature', parseFloat],
-                                    ['model-max-tokens', 'max_tokens', v => parseInt(v, 10)]]) {
+    if ('extract_answer_only' in savedConfig) {
+        await setConfig('extract_answer_only', document.getElementById('extract-answer-only').checked);
+    }
+    const saveChats = document.getElementById('save-chats');
+    if ('save_chats' in savedConfig && !saveChats.disabled) await setConfig('save_chats', saveChats.checked);
+    for (const [id, key, name] of [['model-temperature', 'temperature', 'Temperature'],
+                                   ['model-max-tokens', 'max_tokens', 'Maximum reply length']]) {
         const field = document.getElementById(id);
-        if (!field || field.value === '') continue;
-        const value = parse(field.value);
-        if (Number.isNaN(value)) {
-            errors.push(key + ' must be a number');
-            continue;
-        }
-        await setConfig(key, value);
+        if (field.value === '' && !field.validity.badInput) continue;  // left as it is
+        const value = Number(field.value);
+        if (field.validity.badInput || Number.isNaN(value)) errors.push(name + ' must be a number');
+        else await setConfig(key, value);
     }
 
-    // Also save API keys to server
     const keysSaved = await saveApiKeys();
     if (keysSaved !== true) errors.push(keysSaved);
+    if (typeof refreshSavedChats === 'function') refreshSavedChats();
 
     if (errors.length) {
-        // Keep the modal open so the user can correct the value.
+        // Keep the dialog open so the user can correct the value.
         showToast('Not saved: ' + errors.join('; '), 'error');
         return;
     }
 
     closeSettingsModal();
     showToast('Settings saved successfully');
-    
-    // Update UI with new settings
-    updateUIWithSettings();
-    document.dispatchEvent(new Event('ds:settings-saved'));
-}
+};
 
-// Update UI with new settings
-function updateUIWithSettings() {
-    // Update user avatars
-    document.querySelectorAll('.user .avatar-letter').forEach(el => {
-        el.textContent = getPref('ds_avatar');
-    });
-    
-    // Apply appearance prefs
-    const compact = getPref('ds_compact_density');
-    document.documentElement.toggleAttribute('data-density-compact', compact);
-
-    const showTimestamps = getPref('ds_show_timestamps');
-    document.documentElement.toggleAttribute('data-show-timestamps', showTimestamps);
-
-    const reducedMotion = getPref('ds_reduced_motion');
-    document.documentElement.toggleAttribute('data-reduced-motion', reducedMotion);
-
-    // Behavior defaults
-    const detailsDefault = getPref('ds_details_default');
-    if (detailsDefault) sessionStorage.setItem('ds_thinking_expanded','true');
-
-}
-
-// Load stored settings
 function loadSettings() {
-    // Get stored values with defaults
-    const avatar = getPref('ds_avatar');
-    const systemPrompt = getPref('ds_system_prompt');
-    const extractAnswerOnly = getPref('ds_extract_answer_only');
-    
-    // Update form fields
-    document.getElementById('settings-avatar').value = avatar;
-    document.getElementById('settings-system-prompt').value = systemPrompt;
-    document.dispatchEvent(new Event('ds:settings-loaded'));
-    
-    // Update extract answer only checkbox if it exists
-    const extractAnswerOnlyCheckbox = document.getElementById('extract-answer-only');
-    if (extractAnswerOnlyCheckbox) {
-        extractAnswerOnlyCheckbox.checked = extractAnswerOnly;
+    for (const [id, key] of Object.entries(PREF_FIELDS)) {
+        const field = document.getElementById(id);
+        if (field.type === 'checkbox') field.checked = getPref(key);
+        else field.value = String(getPref(key));
     }
+    document.dispatchEvent(new Event('ds:settings-loaded'));
 
-    // Appearance + Behavior fields
-    const compact = getPref('ds_compact_density');
-    const timestamps = getPref('ds_show_timestamps');
-    const reducedMotion = getPref('ds_reduced_motion');
-    const autoScroll = getPref('ds_auto_scroll');
-    const detailsDefault = getPref('ds_details_default');
-    const historyWindow = getPref('ds_history_window');
-
-    const compactEl = document.getElementById('appearance-compact-density');
-    const tsEl = document.getElementById('appearance-show-timestamps');
-    const rmEl = document.getElementById('appearance-reduced-motion');
-    const asEl = document.getElementById('behavior-auto-scroll');
-    const ddEl = document.getElementById('behavior-details-default');
-    if (compactEl) compactEl.checked = compact;
-    if (tsEl) tsEl.checked = timestamps;
-    if (rmEl) rmEl.checked = reducedMotion;
-    const hwEl = document.getElementById('appearance-history-window');
-    if (hwEl) hwEl.value = String(historyWindow);
-    if (asEl) asEl.checked = autoScroll;
-    if (ddEl) ddEl.checked = detailsDefault;
-    
-    // Load API key status
+    // Keys are never sent back to the page; say which ones are set.
+    Object.keys(TOOL_FIELDS).forEach(id => {
+        const field = document.getElementById(id);
+        if (field.type === 'password') field.value = field.defaultValue = '';
+    });
     fetch('/api/key-status')
         .then(response => response.json())
         .then(data => {
-            // Store API key status globally
-            window.apiKeyStatus = data;
-            
-            // Update web search
-            if (data.SEARCH_API_KEY) {
-                document.getElementById('websearch-api-key').placeholder = '••••••••••••••••••••••••••';
-            }
-            
-            // Update Wolfram Alpha
-            if (data.WOLFRAM_ALPHA_APP_ID) {
-                document.getElementById('wolfram-app-id').placeholder = '••••••••••••••••••••••••••';
-            }
-
-            // Update weather
-            if (data.OPENWEATHERMAP_API_KEY) {
-                document.getElementById('weather-api-key').placeholder = '••••••••••••••••••••••••••';
-            }
-            
-            // Update email
-            if (data.EMAIL_USERNAME) {
-                document.getElementById('email-username').value = data.EMAIL_USERNAME;
-                document.getElementById('email-smtp-server').value = data.EMAIL_SMTP_SERVER;
-                document.getElementById('email-password').placeholder = '••••••••••••••••••••••••••';
+            for (const [id, key] of Object.entries(TOOL_FIELDS)) {
+                const field = document.getElementById(id);
+                if (typeof data[key] === 'string') field.value = field.defaultValue = data[key];
+                else if (field.type === 'password') field.placeholder = data[key] ? 'Saved. Type here to replace it.' : 'Not set';
             }
         })
         .catch(error => console.error('Error loading API key status:', error));
-        
-    // Load config settings
+
     fetch('/api/config')
         .then(response => response.json())
         .then(data => {
-            if (data.success && data.config) {
-                const config = data.config;
-                
-                // Update extract answer only checkbox if it exists
-                const extractAnswerOnlyCheckbox = document.getElementById('extract-answer-only');
-                if (extractAnswerOnlyCheckbox && config.hasOwnProperty('extract_answer_only')) {
-                    extractAnswerOnlyCheckbox.checked = config.extract_answer_only;
-                    // Also update localStorage to keep things in sync
-                    setPref('ds_extract_answer_only', config.extract_answer_only);
-                }
-                const temperatureField = document.getElementById('model-temperature');
-                if (temperatureField && config.temperature !== undefined) temperatureField.value = config.temperature;
-                const maxTokensField = document.getElementById('model-max-tokens');
-                if (maxTokensField && config.max_tokens !== undefined) maxTokensField.value = config.max_tokens;
-            }
+            if (!data.success) return;
+            savedConfig = data.config;
+            document.getElementById('extract-answer-only').checked = savedConfig.extract_answer_only === true;
+            document.getElementById('model-temperature').value = savedConfig.temperature;
+            document.getElementById('model-max-tokens').value = savedConfig.max_tokens;
         })
         .catch(error => console.error('Error loading config settings:', error));
 }
 
-// Save API keys
+// Save API keys: only the fields that were changed.
 async function saveApiKeys() {
-    // Gather input values
     const apiKeys = {};
-    
-    // Web search API key
-    const websearchKey = document.getElementById('websearch-api-key').value;
-    if (websearchKey) {
-        apiKeys.SEARCH_API_KEY = websearchKey;
+    for (const [id, key] of Object.entries(TOOL_FIELDS)) {
+        const field = document.getElementById(id);
+        const value = field.value.trim();
+        if (value === field.defaultValue) continue;
+        if (!value) return `to remove ${key}, delete it from the .env file`;
+        apiKeys[key] = value;
     }
-    
-    const engineId = document.getElementById('websearch-engine-id').value.trim();
-    if (engineId) {
-        apiKeys.SEARCH_ENGINE_ID = engineId;
+    if (!Object.keys(apiKeys).length) return true;
+    try {
+        const response = await fetch('/save_api_keys', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(apiKeys)
+        });
+        const data = await response.json();
+        return data.success ? true : (data.error || 'the tool settings could not be saved');
+    } catch (error) {
+        return 'the tool settings could not be saved (the app did not answer)';
     }
-
-    const wolframAppId = document.getElementById('wolfram-app-id').value.trim();
-    if (wolframAppId) {
-        apiKeys.WOLFRAM_ALPHA_APP_ID = wolframAppId;
-    }
-
-    // Weather API key
-    const weatherKey = document.getElementById('weather-api-key').value;
-    if (weatherKey) {
-        apiKeys.OPENWEATHERMAP_API_KEY = weatherKey;
-    }
-    
-    // Email settings
-    const emailSmtp = document.getElementById('email-smtp-server').value;
-    const emailUsername = document.getElementById('email-username').value;
-    const emailPassword = document.getElementById('email-password').value;
-    
-    if (emailSmtp) {
-        apiKeys.EMAIL_SMTP_SERVER = emailSmtp;
-    }
-    const emailPort = document.getElementById('email-smtp-port').value.trim();
-    if (emailPort) {
-        apiKeys.EMAIL_SMTP_PORT = emailPort;
-    }
-    if (emailUsername) {
-        apiKeys.EMAIL_USERNAME = emailUsername;
-    }
-    if (emailPassword) {
-        apiKeys.EMAIL_PASSWORD = emailPassword;
-    }
-    
-    // Send to server
-    if (Object.keys(apiKeys).length > 0) {
-        try {
-            const response = await fetch('/save_api_keys', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(apiKeys)
-            });
-            
-            const data = await response.json();
-            
-            if (data.success) {
-                // Refresh tool status after saving keys
-                setTimeout(loadToolStatus, 500);
-                return true;
-            } else {
-                console.error('Failed to save API keys:', data.error);
-                return data.error || 'Saving the tool settings failed';
-            }
-        } catch (error) {
-            console.error('Error saving API keys:', error);
-            return 'Saving the tool settings failed (network error)';
-        }
-    }
-    return true;
 }
 
-// Show a toast notification
+// Show a short message at the bottom of the window
 function showToast(message, type = 'success') {
-    const toastContainer = document.getElementById('toast-container');
-    if (!toastContainer) return;
-    
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    // Showing the popover again puts it above a dialog that opened meanwhile.
+    if (container.hidePopover) {
+        if (container.matches(':popover-open')) container.hidePopover();
+        container.showPopover();
+    }
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
     toast.textContent = message;
-    
-    toastContainer.appendChild(toast);
-    
-    // Animate in
+    container.appendChild(toast);
     setTimeout(() => toast.classList.add('show'), 10);
-    
-    // Remove after timeout
     setTimeout(() => {
-        toast.classList.remove('show');
-        setTimeout(() => toast.remove(), 300);
-    }, 3000);
+        toast.remove();
+        if (!container.childElementCount && container.hidePopover) container.hidePopover();
+    }, type === 'error' ? 8000 : 3000);
 }
 
-// Toast convenience wrappers for consistent usage across app
-function showSuccessToast(message){
-    return showToast(message, 'success');
+// Tools: one row each, with its state
+
+function setToolState(name, state) {
+    const label = document.querySelector(`.tool[data-tool="${name}"] .tool-state`);
+    if (!label) return;
+    label.className = 'tool-state ' + state;
+    label.textContent = { ready: 'Ready', error: 'The key does not work', not_configured: 'Not set up' }[state] || state;
 }
 
-function showErrorToast(message){
-    return showToast(message, 'error');
-}
-
-// Function to load tool status information
-function loadToolStatus() {
-    const statusContainer = document.getElementById('tool-status-container');
-    const statusSummary = document.getElementById('active-tools-count');
-    
-    if (!statusContainer || !statusSummary) return;
-    
-    // Show loading state
-    statusContainer.innerHTML = `
-        <div class="tool-status-loading">
-            <div class="tool-status-spinner"></div>
-            <span>Loading tool information...</span>
-        </div>
-    `;
-    statusSummary.textContent = 'Checking tools status...';
-    
-    // Fetch tool status from API
-    fetch('/api/tool-status')
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                // Update summary with styled pills
-                const { ready, error, not_configured } = data.summary;
-                statusSummary.innerHTML = `
-                    <span>
-                        <span class="status-pill ready">${ready} ready</span>
-                        <span class="status-pill error">${error} error</span>
-                        <span class="status-pill not-configured">${not_configured} not configured</span>
-                    </span>
-                `;
-                
-                // Add cache stats summary
-                const cacheInfo = document.createElement('div');
-                cacheInfo.className = 'cache-summary';
-                
-                const hitRatioClass = data.cache_stats.hit_ratio > 0.8 ? 'hit-ratio-high' : 
-                                      data.cache_stats.hit_ratio > 0.5 ? 'hit-ratio-medium' : 
-                                      'hit-ratio-low';
-                
-                cacheInfo.innerHTML = `
-                    <span>Total cache entries: <b>${data.cache_stats.total_entries}</b></span>
-                    <span>Cache hit ratio: <b class="${hitRatioClass}">${(data.cache_stats.hit_ratio * 100).toFixed(1)}%</b></span>
-                `;
-                
-                // Clear button for specific tools
-                const clearAllBtn = document.createElement('button');
-                clearAllBtn.className = 'secondary-button clear-all-caches-btn';
-                clearAllBtn.innerHTML = `
-                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
-                    Clear All Caches
-                `;
-                clearAllBtn.addEventListener('click', () => clearToolCaches());
-                
-                // Generate HTML for each tool
-                let statusHtml = '<div class="tool-status-list">';
-                
-                data.tools.forEach(tool => {
-                    // Get status badge class
-                    let statusBadgeClass = 'status-unknown';
-                    let statusText = 'Unknown';
-                    
-                    if (tool.status === 'ready') {
-                        statusBadgeClass = 'status-ready';
-                        statusText = 'Ready';
-                    } else if (tool.status === 'error') {
-                        statusBadgeClass = 'status-error';
-                        statusText = 'Error';
-                    } else if (tool.status === 'not_configured') {
-                        statusBadgeClass = 'status-not-configured';
-                        statusText = 'Not Configured';
-                    }
-                    
-                    // Get API badge if applicable
-                    let apiBadge = '';
-                    if (tool.has_api_key) {
-                        if (tool.api_key_valid || tool.has_valid_credentials) {
-                            apiBadge = `<span class="tool-status-api-badge api-valid">API Valid</span>`;
-                        } else {
-                            apiBadge = `<span class="tool-status-api-badge api-invalid">API Invalid</span>`;
-                        }
-                    }
-                    
-                    // Get cache badge
-                    let cacheBadge = '';
-                    if (tool.cache_enabled && tool.cache_size > 0) {
-                        cacheBadge = `<span class="tool-status-cache-badge">${tool.cache_size} items</span>`;
-                    }
-                    
-                    // Calculate cache hit ratio
-                    let hitRatio = 0;
-                    if (tool.cache_stats && (tool.cache_stats.hits + tool.cache_stats.misses > 0)) {
-                        hitRatio = tool.cache_stats.hits / (tool.cache_stats.hits + tool.cache_stats.misses);
-                    }
-                    
-                    const hitRatioClass = hitRatio > 0.8 ? 'hit-ratio-high' : 
-                                         hitRatio > 0.5 ? 'hit-ratio-medium' : 
-                                         'hit-ratio-low';
-                    
-                    // Create cache clear button for this specific tool
-                    const clearBtn = tool.cache_size > 0 ? 
-                        `<button class="tool-cache-clear-btn" data-tool="${tool.name}" title="Clear cache">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path></svg>
-                        </button>` : '';
-                    
-                    // Create status item
-                    statusHtml += `
-                        <div class="tool-status-item">
-                            <div class="tool-status-item-header">
-                                <div class="tool-status-item-name-container">
-                                    <span class="tool-status-item-name">${tool.name}</span>
-                                    <span class="tool-status-badge ${statusBadgeClass}">${statusText}</span>
-                                    ${apiBadge}
-                                    ${cacheBadge}
-                                </div>
-                                <div class="tool-status-actions">
-                                    ${clearBtn}
-                                </div>
-                            </div>
-                            <div class="tool-status-details">
-                                <div class="cache-config">
-                                    <span>Cache: <b>${tool.cache_enabled ? 'Enabled' : 'Disabled'}</b></span>
-                                    <span>TTL: <b>${tool.cache_ttl}s</b></span>
-                                </div>
-                                ${tool.cache_stats ? `
-                                <div class="cache-stats">
-                                    <div class="cache-stat-item">
-                                        <span class="cache-stat-label">Hits</span>
-                                        <span class="cache-stat-value">${tool.cache_stats.hits}</span>
-                                    </div>
-                                    <div class="cache-stat-item">
-                                        <span class="cache-stat-label">Misses</span>
-                                        <span class="cache-stat-value">${tool.cache_stats.misses}</span>
-                                    </div>
-                                    <div class="cache-stat-item">
-                                        <span class="cache-stat-label">Hit ratio</span>
-                                        <span class="cache-stat-value ${hitRatioClass}">${(hitRatio * 100).toFixed(1)}%</span>
-                                    </div>
-                                </div>
-                                ` : ''}
-                                ${tool.last_used ? `
-                                <div class="tool-status-detail">
-                                    Last used: <b>${tool.last_used_relative || tool.last_used}</b>
-                                </div>
-                                ` : ''}
-                            </div>
-                        </div>
-                    `;
-                });
-                
-                statusHtml += '</div>';
-                
-                // Create a container for the summary
-                const summaryContainer = document.createElement('div');
-                summaryContainer.className = 'tool-status-summary';
-                summaryContainer.appendChild(cacheInfo);
-                summaryContainer.appendChild(clearAllBtn);
-                
-                // Update container with summary and tools list
-                statusContainer.innerHTML = '';
-                statusContainer.appendChild(summaryContainer);
-                statusContainer.insertAdjacentHTML('beforeend', statusHtml);
-                
-                // Add event listeners to individual clear buttons
-                document.querySelectorAll('.tool-cache-clear-btn').forEach(btn => {
-                    btn.addEventListener('click', (event) => {
-                        event.preventDefault();
-                        const toolName = btn.getAttribute('data-tool');
-                        if (toolName) {
-                            clearToolCaches(toolName);
-                        }
-                    });
-                });
-            } else {
-                statusContainer.innerHTML = `<p>Error: ${data.error || 'Failed to load tool status'}</p>`;
-                statusSummary.textContent = 'Error loading tools';
-            }
-        })
-        .catch(error => {
-            console.error('Error fetching tool status:', error);
-            statusContainer.innerHTML = `<p>Error: ${error.message || 'Failed to load tool status'}</p>`;
-            statusSummary.textContent = 'Error loading tools';
+async function loadToolStatus() {
+    const names = [...document.querySelectorAll('.tool')].map(row => row.dataset.tool);
+    const note = document.getElementById('tool-status-note');
+    try {
+        const data = await (await fetch('/api/tool-status')).json();
+        if (!data.success) throw new Error(data.error || 'The tools could not be checked.');
+        names.forEach(name => {
+            const tool = data.tools.find(t => t.name === name);
+            setToolState(name, tool ? tool.status : 'not_configured');
         });
-}
-
-// Function to clear all tool caches
-function clearToolCaches(toolName = null) {
-    // Get the button reference - either the main button or the specific tool button
-    let button;
-    if (toolName) {
-        button = document.querySelector(`.tool-cache-clear-btn[data-tool="${toolName}"]`);
-    } else {
-        button = document.getElementById('clear-tool-caches') || 
-                 document.querySelector('.clear-all-caches-btn');
+        const stored = data.cache_stats.total_entries;
+        note.textContent = stored ? `${stored} tool ${stored === 1 ? 'result is' : 'results are'} stored for reuse.` : '';
+        document.getElementById('clear-tool-caches').disabled = !stored;
+    } catch (error) {
+        names.forEach(name => setToolState(name, ''));
+        note.textContent = error.message;
     }
-    
-    if (!button) return;
-    
-    // Store original button content
-    const originalHtml = button.innerHTML;
-    const originalWidth = button.offsetWidth;
-    const originalHeight = button.offsetHeight;
-    
-    // Keep button size consistent to avoid UI jumping
-    button.style.width = `${originalWidth}px`;
-    button.style.height = `${originalHeight}px`;
-    
-    // Show loading indicator
-    button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="spinner"><circle cx="12" cy="12" r="10"></circle><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"></path></svg> Clearing...';
-    button.disabled = true;
-    
-    // Build the API endpoint with optional tool name
-    const url = toolName ? 
-        `/api/clear-caches?tool_name=${encodeURIComponent(toolName)}` : 
-        '/api/clear-caches';
-    
-    // Call the API to clear caches
-    fetch(url, {
-        method: 'POST'
-    })
-    .then(response => response.json())
-    .then(result => {
-        if (result.success) {
-            // Show success message
-            button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg> Cleared!';
-            
-            // Reset button after 2 seconds
-            setTimeout(() => {
-                button.innerHTML = originalHtml;
-                button.disabled = false;
-                button.style.width = '';
-                button.style.height = '';
-            }, 2000);
-            
-            // Refresh tool status
-            setTimeout(loadToolStatus, 500);
-            
-            // Show a toast notification
-            showToast(toolName ? 
-                `Cache cleared for ${toolName}` : 
-                'All tool caches cleared');
-        } else {
-            // Show error
-            console.error('Failed to clear caches:', result.error);
-            button.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg> Error!';
-            
-            // Reset button after 2 seconds
-            setTimeout(() => {
-                button.innerHTML = originalHtml;
-                button.disabled = false;
-                button.style.width = '';
-                button.style.height = '';
-            }, 2000);
-            
-            // Show error toast
-            showToast('Failed to clear cache: ' + result.error, 'error');
-        }
-    })
-    .catch(error => {
-        console.error('Error clearing caches:', error);
-        // Reset button
-        button.innerHTML = originalHtml;
-        button.disabled = false;
-        button.style.width = '';
-        button.style.height = '';
-        
-        // Show error toast
-        showToast('Network error when clearing cache', 'error');
-    });
 }
 
-// Switch between tabs
-function switchTab(tabName) {
-    // Update tab buttons
-    document.querySelectorAll('.modal-tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+async function clearToolCaches() {
+    try {
+        const data = await (await fetch('/api/clear-caches', { method: 'POST' })).json();
+        showToast(data.success ? 'Stored tool results cleared' : data.error, data.success ? 'success' : 'error');
+    } catch (error) {
+        showToast('Could not reach the app. Is it still running?', 'error');
+    }
+    loadToolStatus();
+}
+
+// Saved chats
+
+async function loadSavedChatsSettings() {
+    resetDeleteAll();
+    const data = await refreshSavedChats();
+    if (!data) return;
+    const byId = id => document.getElementById(id);
+    byId('chats-unavailable').hidden = data.available;
+    byId('chats-settings').hidden = !data.available;
+    byId('save-chats').checked = data.saving;
+    byId('save-chats').disabled = !data.available || data.locked;
+    byId('chats-locked').hidden = !data.locked;
+    byId('chats-folder').textContent = data.folder || '';
+    byId('chats-retention').textContent = data.retention_days
+        ? ` Chats are deleted ${data.retention_days} days after their last change.` : '';
+    byId('delete-all-btn').disabled = !data.conversations.length;
+    byId('delete-all').dataset.count = data.conversations.length;
+}
+
+function resetDeleteAll() {
+    const box = document.getElementById('delete-all');
+    const button = document.getElementById('delete-all-btn');
+    button.hidden = false;
+    [...box.children].forEach(el => { if (el !== button) el.remove(); });
+}
+
+function confirmDeleteAll() {
+    const box = document.getElementById('delete-all');
+    const count = Number(box.dataset.count);
+    const question = document.createElement('p');
+    question.textContent = `Delete ${count === 1 ? 'the saved chat' : `all ${count} saved chats`} and the files attached to ` +
+        `${count === 1 ? 'it' : 'them'}? This cannot be undone.`;
+    const yes = document.createElement('button');
+    yes.type = 'button';
+    yes.className = 'danger';
+    yes.id = 'delete-all-yes';
+    yes.textContent = 'Delete them';
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.textContent = 'Keep them';
+    no.addEventListener('click', () => { resetDeleteAll(); document.getElementById('delete-all-btn').focus(); });
+    yes.addEventListener('click', async () => {
+        yes.disabled = true;
+        const openChatIsSaved = 'chatSaved' in document.body.dataset;
+        if (openChatIsSaved && window.__activeStream !== null) window.__activeStream.stop();
+        const error = await deleteChats('/api/conversations');
+        if (error) showToast(error, 'error');
+        else if (openChatIsSaved) { window.location.href = '/'; return; }
+        else showToast('Saved chats deleted');
+        loadSavedChatsSettings();
     });
-    
-    // Update tab content
+    document.getElementById('delete-all-btn').hidden = true;
+    box.append(question, yes, no);
+    no.focus();
+}
+
+function switchTab(tabName) {
+    document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        if (active) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
     document.querySelectorAll('.modal-tab-content').forEach(content => {
         content.classList.toggle('active', content.id === `${tabName}-tab`);
     });
-    
-    // Focus the active tab content
-    setTimeout(() => {
-        const activeTab = document.querySelector('.modal-tab-content.active');
-        if (activeTab) {
-            activeTab.focus();
-            
-            // Small scroll to ensure scrollbar is active
-            activeTab.scrollTop = 1;
-            setTimeout(() => activeTab.scrollTop = 0, 50);
-        }
-    }, 50);
+    document.querySelector('.modal-content').scrollTop = 0;
 }
 
-// Function to load model options from API
+// Models
+
+function modelDescription(model) {
+    if (model === 'deepseek-flash' || model.startsWith('deepseek-v4-flash')) return 'Fast, for everyday questions. Shows its reasoning.';
+    if (model.endsWith('-pro')) return 'The most capable, for hard problems, code and long tasks.';
+    return 'Offered by the DeepSeek API.';
+}
+
 async function loadModelOptions() {
+    const container = document.getElementById('model-selection-container');
     try {
-        const response = await fetch('/api/models');
-        const data = await response.json();
-        
-        if (data.success) {
-            availableModels = data.models;
-            currentModel = data.current_model;
-            
-            // Clear and render model options
-            const container = document.getElementById('model-selection-container');
-            container.innerHTML = '';
-            
-            availableModels.forEach(model => {
-                const isSelected = model === currentModel;
-                const modelElement = document.createElement('div');
-                modelElement.className = `model-option ${isSelected ? 'selected' : ''}`;
-                modelElement.dataset.model = model;
-                
-                let modelDescription = '';
-                let modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
-                
-                if (model === 'deepseek-flash' || model.startsWith('deepseek-v4-flash')) {
-                    modelDescription = 'Fast general-purpose model. Shows its reasoning in the Thinking panel.';
-                } else if (model.endsWith('-pro')) {
-                    modelDescription = 'Most capable model, for complex reasoning, coding and long tasks.';
-                    modelIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z"></path></svg>';
-                } else {
-                    modelDescription = 'Offered by the DeepSeek API.';
-                }
-                
-                modelElement.innerHTML = `
-                    <div class="model-option-icon">
-                        ${modelIcon}
-                    </div>
-                    <div class="model-option-info">
-                        <div class="model-option-name"></div>
-                        <div class="model-option-description">${modelDescription}</div>
-                    </div>
-                    ${isSelected ? '<div class="model-option-badge">Current</div>' : ''}
-                `;
-                // Model IDs come from the API: insert them as text, not HTML.
-                modelElement.querySelector('.model-option-name').textContent = model;
-                
-                // Add click event to select this model
-                modelElement.addEventListener('click', () => {
-                    // Update selection UI
-                    document.querySelectorAll('.model-option').forEach(el => {
-                        el.classList.remove('selected');
-                        el.querySelector('.model-option-badge')?.remove();
-                    });
-                    
-                    modelElement.classList.add('selected');
-                    
-                    // Add the "Current" badge if it doesn't exist
-                    if (!modelElement.querySelector('.model-option-badge')) {
-                        const badge = document.createElement('div');
-                        badge.className = 'model-option-badge';
-                        badge.textContent = 'Current';
-                        modelElement.appendChild(badge);
-                    }
-                    
-                    // Update selected model
-                    currentModel = model;
-                });
-                
-                container.appendChild(modelElement);
-            });
-            
-            return true;
-        } else {
-            showErrorToast('Failed to load models: ' + (data.error || 'Unknown error'));
+        const data = await (await fetch('/api/models')).json();
+        if (!data.success) {
+            container.textContent = data.error || 'The models could not be loaded.';
             return false;
         }
+        availableModels = data.models;
+        currentModel = data.current_model;
+        container.replaceChildren(...availableModels.map(model => {
+            const modelElement = document.createElement('label');
+            modelElement.className = 'model-option';
+            modelElement.dataset.model = model;
+            modelElement.innerHTML = '<input type="radio" name="model"><span><span class="model-option-name"></span><small></small></span>';
+            // Model IDs come from the API: insert them as text, not HTML.
+            modelElement.querySelector('.model-option-name').textContent = model;
+            modelElement.querySelector('small').textContent = modelDescription(model);
+            const input = modelElement.querySelector('input');
+            input.value = model;
+            input.checked = model === currentModel;
+            return modelElement;
+        }));
+        return true;
     } catch (error) {
-        showErrorToast('Error loading models: ' + error.message);
+        container.textContent = 'The models could not be loaded: the app did not answer.';
         return false;
     }
 }
 
-// Function to save model selection
 async function saveModelSelection() {
-    if (!currentModel) return true;
-    
+    const chosen = document.querySelector('#model-selection-container input:checked');
+    if (!chosen || chosen.value === currentModel) return true;
+    return setModel(chosen.value);
+}
+
+// Use another model from now on. Also called by the list next to the message box.
+async function setModel(model) {
     try {
         const response = await fetch('/api/set-model', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: currentModel
-            })
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({model: model})
         });
-        
         const data = await response.json();
-        
         if (data.success) {
-            showSuccessToast(`Model set to ${currentModel}`);
-            // Refresh the model name in the chat header (defined in chat.html).
-            if (typeof loadCurrentModel === 'function') loadCurrentModel();
+            currentModel = model;
+            loadCurrentModel();
             return true;
         } else {
-            showErrorToast('Failed to set model: ' + (data.error || 'Unknown error'));
+            showToast(data.error || 'The model could not be changed', 'error');
             return false;
         }
     } catch (error) {
-        showErrorToast('Error saving model: ' + error.message);
+        showToast('Could not reach the app. Is it still running?', 'error');
         return false;
     }
 }
-
-// Add model refresh button handler
-document.getElementById('refresh-models')?.addEventListener('click', loadModelOptions);
