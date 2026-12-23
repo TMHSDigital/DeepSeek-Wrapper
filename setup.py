@@ -1,4 +1,4 @@
-from setuptools import setup, find_packages
+from setuptools import find_packages, setup
 
 setup(
     name="deepseek-wrapper",
@@ -21,7 +21,7 @@ setup(
         # Web UI: uvicorn deepseek_wrapper.web:app
         "web": [
             "fastapi>=0.110.0",
-            # Minimums are the first releases with the security fixes the web UI relies on.
+            # Minimums: the first releases with the security fixes the web UI needs.
             "starlette>=1.3.1",
             "uvicorn[standard]>=0.29.0",
             "jinja2>=3.1.2",
@@ -39,7 +39,8 @@ setup(
             "pytest-asyncio>=0.23.0",
             "pytest-cov>=5.0.0",
             "pre-commit>=3.0.0",
-            "cryptography>=42.0.0",  # certificates for the fake mail server in the tests
+            # Certificates for the fake mail server in the tests
+            "cryptography>=42.0.0",
         ],
     },
     entry_points={
@@ -51,4 +52,4 @@ setup(
         "License :: OSI Approved :: Apache Software License",
         "Operating System :: OS Independent",
     ],
-) 
+)

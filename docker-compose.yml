@@ -2,7 +2,10 @@ services:
   deepseek-wrapper:
     build: .
     ports:
-      - "8000:8000"
+      # Only this computer can open the app. PUBLISH_ADDRESS=0.0.0.0 opens it to your
+      # whole network. WARNING: the app has no login in a container, so everybody who
+      # reaches it can chat with your key, at your cost. See docs/deployment.md.
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:8000:8000"
     environment:
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       # Host names the app answers to, and a fixed secret so sessions survive restarts.

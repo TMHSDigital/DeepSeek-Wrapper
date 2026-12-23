@@ -19,8 +19,10 @@ This will start the application with auto-reload enabled for development purpose
 For a more production-ready local deployment:
 
 ```bash
-uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 1
+uvicorn deepseek_wrapper.web:app --port 8000 --workers 1
 ```
+
+This way only the same computer can reach it. Read the next part before you add `--host 0.0.0.0`, which opens it to your network.
 
 Keep a single worker: chat histories, the selected model, tools set up in Settings and tool caches live in the server process, so with several workers each request could land on a process with different state.
 
@@ -47,11 +49,12 @@ non-root user, with its working directory, `.env`, `config.json` and uploads in 
 
 ```bash
 docker build -t deepseek-wrapper .
-docker run -d -p 8000:8000 -e DEEPSEEK_API_KEY=your_api_key_here \
+docker run -d -p 127.0.0.1:8000:8000 -e DEEPSEEK_API_KEY=your_api_key_here \
   -v deepseek-data:/data --name deepseek-wrapper deepseek-wrapper
 ```
 
-Then open http://localhost:8000. `--env-file .env` also works for passing settings; keep comments in that file on
+Then open http://localhost:8000. Keep the `127.0.0.1:` in front of the port: with `-p 8000:8000` the app is open to your
+whole network (see [Sharing it on your network](#sharing-it-on-your-network)). `--env-file .env` also works for passing settings; keep comments in that file on
 their own lines, because Docker does not strip inline comments.
 
 ### Docker Compose
@@ -60,8 +63,26 @@ their own lines, because Docker does not strip inline comments.
 DEEPSEEK_API_KEY=your_api_key_here docker compose up -d
 ```
 
-Port 8000 is then open to your whole network, and whoever reaches it can chat with your key. To keep it to your own computer,
-publish it as `127.0.0.1:8000:8000`.
+Then open http://localhost:8000. Only this computer can reach it.
+
+### Sharing it on your network
+
+> **Warning:** In a container the app has no login and does not ask for the access code. Everybody who can reach the port can
+> chat with your DeepSeek key, at your cost, and use the tools you set up. Only do this in a network where you trust
+> everybody, or put a proxy with a login in front. Never forward the port to the internet.
+
+With Compose, set `PUBLISH_ADDRESS`. It is the address of this computer the port is published on: `127.0.0.1` (this computer
+only) unless you change it, `0.0.0.0` for the whole network. With `docker run`, write that address in front of the port
+instead. Either way, the others open the app under this computer's address or name, so list that in `ALLOWED_HOSTS` too:
+
+```bash
+PUBLISH_ADDRESS=0.0.0.0 ALLOWED_HOSTS=localhost,192.168.1.20 docker compose up -d
+```
+
+A proxy on the same computer reaches the app without this. A proxy in another container reaches it through a Docker
+network, also without this.
+
+### Settings in a container
 
 Settings cannot change keys, email or automatic deletion in a container, because the app cannot tell who is at its computer.
 Pass them as environment variables.
@@ -111,6 +132,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `ALLOWED_HOSTS` | Comma-separated host names the web UI answers to | localhost,127.0.0.1 |
 | `SESSION_COOKIE_SECURE` | Set to `true` when the app is served over HTTPS, so the session cookie is never sent over plain HTTP | false |
 | `SESSION_MAX_AGE` | How long the session cookie (and with it a chat that is not saved) lasts, in seconds | 1209600 (14 days) |
+| `PUBLISH_ADDRESS` | Docker Compose only: the address of this computer the port is published on. `0.0.0.0` opens the app to your whole network; read [the warning](#sharing-it-on-your-network) first | 127.0.0.1 |
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `UPLOAD_DIR` | Directory where uploaded files are stored. Use a folder for uploads only: the app serves and deletes only the files it stored there | `uploads` in the working directory |
 | `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. Deleting a chat also deletes its uploads | 30 |
@@ -164,4 +186,4 @@ For production deployments, also set up monitoring of:
 3. Request/response times
 4. Error rates
 
-Popular monitoring tools include Prometheus, Grafana, or cloud provider monitoring services. 
+Popular monitoring tools include Prometheus, Grafana, or cloud provider monitoring services.
