@@ -88,17 +88,17 @@ def test_a_change_that_could_not_be_saved_says_so(page, web_app):
     assert page.is_checked("[aria-label=Reasoning] input[value=high]")
 
 
-def test_automatic_colours_follow_the_computer(page):
+def test_automatic_colors_follow_the_computer(page):
     look = "document.documentElement.dataset.theme"
     page.emulate_media(color_scheme="dark")
     until(page, look + " === 'dark'")
     open_settings(page, "Chat page")
-    page.click("[aria-label=Colours] label:has-text('Light')")
+    page.click("[aria-label=Colors] label:has-text('Light')")
     until(page, look + " === 'light'")
     page.reload()
     assert page.evaluate(look) == "light"
     page.wait_for_selector("#settings section")  # the address opens Settings again
-    page.click("[aria-label=Colours] label:has-text('Automatic')")
+    page.click("[aria-label=Colors] label:has-text('Automatic')")
     until(page, look + " === 'dark'")
     page.emulate_media(color_scheme="light")
     until(page, look + " === 'light'")
@@ -182,7 +182,8 @@ def test_the_launchers_ticket_leaves_the_address(page):
 
 
 def test_a_visitor_elsewhere_sees_states_but_no_fields(page, web_app, monkeypatch):
-    monkeypatch.setattr(web_app, "looks_local", lambda *a: False)
+    monkeypatch.setattr(web_app, "is_personal", lambda *a: False)
+    monkeypatch.setattr(web_app, "looks_local", lambda *a, **k: False)
     open_settings(page, "DeepSeek key")
     page.wait_for_selector("text=in a browser on the computer that runs the app")
     assert page.locator(".tool form, .key button, .key input").count() == 0
@@ -403,7 +404,7 @@ def test_another_tab_is_followed_and_never_costs_written_words(page, live_server
     other.goto(live_server + "/")
     other.evaluate("""() => { setPref('ds_prompt_presets', [{name: 'Renamed', prompt: 'x'}]); setPref('theme', 'dark'); }""")
     until(page, "document.documentElement.dataset.theme === 'dark'")
-    assert page.is_checked("[aria-label=Colours] input[value=dark]")
+    assert page.is_checked("[aria-label=Colors] input[value=dark]")
     page.click("text=Save prompt")
     saved_line(page, "Prompt saved: Translator.")
     assert prompts(page) == {"Renamed": "x", "Translator": "My long edit."}
@@ -457,7 +458,7 @@ def test_deleting_the_open_chat_is_confirmed_after_the_page_is_loaded_again(page
     with page.expect_navigation():
         page.click(".sure .danger")
     saved_line(page, "All saved chats deleted.")
-    assert page.evaluate("document.activeElement.textContent") == "Saved chats"
+    until(page, "document.activeElement.textContent === 'Saved chats'")
 
 
 def test_nothing_is_claimed_while_the_app_does_not_answer(page):

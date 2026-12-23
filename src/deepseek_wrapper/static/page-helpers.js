@@ -59,3 +59,12 @@
             if (!container.childElementCount && container.hidePopover) container.hidePopover();
         }, type === 'error' ? 8000 : 3000);
     }
+
+// The app was restarted while this page was open, so it asks for the access code
+// again (see locked.html). What is in the message box comes back afterwards.
+function lockedOut(data) {
+    if (!data || !data.access_locked) return false;
+    try { sessionStorage.setItem('ds_draft', document.getElementById('user_message').value); } catch (error) { /* not kept */ }
+    window.location.reload();
+    return true;
+}

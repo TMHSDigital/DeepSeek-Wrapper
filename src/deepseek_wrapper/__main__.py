@@ -5,8 +5,10 @@
 import argparse
 import ipaddress
 import os
+import socket
 import sys
 import threading
+import time
 import webbrowser
 
 from .cli_chat import add_model_options, run_ask, run_chat
@@ -34,21 +36,40 @@ def build_parser():
 
 
 def browser_host(host):
-    """The host to open in the browser: localhost for a loopback or any-address bind."""
+    """The host to open in the browser: the address the app listens on, when that is on this computer.
+
+    Not "localhost", which can lead to another program that listens on the same
+    port of ::1. The app answers to no IPv6 address by number, so there it has to be the name.
+    """
+    if host == "localhost":
+        return "127.0.0.1"
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         return host
-    return "localhost" if address.is_loopback or address.is_unspecified else host
+    if not (address.is_loopback or address.is_unspecified):
+        return host
+    return "127.0.0.1" if address.version == 4 else "localhost"
 
 
-def open_page(url, port):
-    """Open the chat, with a ticket that tells it the page is on this computer."""
-    try:
-        from .local_access import LocalAccess, page_address
-        url = page_address(url, LocalAccess().ticket(os.getcwd(), port))
-    except Exception:  # the page opens anyway, and Settings asks for the code
-        pass
+def open_page(host, port):
+    """Open the chat once it runs, with a ticket that tells it the page is on this computer."""
+    shown = browser_host(host)
+    for _ in range(600):
+        if "deepseek_wrapper.web" in sys.modules:
+            try:
+                socket.create_connection((shown, port), timeout=1).close()
+                break
+            except OSError:
+                pass
+        time.sleep(0.1)
+    url = f"http://{shown}:{port}/"
+    if shown == "127.0.0.1":  # under a name, another program could be the one that gets the ticket
+        try:
+            from .local_access import LocalAccess, page_address
+            url = page_address(url, LocalAccess().ticket(os.getcwd(), port, shown))
+        except Exception:  # the page opens anyway, and asks for the code
+            pass
     webbrowser.open(url)
 
 
@@ -58,8 +79,9 @@ def run_web(host, port, open_browser):
     except ImportError:
         sys.exit('The web UI needs its extra: pip install "deepseek-wrapper[web]" (or -e ".[web]" from a clone)')
     if open_browser:
-        url = f"http://{browser_host(host)}:{port}/"
-        threading.Timer(1.5, open_page, args=(url, port)).start()
+        threading.Thread(target=open_page, args=(host, port), daemon=True).start()
+    from .local_access import CODE_FILE
+    print(f"If the page asks for an access code, it is in {os.path.join(os.getcwd(), CODE_FILE)}", flush=True)
     # One worker: chat histories and settings live in the server process.
     uvicorn.run("deepseek_wrapper.web:app", host=host, port=port, workers=1)
 

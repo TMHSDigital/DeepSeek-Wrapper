@@ -509,6 +509,25 @@ Body fields:
 Errors before the stream starts (malformed body, message too long, nothing to regenerate, no message) are JSON
 responses `{"error": "..."}` with status 400, 413, 415 or 500.
 
+### The access code
+
+While `ALLOWED_HOSTS` holds only local names (the default) and the app is reached from inside its own computer, every route
+except `/static/...`, `GET /healthz` and `POST /api/local-access` answers 403 until the caller has shown the access code:
+`{"success": false, "error": "...", "needs": "code" or "elsewhere", "access_locked": true}`, or for a page the form that asks for it.
+
+A browser gets a cookie from `POST /api/local-access`. A script sends the pass from there in the header `X-Local-Access`, and
+with anything but GET also `Origin` with the app's own address:
+
+```bash
+APP=http://localhost:8000
+CODE=$(cat local-access-code.txt)
+PASS=$(curl -s $APP/api/local-access -H "Origin: $APP" -H "Content-Type: application/json" -d "{\"code\": \"$CODE\"}" \
+  | python -c "import json, sys; print(json.load(sys.stdin)['pass'])")
+curl -s $APP/api/conversations -H "X-Local-Access: $PASS"
+```
+
+With other names in `ALLOWED_HOSTS`, or in a container, there is no such lock; see [Deployment](deployment.md#who-can-open-the-app).
+
 ### Saved chats
 
 - `GET /api/conversations`: `{"available", "saving", "locked", "folder", "retention_days", "retention_locked",
@@ -543,7 +562,8 @@ from `POST /api/local-access`. No route returns a saved key or password.
   `POST /api/chat-retention` with `{"days": 30, "would_delete": 4}` switches it on, or answers 409 with the new number when it
   has changed. `days` is 0 (never), 30, 90 or 365.
 - `POST /api/local-access`: `{"code": "..."}` with the code from `local-access-code.txt`, or `{"ticket": "..."}` from the address
-  the launcher opens. Answers `{"success": true, "pass": "..."}`; the pass works until the app stops.
+  the launcher opens, or `{"pass": "..."}` with an earlier pass. Answers `{"success": true, "pass": "..."}` and sets a cookie
+  that opens the pages and chats but changes no key. Both work until the app stops.
 - `POST /save_api_keys` (alias `/api/save-api-keys`, local only): `{"SEARCH_API_KEY": "...", ...}`. Saves tool settings without a
   test; values must be text, and empty ones are ignored.
 - `POST /api/set-model`: `{"model": "deepseek-v4-pro"}`; the model must be in `GET /api/models`.

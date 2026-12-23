@@ -109,6 +109,8 @@ def test_uploads_are_served_with_safe_headers(web_app, tmp_path):
     (tmp_path / ("c" * 32 + ".html")).write_text("<p>hi</p>")
     (tmp_path / "report.txt").write_text("not an upload")
     app = Starlette(routes=[Mount("/uploads", app=web_app.UploadFiles(directory=str(tmp_path)))])
+    web_app.conversations.save("d" * 32, [{"role": "user", "content": "", "file": {"stored_name": name}}
+                                          for name in (pic, notes)], shared=True)
     client = TestClient(app)
 
     image = client.get(f"/uploads/{pic}")

@@ -1,4 +1,4 @@
-/* The chat page: type, colours, basic elements, the sidebar, the conversation, the message box.
+/* The chat page: type, colors, basic elements, the sidebar, the conversation, the message box.
    The icons are in icons.css. */
 @font-face { font-family: "Schibsted Grotesk"; src: url("schibsted-grotesk-latin-ext.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Schibsted Grotesk"; src: url("schibsted-grotesk-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
@@ -138,7 +138,7 @@ input[type="radio"]:checked { border: 5px solid var(--accent); }
 .rail-part p { margin: 0; padding: 6px 10px; color: var(--soft); }
 .rail .rail-part p button { padding: 0; border-radius: 2px; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 
-/* The questions of the open chat hang on a sounding line, coloured down to the one being read. */
+/* The questions of the open chat hang on a sounding line, colored down to the one being read. */
 #questions { flex: 0 1 auto; max-height: 42%; }
 /* Lists fade out where they are cut off, instead of slicing a line in half. */
 #question-list, #saved-list { padding-bottom: 16px; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
@@ -375,3 +375,16 @@ dialog[open]::backdrop { animation: appear .16s; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation: none !important; transition: none !important; } }
 [data-reduced-motion] *, [data-reduced-motion] ::before, [data-reduced-motion] ::backdrop { animation: none !important; transition: none !important; }
+
+/* The page that asks for the access code (locked.html) */
+body.locked { display: block; overflow: auto; }
+.locked main { max-width: 520px; margin: 0 auto; padding: max(24px, 16vh) 24px 32px; }
+.locked h1 { margin: 28px 0 0; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+.locked form p, .locked h1 + p { margin: 8px 0 0; color: var(--soft); }
+.locked code { font-family: var(--mono); font-size: .92em; color: var(--ink); overflow-wrap: anywhere; }
+.locked label { display: block; margin-top: 24px; font-weight: 600; }
+.locked form div { display: flex; gap: 8px; margin-top: 6px; }
+.locked input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--raised); font-family: var(--mono); }
+.locked #code-error { color: var(--bad); }
+.locked #code-error:empty { display: none; }
+.locked #code-error ~ p { margin-top: 24px; font-size: 14px; line-height: 1.5; }

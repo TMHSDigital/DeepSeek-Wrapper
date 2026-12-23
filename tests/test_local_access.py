@@ -136,8 +136,10 @@ def test_settings_tells_visitors_elsewhere_only_the_states(web_app, monkeypatch)
             text = client.get(path).text
             for private in ("ines@example.com", "made-up-password", "my-engine", "test-key", CODE_FILE[:-4] + "-"):
                 assert private not in text, path
-        body = client.get("/api/settings").json()
-        assert set(body["tools"]["email"]) == {"state", "sending"} and set(body["key"]) == {"state"}
+    # Without the code there is nothing at all. In a container, which has no lock, there are the states.
+    assert visitor(web_app, code=False).get("/api/settings").status_code == 403
+    body = visitor(web_app, "10.0.0.5").get("/api/settings").json()
+    assert set(body["tools"]["email"]) == {"state", "sending"} and set(body["key"]) == {"state"}
 
 
 def test_the_code_file(tmp_path):
@@ -174,14 +176,18 @@ def test_a_pass_ends_with_the_app_or_the_file(tmp_path):
 
 def test_a_ticket_works_once_on_one_port_and_not_for_long(tmp_path, monkeypatch):
     folder, access = str(tmp_path), LocalAccess()
+    before = access.ticket(folder, 8010)
     ticket = LocalAccess().ticket(folder, 8010)  # made by the launcher, another program
     assert access.code(folder) not in ticket
     end, once, signed = ticket.split(".")
+    assert not access.use_ticket(folder, 8010, ticket, "::1")
     for wrong in ("other", None, ["x"], ticket + "0", f"{int(end) + 9}.{once}.{signed}", f"{end}.{once}.{'0' * 64}"):
         assert not access.use_ticket(folder, 8010, wrong)
     assert not access.use_ticket(folder, 8011, ticket)
     assert access.use_ticket(folder, 8010, ticket)
     assert not access.use_ticket(folder, 8010, ticket)
+    local_access.time.sleep(0.01)
+    assert not LocalAccess().use_ticket(folder, 8010, before)  # the app was started again
     (tmp_path / "other").mkdir()
     assert not access.use_ticket(folder, 8010, LocalAccess().ticket(str(tmp_path / "other"), 8010))
     late, now = access.ticket(folder, 8010), local_access.time.time()
@@ -189,10 +195,29 @@ def test_a_ticket_works_once_on_one_port_and_not_for_long(tmp_path, monkeypatch)
     assert not access.use_ticket(folder, 8010, late)
 
 
+def test_programs_that_make_the_code_at_once_agree_on_it(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    for i in range(20):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        with ThreadPoolExecutor(8) as pool:
+            codes = set(pool.map(lambda _: LocalAccess().code(str(folder)), range(8)))
+        assert len(codes) == 1 and None not in codes
+    (tmp_path / CODE_FILE).write_text("")
+    assert LocalAccess().code(str(tmp_path))
+
+
+def test_the_door_takes_no_nonsense(web_app):
+    here = visitor(web_app, code=False)
+    send = {"Content-Type": "application/json"}
+    assert here.post("/api/local-access", content=b"[" * 30000, headers=send).status_code == 400
+    assert here.post("/api/local-access", content=b" " * 10**6, headers=send).status_code == 413
+
+
 def test_a_ticket_or_the_code_opens_the_door_only_for_a_local_page(web_app, caplog):
     caplog.set_level(logging.DEBUG)
     code = web_app.local_access.code(web_app.LOCAL_ACCESS_DIR)
-    ticket = web_app.local_access.ticket(web_app.LOCAL_ACCESS_DIR, 80)
+    ticket = web_app.local_access.ticket(web_app.LOCAL_ACCESS_DIR, 80, "localhost")
     here = visitor(web_app, code=False)
 
     away = visitor(web_app, "10.0.0.5", code=False)
@@ -217,10 +242,11 @@ def test_the_launcher_sends_nothing_to_the_program_on_the_port(monkeypatch, tmp_
     launch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(launch)
     monkeypatch.setattr(launch, "ROOT", str(tmp_path))
+    app = LocalAccess()
     monkeypatch.setattr("socket.socket.connect", lambda *a: pytest.fail("the launcher contacted a program"))
     address = launch.with_ticket("http://127.0.0.1:8010/", 8010)
     assert LocalAccess().code(str(tmp_path)) not in address
-    assert LocalAccess().use_ticket(str(tmp_path), 8010, address.split("#local=")[1])
+    assert app.use_ticket(str(tmp_path), 8010, address.split("#local=")[1])
 
 
 def test_the_email_tool_does_not_offer_the_code_as_a_template(tmp_path):

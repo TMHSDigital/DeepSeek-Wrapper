@@ -31,6 +31,7 @@
             throw new Error('The app did not answer. Is it still running?');
         }
         if (response.ok && data.success) return data;
+        lockedOut(data);
         if (data.needs && data.needs !== app.needs) { app.needs = data.needs; store.changed(); }
         throw Object.assign(new Error(data.error || 'The app refused this.'), { data });
     }
@@ -38,14 +39,14 @@
     /* Values, their names and how they read */
 
     const NAMES = {
-        model: 'Model', reasoning: 'Reasoning', variety: 'Variety', limit: 'Longest reply', prompt: 'Prompt', theme: 'Colours',
+        model: 'Model', reasoning: 'Reasoning', variety: 'Variety', limit: 'Longest reply', prompt: 'Prompt', theme: 'Colors',
         compact: 'Compact spacing', times: 'Message times', opened: 'Open reasoning', follow: 'Follow new replies', save: 'Save chats',
     };
     const REASONING = [['off', 'Off'], ['low', 'Low'], ['high', 'High'], ['max', 'Max']];
     const THEMES = [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
     const PREFS = { theme: 'theme', compact: 'ds_compact_density', times: 'ds_show_timestamps', opened: 'ds_details_default', follow: 'ds_follow_replies' };
     const CONFIG = { reasoning: 'reasoning', variety: 'temperature', limit: 'max_tokens', save: 'save_chats' };
-    // Settings of earlier versions that are still honoured where they were changed. Only Reset clears them.
+    // Settings of earlier versions that are still honored where they were changed. Only Reset clears them.
     const OLD_PREFS = ['ds_reduced_motion', 'ds_history_window'];
 
     // The saved prompts. The one in use is known by its text (ds_system_prompt), which every message sends.
@@ -531,7 +532,7 @@
             fields: [['SEARCH_API_KEY', 'Google API key', 'secret'], ['SEARCH_ENGINE_ID', 'Search engine ID']] },
         weather: { name: 'Weather', service: 'OpenWeatherMap', words: 'weather openweathermap key', about: 'Current weather and forecasts. A free OpenWeatherMap account is enough.',
             fields: [['OPENWEATHERMAP_API_KEY', 'OpenWeatherMap API key', 'secret']] },
-        wolfram_alpha: { name: 'Wolfram Alpha', service: 'Wolfram Alpha', words: 'wolfram alpha maths app id key', about: 'Exact maths, units and reference data.',
+        wolfram_alpha: { name: 'Wolfram Alpha', service: 'Wolfram Alpha', words: 'wolfram alpha maths app id key', about: 'Exact math, units and reference data.',
             fields: [['WOLFRAM_ALPHA_APP_ID', 'App ID', 'secret']] },
         email: { name: 'Email', words: 'email mail smtp server password send', about: 'Lets the model write emails from your account.',
             fields: [['EMAIL_SMTP_SERVER', 'Mail server', '', 'smtp.gmail.com'], ['EMAIL_SMTP_PORT', 'Port', '', '587'], ['EMAIL_USERNAME', 'User name'],
@@ -832,7 +833,7 @@
     const SECTIONS = [
         ['Replies', () => [line('Model', modelChoice(), 'flash pro cheap price'), line('Reasoning', reasoning(), 'thinking temperature variety creative'), line('Longest reply', limit(), 'max tokens maximum length limit')], () => models.current.replace('deepseek-', '')],
         ['Prompts', () => [whole(prompts(), 'system prompt instructions role tone custom presets')], () => read('prompt')],
-        ['Chat page', () => [line('Colours', choice('theme', THEMES), 'theme dark light mode night appearance colors automatic'), whole(pageSwitches(), 'appearance compact spacing message times timestamps density follow scroll show reasoning opened')], () => read('theme')],
+        ['Chat page', () => [line('Colors', choice('theme', THEMES), 'theme dark light mode night appearance colors automatic'), whole(pageSwitches(), 'appearance compact spacing message times timestamps density follow scroll show reasoning opened')], () => read('theme')],
         ['DeepSeek key', () => [whole(deepseekKey(), 'api key balance credit account access code')], () => KEY_STATE[app.key.state], () => /none|refused/.test(app.key.state)],
         ['Tools', () => [whole(toolList(), 'tools calculator clock date time always on')], () => refused() ? `${refused()} refused` : `${tools().filter(t => t.state !== 'off').length} of ${Object.keys(TOOLS).length} set up`, () => refused() > 0],
         ['Saved chats', () => [whole(savedChats(), 'chat privacy storage history save saving delete all old automatic retention folder')], () => !chats?.available ? 'Not saved' : chats.saving ? chats.conversations.length || 'None' : 'Not saving'],

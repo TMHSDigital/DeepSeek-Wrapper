@@ -8,6 +8,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The page, your chats and their files open only after the browser has shown the access code, which is in `local-access-code.txt` in the folder the app was started in. `DeepSeek Chat.cmd` and `deepseek-wrapper web --open` do that for you; opened another way, the page asks once in each browser until the app restarts. This covers sending messages and every API route except `GET /healthz`. Scripts that call the API of an app on their own computer need the code too; see the [API reference](docs/api-reference.md#the-access-code). An app served to others through `ALLOWED_HOSTS`, or in a container, does not ask.
+- A proxy on the same computer needs its public name in `ALLOWED_HOSTS`.
+- `deepseek-wrapper web --open` opens `127.0.0.1`, not `localhost`. A browser keeps the look of the page, such as colors and text size, for each address, so set it once more if you had changed it there.
 - Settings that change keys, passwords or email now only work in a browser on the computer that runs the app. In a container or behind a proxy, set them where the app is started. This includes `POST /save_api_keys` and `POST /api/deepseek-key`.
 - Replies have no length limit of ours by default: DeepSeek decides. A limit you saved stays. The default of Variety (`temperature`) is 1.0, as at DeepSeek, not 0.7; it only counts while reasoning is off.
 - Gone from Settings: Show only the final answer, the letter beside messages, how many messages are shown, less motion, refreshing the model list, and clearing tool results. Less motion and the number of messages still count if you had changed them.
@@ -22,8 +25,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Real email can be switched on in Settings, along with who else the model may write to.
 - Old chats can be deleted by themselves after 30 days, 90 days or a year. This is off, and says how many chats it deletes before you switch it on.
 - All prompts are in one list, the same one as next to the message box.
-- Colours can follow the light or dark setting of your computer.
-- Saved chats: the chat page keeps your chats on this computer, lists them in the sidebar, and can reopen them after a restart. Delete one from the list, or all of them in Settings, where saving can also be switched off. Saving is on, but only for a browser on the computer that runs the app; `SAVE_CHATS`, `SAVED_CHATS_DIR` and `CHAT_RETENTION_DAYS` change that. (#75)
+- Colors can follow the light or dark setting of your computer.
+- Saved chats: the chat page keeps your chats on this computer, lists them in the sidebar, and can reopen them after a restart. Delete one from the list, or all of them in Settings, where saving can also be switched off. Saving is on, but only for a browser that has shown the access code; `SAVE_CHATS`, `SAVED_CHATS_DIR` and `CHAT_RETENTION_DAYS` change that. (#75)
 - New chat page: a sidebar lists the questions in the open chat and the saved chats, and the model and prompt are chosen next to the message box. On a phone the sidebar opens from a button.
 - A failed reply says what happened and what to do, and has a Try again button. A message that never reached the app goes back into the message box.
 - The page follows a new reply until you scroll up. This is now on by default.
@@ -43,9 +46,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Changing the mail server, port or user name in Settings needs the email password again. The saved password is only used for the account it was entered for.
 - The email tool checks the mail server's certificate and name before it signs in, and never sends the password without encryption. If your server uses a certificate from a private authority, name its file in `SSL_CERT_FILE`.
 - A tool setting that is set where the app is started, not in `.env`, can no longer be changed in Settings, because the old value would come back at the next start.
+- The app's own page files are found by plain names only, and an imported chat shows a file only if you could open it before.
 
 ### Fixes
 
+- Deleting a chat keeps files that another chat shows too.
 - A password that ends in a backslash no longer damages the settings after it in `.env`.
 - Compact spacing and always-visible times take effect, also after a reload.
 - "Show older messages" no longer hides them again when a new message arrives.

@@ -1,24 +1,20 @@
 
-import pytest
+import os
+import sys
 
-from deepseek_wrapper.client import DeepSeekClient as _Client
+# First of all: no test, and no program a test starts, may reach another computer.
+NO_OUTSIDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "no_outside")
+sys.path.insert(0, NO_OUTSIDE)
+sys.modules.pop("sitecustomize", None)
+import sitecustomize  # noqa: E402,F401
+sys.path.remove(NO_OUTSIDE)
+os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [NO_OUTSIDE, os.environ.get("PYTHONPATH")]))
+
+import pytest  # noqa: E402
+
+from deepseek_wrapper.client import DeepSeekClient as _Client  # noqa: E402
 
 _REAL_FETCH_MODELS = _Client._fetch_models
-
-
-@pytest.fixture(autouse=True)
-def no_outside_connections(monkeypatch):
-    """No test may reach DeepSeek or any other service: only this computer has an address here."""
-    import socket
-    real = socket.getaddrinfo
-
-    def local_only(host, *args, **kwargs):
-        name = host.decode() if isinstance(host, bytes) else host
-        if name not in (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0"):
-            raise socket.gaierror(f"tests may not connect to {name}")
-        return real(host, *args, **kwargs)
-
-    monkeypatch.setattr(socket, "getaddrinfo", local_only)
 
 
 @pytest.fixture(autouse=True)
@@ -69,8 +65,8 @@ def web_app(tmp_path, monkeypatch):
     uploads = tmp_path / "data" / "uploads"
     uploads.mkdir(parents=True)
     monkeypatch.setattr(web, "UPLOAD_DIR", str(uploads))
-    # Saved chats: off for TestClient (its address is not local) unless a test asks
-    # for a local client, and always in a temp folder.
+    # TestClient's address is not local, so for it the app is one served to others: no
+    # lock and no saved chats. Tests of the lock ask for a local client.
     for name in ("SAVE_CHATS", "SAVED_CHATS_DIR", "CHAT_RETENTION_DAYS", "ALLOWED_HOSTS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(web, "saved_chats", web.SavedChats(str(tmp_path / "saved_chats")))
@@ -134,7 +130,9 @@ def live_server(web_app, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning"))
+    # Python's own event loop: uvloop, which uvicorn may bring on Linux, would get past tests/no_outside.
+    server = uvicorn.Server(uvicorn.Config(web_app.app, host="127.0.0.1", port=port, log_level="warning",
+                                           loop="asyncio"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.time() + 15
@@ -148,19 +146,25 @@ def live_server(web_app, monkeypatch):
 
 
 @pytest.fixture
-def page(live_server, web_app):
-    """The chat page as the launcher opens it: with a ticket that shows it is on this computer."""
-    from browser import launch, sync_api
-
+def opened(live_server, web_app):
+    """Makes the address the launcher opens: with a ticket that shows the page is on this computer."""
     from deepseek_wrapper.local_access import page_address
+    port = int(live_server.rsplit(":", 1)[1])
+    return lambda path="/": page_address(live_server + path, web_app.local_access.ticket(web_app.LOCAL_ACCESS_DIR, port))
+
+
+@pytest.fixture
+def page(opened):
+    """The chat page as the launcher opens it."""
+    from browser import launch, sync_api
     with sync_api.sync_playwright() as p:
         browser = launch(p)
         pg = browser.new_context().new_page()
         pg.set_default_timeout(10000)
         pg.errors = []
         pg.on("pageerror", lambda exc: pg.errors.append(str(exc)))
-        port = int(live_server.rsplit(":", 1)[1])
-        pg.goto(page_address(live_server + "/", web_app.local_access.ticket(web_app.LOCAL_ACCESS_DIR, port)))
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         yield pg
         browser.close()

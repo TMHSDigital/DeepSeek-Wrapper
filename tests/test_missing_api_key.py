@@ -9,12 +9,13 @@ import pytest
 
 from deepseek_wrapper.client import DeepSeekClient
 
+NO_OUTSIDE = str(Path(__file__).resolve().parent / "no_outside")
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
 
 def test_app_starts_without_an_api_key(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"}
-    env.update(PYTHONPATH=SRC, DEEPSEEK_CONFIG_FILE=str(tmp_path / "config.json"),
+    env.update(PYTHONPATH=os.pathsep.join([SRC, NO_OUTSIDE]), DEEPSEEK_CONFIG_FILE=str(tmp_path / "config.json"),
                UPLOAD_DIR=str(tmp_path / "uploads"))
     code = "import deepseek_wrapper.web as w; print(w.client is None)"
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env,

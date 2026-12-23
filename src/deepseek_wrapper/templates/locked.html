@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepSeek Wrapper</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231583a0' stroke-width='2.4'%3E%3Ccircle cx='12' cy='5' r='3'/%3E%3Cpath d='M12 8v6'/%3E%3Ccircle cx='12' cy='18' r='4.8' fill='%231583a0' stroke='%231583a0'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="{{ static_url('style.css') }}">
+    <link rel="stylesheet" href="{{ static_url('icons.css') }}">
+    <script src="{{ static_url('prefs.js') }}"></script>
+</head>
+<body class="locked">
+    <main>
+        <p class="app-title icon">DeepSeek Wrapper</p>
+        {% if problem == 'code' %}
+        <p id="opening" role="status" hidden>Opening your chats</p>
+        <form id="code-form" novalidate hidden>
+            <h1>Enter the access code</h1>
+            <p id="code-help">It is in the file <code>{{ code_file }}</code>, in the folder the app was started in.</p>
+            <label for="code">Access code</label>
+            <div><input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-help code-error"><button class="main">Open</button></div>
+            <p id="code-error" role="alert"></p>
+            <p>The code shows that you are at the computer that runs the app. This browser is not asked again until the app restarts. Starting with <strong>DeepSeek Chat.cmd</strong> needs no code.</p>
+        </form>
+        <noscript><p>This page needs JavaScript.</p></noscript>
+        <script src="{{ static_url('locked.js') }}"></script>
+        {% else %}
+        <h1>Open this on the computer that runs the app</h1>
+        <p>The app was reached through a proxy, or in another way that hides who is asking, so it stays closed. To serve it to others, set <code>ALLOWED_HOSTS</code> as the deployment guide says.</p>
+        {% endif %}
+    </main>
+</body>
+</html>

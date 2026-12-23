@@ -1,4 +1,4 @@
-/* Icons: one shape per control, drawn in the text colour. The control's own words stay in the page,
+/* Icons: one shape per control, drawn in the text color. The control's own words stay in the page,
    and .icon-only hides them from view but not from a screen reader. */
 .icon::before, #saved-list .delete::before, .action-btn::before, .code-copy-btn::before, .reasoning-details summary::before, .file-text summary::before, .tool summary::before {
     content: "";

@@ -182,7 +182,12 @@
         document.getElementById('scroll-bottom').addEventListener('click', scrollToLatest);
         chat.addEventListener('click', event => { if (event.target.closest('.retry-btn')) retryLast(); });
         refreshLastMessageActions();
-        autoResizeTextarea(document.getElementById('user_message'));
+        const box = document.getElementById('user_message');
+        try {
+            box.value = sessionStorage.getItem('ds_draft') || box.value;
+            sessionStorage.removeItem('ds_draft');
+        } catch (error) { /* no draft */ }
+        autoResizeTextarea(box);
         scrollToLatest();
         delete document.documentElement.dataset.loading;
         focusInput();
@@ -552,6 +557,11 @@
         streamRequest.then(async (response) => {
             if (!response.ok) {
                 const data = await response.json().catch(() => ({}));
+                if (data.access_locked) {
+                    failed(data.error, '', false);  // puts the message back in the box
+                    lockedOut(data);
+                    return;
+                }
                 const message = typeof data.error === 'string' ? data.error : 'The app could not take this message.';
                 // Sending the same message again only helps if something went wrong on the server.
                 failed(message, regenerate ? '' : 'Your message is back in the box below.', response.status >= 500);

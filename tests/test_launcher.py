@@ -38,7 +38,7 @@ def server(port, body):
 
 @pytest.fixture
 def first_port():
-    """The first of a few neighbouring ports that are all free."""
+    """The first of a few neighboring ports that are all free."""
     for port in range(21000, 30000, 50):
         if all(launch_chat.port_state(p) == "free" for p in range(port, port + 3)):
             return port

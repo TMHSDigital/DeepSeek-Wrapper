@@ -258,7 +258,7 @@ def test_file_input_accepts_what_the_server_accepts(web_app, web_client):
 
 def test_page_shows_the_servers_upload_error(web_client):
     page = web_client.page()
-    assert "JSON.parse(xhr.responseText).error" in page
+    assert "JSON.parse(xhr.responseText)" in page and "reason = data.error" in page
 
 
 def test_pdf_reading_stops_once_there_is_enough_text(web_app, monkeypatch):

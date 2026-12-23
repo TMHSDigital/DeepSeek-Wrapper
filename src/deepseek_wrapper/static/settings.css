@@ -1,4 +1,4 @@
-/* The Settings page. Colours, type and the basic elements come from style.css. */
+/* The Settings page. Colors, type and the basic elements come from style.css. */
 
 /* The sidebar lists the sections with what each is set to. */
 .settings-rail .back { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); font-weight: 600; text-align: left; }

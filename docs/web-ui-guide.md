@@ -34,9 +34,9 @@ delete them.
 **Delete old chats** there removes chats by themselves, 30 days, 90 days or a year after their last message. It is off
 until you choose a time, and it first says how many chats that deletes right away.
 
-The files are not encrypted, and the app has no login: anyone who can use this computer while the app runs can open them.
-A browser on another computer or phone gets no saved chats unless `SAVE_CHATS=true` is set; see
-[Deployment](deployment.md#environment-variables).
+The chat page opens only after the browser has shown [the access code](#the-access-code). The files themselves are not
+encrypted: anyone who can read your files on this computer can read them. An app you serve to others, or run in a container,
+has no saved chats unless `SAVE_CHATS=true` is set; see [Deployment](deployment.md#environment-variables).
 
 ## Chat features
 
@@ -134,7 +134,7 @@ left shows what each part is set to, and **Find a setting** searches all of them
 | Variety | DeepSeek's `temperature`: low for code and facts, high for ideas. It only counts while Reasoning is Off | 1.0 |
 | Longest reply | Cuts longer replies off, in tokens (1 to 393,216). Empty: DeepSeek decides | empty |
 | Prompts | See [Prompts](#prompts) | None |
-| Colours | Automatic follows the light or dark setting of your computer. Alt+T switches too | Automatic |
+| Colors | Automatic follows the light or dark setting of your computer. Alt+T switches too | Automatic |
 | Compact spacing | Smaller gaps | off |
 | Always show message times | Otherwise they appear when you point at a message | off |
 | Show reasoning opened | Otherwise it is one click away | off |
@@ -184,16 +184,29 @@ model call. **Replace the key** tests the new key first. If DeepSeek refuses it 
 The key is written to the file `.env` as plain text and is never shown on the page. If `DEEPSEEK_API_KEY` is set in the
 environment of the app instead, that one is used, and it can only be changed there.
 
+### The access code
+
+The whole page, with your chats, their files and Settings, opens only for a browser that has shown the access code.
+`DeepSeek Chat.cmd` and `deepseek-wrapper web --open` take care of that by themselves, so there is nothing to type. If you
+open the page another way, it asks for the code, once in each browser until the app is restarted. The code is in the file
+`local-access-code.txt`, in the folder the app was started in; `deepseek-wrapper web` prints where that is. Keep the file to
+yourself. If you delete it, a new code is made and every browser is asked again.
+
+After the code, the browser keeps a cookie that opens the chats until the app stops. Browsers send the cookies of this
+computer to every program that serves pages on it, so open only local pages of programs you trust. The cookie cannot
+change keys or passwords.
+
+The code is needed because a request cannot prove where it comes from: a tunnel or proxy on this computer can look like a
+local browser. One that says it is a proxy is refused, with or without the code.
+
+An app that you serve to others through `ALLOWED_HOSTS`, or that runs in a container, does not ask for the code. See
+[Deployment](deployment.md#who-can-open-the-app).
+
 ### Only on the computer that runs the app
 
 Keys, passwords, real email and automatic deletion can only be changed in a browser on the computer that runs the app. From
 another computer or phone, through a proxy, or when the app runs in a container, Settings shows only whether each tool is
 set up. Set the values in `.env` or the environment there.
-
-A request alone cannot prove where it comes from. So the app also wants a code from the file `local-access-code.txt`, in the
-folder it was started in. `DeepSeek Chat.cmd` and `deepseek-wrapper web --open` take care of that by themselves. If you open
-the page another way, Settings asks for the code, once in each browser until the app is restarted. Keep the file to yourself.
-If you delete it, a new code is made.
 
 ### Tools and their keys
 

@@ -67,7 +67,7 @@ function setPref(key, value) {
 }
 
 // Put the saved look on the page. Runs here, in <head>, so that the page is
-// never drawn in the wrong colours first, and again whenever Settings change.
+// never drawn in the wrong colors first, and again whenever Settings change.
 function applyAppearance() {
     const root = document.documentElement, theme = getPref('theme');
     const dark = theme === 'dark' || (theme !== 'light' && darkSystem.matches);

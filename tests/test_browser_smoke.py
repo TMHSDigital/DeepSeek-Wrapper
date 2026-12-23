@@ -36,7 +36,7 @@ def test_theme_toggle_runs_without_errors(page):
     assert page.errors == []
 
 
-def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monkeypatch):
+def test_images_from_other_sites_in_replies_are_links(opened, web_app, monkeypatch):
     async def reply_with_image(messages, **kwargs):
         yield {"type": "content", "text": "See ![chart](https://img.example/chart.png) here"}
 
@@ -46,7 +46,8 @@ def test_images_from_other_sites_in_replies_are_links(live_server, web_app, monk
         pg = browser.new_page()
         requested = []
         pg.route("https://img.example/**", lambda route: (requested.append(route.request.url), route.abort()))
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "hello")
         pg.click("#send-btn")
@@ -92,7 +93,7 @@ def test_message_times_are_local_and_survive_a_reload(page):
     assert page.errors == []
 
 
-def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatch):
+def test_code_block_copy_button_copies_the_code(opened, web_app, monkeypatch):
     async def reply_with_code(messages, **kwargs):
         yield {"type": "content", "text": "Here:\n\n```python\nprint('hi')\n```\n"}
 
@@ -100,7 +101,8 @@ def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatc
     with sync_api.sync_playwright() as p:
         browser = _launch(p)
         pg = browser.new_page()
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         # Record what is copied instead of touching the real clipboard.
         pg.evaluate("""() => {
@@ -120,7 +122,7 @@ def test_code_block_copy_button_copies_the_code(live_server, web_app, monkeypatc
     assert copied[-1].strip() == "print('hi')"
 
 
-def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web_app, monkeypatch):
+def test_stream_error_keeps_the_partial_reply_and_ends_thinking(opened, web_app, monkeypatch):
     from deepseek_wrapper.errors import DeepSeekAPIError
 
     async def reply_then_fail(messages, **kwargs):
@@ -131,7 +133,8 @@ def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web
     with sync_api.sync_playwright() as p:
         browser = _launch(p)
         pg = browser.new_page()
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "hello")
         pg.click("#send-btn")
@@ -145,7 +148,7 @@ def test_stream_error_keeps_the_partial_reply_and_ends_thinking(live_server, web
     assert bars == 0
 
 
-def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, monkeypatch):
+def test_a_reply_renders_the_same_before_and_after_reload(opened, web_app, monkeypatch):
     text = "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n\n```python\nx = 1\n```\n"
 
     async def reply(messages, **kwargs):
@@ -157,7 +160,8 @@ def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, 
     with sync_api.sync_playwright() as p:
         browser = _launch(p)
         pg = browser.new_page()
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "table please")
         pg.click("#send-btn")
@@ -175,7 +179,7 @@ def test_a_reply_renders_the_same_before_and_after_reload(live_server, web_app, 
     assert live["copy"] == 1
 
 
-def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkeypatch):
+def test_no_empty_date_labels_above_hidden_messages(opened, web_app, monkeypatch):
     seeded = []
     for day, count in ((8, 15), (9, 15), (10, 10)):
         for i in range(count):
@@ -186,7 +190,8 @@ def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkey
         browser = _launch(p)
         pg = browser.new_page()
         pg.add_init_script("localStorage.setItem('ds_history_window', '25')")  # hides all of day 8
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.wait_for_timeout(300)
         empty = pg.evaluate("""() => [...document.querySelectorAll('#chat-history .date-separator')]
@@ -203,7 +208,7 @@ def test_no_empty_date_labels_above_hidden_messages(live_server, web_app, monkey
     assert visible == 2  # the last two days still have visible messages
 
 
-def test_reply_says_when_older_messages_were_not_sent(live_server, web_app, monkeypatch):
+def test_reply_says_when_older_messages_were_not_sent(opened, web_app, monkeypatch):
     """#148"""
     seeded = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"old {i} " + "x" * 800,
                "timestamp": f"2026-12-10T12:{i:02d}:00Z"} for i in range(10)]
@@ -214,7 +219,8 @@ def test_reply_says_when_older_messages_were_not_sent(live_server, web_app, monk
         pg = browser.new_page()
         errors = []
         pg.on("pageerror", lambda exc: errors.append(str(exc)))
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "new question")
         pg.click("#send-btn")
@@ -287,7 +293,7 @@ def test_import_button_replaces_the_conversation(page):
     assert page.errors == []
 
 
-def test_streamed_reply_shows_cache_hits(live_server, web_app, monkeypatch):
+def test_streamed_reply_shows_cache_hits(opened, web_app, monkeypatch):
     """#153"""
     async def reply(messages, **kwargs):
         yield {"type": "content", "text": REPLY}
@@ -297,7 +303,8 @@ def test_streamed_reply_shows_cache_hits(live_server, web_app, monkeypatch):
     with sync_api.sync_playwright() as p:
         browser = _launch(p)
         pg = browser.new_page()
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         pg.fill("#user_message", "hello")
         pg.click("#send-btn")
@@ -549,7 +556,7 @@ def test_escape_leaves_settings_and_leaves_a_reply_running(page, web_app, monkey
     assert page.evaluate("window.__activeStream === null")
 
 
-def test_a_question_among_the_older_messages_can_be_opened(live_server, web_app, monkeypatch):
+def test_a_question_among_the_older_messages_can_be_opened(opened, web_app, monkeypatch):
     seeded = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"msg {i}",
                "timestamp": f"2026-12-10T12:{i:02d}:00Z"} for i in range(50)]
     monkeypatch.setattr(web_app, "load_history", lambda request: [dict(m) for m in seeded])
@@ -557,7 +564,8 @@ def test_a_question_among_the_older_messages_can_be_opened(live_server, web_app,
         browser = _launch(p)
         pg = browser.new_page()
         pg.add_init_script("localStorage.setItem('ds_history_window', '30')")
-        pg.goto(live_server + "/")
+        pg.goto(opened())
+        pg.wait_for_selector("#user_message")
         pg.wait_for_load_state("networkidle")
         before = pg.locator(".msg-row:visible").count()
         pg.locator("#question-list button").first.click()

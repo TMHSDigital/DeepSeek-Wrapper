@@ -59,6 +59,7 @@ deepseek-wrapper web --open
 ```
 
 Then open [http://localhost:8000](http://localhost:8000). Without a key the page still opens and asks for one.
+Opened without `--open`, the page first asks for [the access code](docs/web-ui-guide.md#the-access-code).
 
 Step by step: [Getting Started](docs/getting-started.md). What everything on the page does: [Web UI Guide](docs/web-ui-guide.md).
 
@@ -69,7 +70,7 @@ Ask one question, or chat, without starting the web UI (the core package is enou
 ```bash
 deepseek-wrapper ask "Explain Python's GIL in two sentences"
 git diff | deepseek-wrapper ask "Review this change"     # piped text is sent before the prompt
-deepseek-wrapper ask "Summarise" --json < notes.txt      # {"content", "reasoning", "usage", "finish_reason"}
+deepseek-wrapper ask "Summarize" --json < notes.txt      # {"content", "reasoning", "usage", "finish_reason"}
 deepseek-wrapper chat --system "You are a patient tutor."
 ```
 

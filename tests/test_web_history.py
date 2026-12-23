@@ -136,7 +136,7 @@ def _stream_with_change_midway(web_app, web_client, monkeypatch, change):
 
 def test_new_chat_during_a_reply_stays_empty(web_app, web_client, monkeypatch):
     _stream_with_change_midway(web_app, web_client, monkeypatch,
-                               lambda cid: web_app.conversations.save(cid, []))
+                               lambda cid: web_app.conversations.save(cid, [], shared=True))
 
     page = web_client.page()
     assert "old question" not in page
@@ -147,7 +147,7 @@ def test_upload_during_a_reply_is_kept(web_app, web_client, monkeypatch):
     def upload(cid):
         history = web_app.conversations.get(cid)
         history.append({"role": "user", "content": "[File: notes.txt]\n\nhello"})
-        web_app.conversations.save(cid, history)
+        web_app.conversations.save(cid, history, shared=True)
 
     _stream_with_change_midway(web_app, web_client, monkeypatch, upload)
 

@@ -115,8 +115,8 @@ What the app keeps:
 - **Chats**: as plain, unencrypted files in `SAVED_CHATS_DIR` (default `./saved_chats`, which git ignores), one per chat
   with its last 500 messages, until you delete them. Settings, Saved chats shows the folder, switches saving off, deletes them all, or deletes old
   ones by itself if you ask for that.
-  Only a browser on the computer that runs the app sees them, unless `SAVE_CHATS=true`. That includes other people who use
-  the same computer while the app runs. With saving off, a chat is only in the server's memory, until New chat or a restart.
+  Only a browser on the computer that runs the app that has shown [the access code](web-ui-guide.md#the-access-code) sees
+  them. In an app served to others, `SAVE_CHATS=true` shows them to every visitor. With saving off, a chat is only in the server's memory, until New chat or a restart.
 - **Uploaded files**: on disk in `UPLOAD_DIR` (default `./uploads`), deleted with their chat, or after `UPLOAD_RETENTION_DAYS` (default 30; `0` keeps them).
 - **Settings**: keys saved in Settings go to `.env`; other settings to `config.json`. `local-access-code.txt` holds the code that
   shows a browser is on this computer.

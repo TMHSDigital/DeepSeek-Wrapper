@@ -24,12 +24,19 @@ uvicorn deepseek_wrapper.web:app --host 0.0.0.0 --port 8000 --workers 1
 
 Keep a single worker: chat histories, the selected model, tools set up in Settings and tool caches live in the server process, so with several workers each request could land on a process with different state.
 
+### Who can open the app
+
 The web UI has no login. It only answers requests whose `Host` header is listed in `ALLOWED_HOSTS` (default `localhost,127.0.0.1`), and it refuses state-changing requests sent from other sites. Before binding to `0.0.0.0`, set `ALLOWED_HOSTS` to the host names you serve it under, set a fixed `SESSION_SECRET_KEY`, and put it behind a reverse proxy that requires authentication.
 
-Saved chats are one list for the whole app, so they are off for anyone who is not on the computer that runs it. A proxy on
-that same computer can hide this: the app notices the usual headers (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `Via`),
-but a proxy that sends none and rewrites `Host` to `127.0.0.1`, as nginx does by default, looks like a local browser.
-Set `SAVE_CHATS=false` whenever you put a proxy or tunnel in front of the app.
+| How the app is reached | What it asks for |
+|------------------------|------------------|
+| On its own computer, with only local names in `ALLOWED_HOSTS` (the default) | [The access code](web-ui-guide.md#the-access-code), for everything. A proxy that names itself is refused |
+| Under another name in `ALLOWED_HOSTS` | Nothing: anyone who gets through can chat with your key |
+| In a container, or from another computer when it listens on `0.0.0.0` | Nothing: anyone who gets through can chat with your key |
+
+So behind a proxy on the same computer, set `ALLOWED_HOSTS` to the public name and let the proxy pass `Host` on (in nginx,
+`proxy_set_header Host $host;`). In the last two cases there are no saved chats, unless `SAVE_CHATS=true` gives all of them to
+every visitor, and keys cannot be changed in Settings.
 
 ## Docker Deployment
 
@@ -52,6 +59,9 @@ their own lines, because Docker does not strip inline comments.
 ```bash
 DEEPSEEK_API_KEY=your_api_key_here docker compose up -d
 ```
+
+Port 8000 is then open to your whole network, and whoever reaches it can chat with your key. To keep it to your own computer,
+publish it as `127.0.0.1:8000:8000`.
 
 Settings cannot change keys, email or automatic deletion in a container, because the app cannot tell who is at its computer.
 Pass them as environment variables.
@@ -104,7 +114,7 @@ For the DeepSeek settings, an environment variable overrides the settings file, 
 | `LOG_LEVEL` | Log level for the app (`DEBUG` adds metadata only, never message content) | INFO |
 | `UPLOAD_DIR` | Directory where uploaded files are stored. Use a folder for uploads only: the app serves and deletes only the files it stored there | `uploads` in the working directory |
 | `UPLOAD_RETENTION_DAYS` | Uploaded files older than this many days are deleted; `0` keeps them. Deleting a chat also deletes its uploads | 30 |
-| `SAVE_CHATS` | Keep chats as files. Unset: the switch in Settings decides, and only a browser on the computer that runs the app can use saved chats. `true`: every visitor's chats are saved **and every visitor can read and delete all of them**. `false`: never | unset |
+| `SAVE_CHATS` | Keep chats as files. Unset: the switch in Settings decides, and only a browser that has shown the access code can use saved chats. `true`: always save. In an app served to others or in a container, every visitor's chats are saved **and every visitor can read and delete all of them**. `false`: never | unset |
 | `SAVED_CHATS_DIR` | Folder for the saved chats (plain, unencrypted files) | `saved_chats` in the working directory |
 | `CHAT_RETENTION_DAYS` | Saved chats unchanged for this many days are deleted; `0` keeps them. Unset: the choice in Settings, which is Never at first | unset |
 | `MAX_CONTEXT_TOKENS` | Rough token budget for the history sent with each message; the oldest messages are left out beyond it, and the reply says how many | 64000 |

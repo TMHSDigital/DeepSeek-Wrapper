@@ -11,18 +11,22 @@ if REQUIRE_BROWSER:
 else:
     sync_api = pytest.importorskip("playwright.sync_api")
 
+# The browser is a program of its own, so it is told as well: only this computer, and
+# the site chat.html loads its three script libraries from.
+ONLY_HERE = ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE cdn.jsdelivr.net"]
+
 REPLY = "Smoke test reply"
 
 
 def launch(p):
     try:
-        return p.chromium.launch()
+        return p.chromium.launch(args=ONLY_HERE)
     except Exception:
         pass
     # Fall back to an installed Chrome or Edge on developer machines.
     for channel in ("chrome", "msedge"):
         try:
-            return p.chromium.launch(channel=channel)
+            return p.chromium.launch(channel=channel, args=ONLY_HERE)
         except Exception:
             continue
     if REQUIRE_BROWSER:

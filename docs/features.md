@@ -54,7 +54,8 @@ DeepSeek's context cache still applies. The exact time comes from the date and t
 
 ## What it does not do
 
-- There is no login. Do not expose the page to the internet without putting authentication in front of it.
+- There is no login for an app served to others. Do not expose the page to the internet without putting authentication in
+  front of it. On your own computer, the page opens only after [the access code](web-ui-guide.md#the-access-code).
 - There are no user accounts, so the saved chats are one list. By default only a browser on the same computer gets it.
 - There is no rate limiting on the chat page, and no filtering of what the model says.
 - The model cannot see images; only the file name is shared with it.

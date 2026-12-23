@@ -19,7 +19,11 @@ def local(web_app, monkeypatch):
 
     monkeypatch.setattr(web_app.client, "async_chat_completion_stream_events", fake_stream)
     monkeypatch.setattr(web_app.client, "list_tools", lambda: [])
-    return lambda host="127.0.0.1": TestClient(web_app.app, base_url="http://localhost", client=(host, 50000))
+    def client(host="127.0.0.1"):
+        shown = web_app.local_access.browser_pass(web_app.LOCAL_ACCESS_DIR)
+        return TestClient(web_app.app, base_url="http://localhost", client=(host, 50000),
+                          headers={"Origin": "http://localhost", "X-Local-Access": shown})
+    return client
 
 
 def _ask(client, text, chat="", **body):
@@ -337,12 +341,11 @@ def test_saved_files_are_plain_json(web_app, local):
 
 
 @pytest.mark.parametrize("header", ["X-Forwarded-For", "X-Real-IP", "Forwarded", "Via"])
-def test_visitors_through_a_proxy_on_this_computer_get_no_saved_chats(web_app, header):
-    from fastapi.testclient import TestClient
-
-    local = TestClient(web_app.app, base_url="http://localhost", client=("127.0.0.1", 50000))
+def test_visitors_through_a_proxy_on_this_computer_get_no_saved_chats(local, header):
+    local = local()
     assert local.get("/api/conversations").json()["available"] is True
-    assert local.get("/api/conversations", headers={header: "203.0.113.9"}).json()["available"] is False
+    refused = local.get("/api/conversations", headers={header: "203.0.113.9"})
+    assert refused.status_code == 403 and refused.json()["needs"] == "elsewhere"
 
 
 def test_new_chat_is_empty_even_if_a_late_answer_restores_the_old_cookie(web_app, local):

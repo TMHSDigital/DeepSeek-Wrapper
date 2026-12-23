@@ -65,7 +65,11 @@
             } else {
                 // Show the server's reason ("File too large", "File type not allowed").
                 let reason = '';
-                try { reason = JSON.parse(xhr.responseText).error || ''; } catch (_) {}
+                try {
+                    const data = JSON.parse(xhr.responseText);
+                    if (lockedOut(data)) return;
+                    reason = data.error || '';
+                } catch (_) {}
                 showUploadStatus(`${file.name} was not attached` + (reason ? ': ' + reason : '.'), true);
             }
         };
@@ -150,14 +154,14 @@
     const themeToggle = document.getElementById('theme-toggle');
     function nameThemeToggle() {
         themeToggle.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark';
-        themeToggle.setAttribute('aria-label', `Switch to ${themeToggle.textContent.toLowerCase()} colours`);
+        themeToggle.setAttribute('aria-label', `Switch to ${themeToggle.textContent.toLowerCase()} colors`);
     }
     themeToggle.addEventListener('click', function() {
         setPref('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
         applyAppearance();
         settingsChanged();
     });
-    // The colours also change with the computer and in Settings.
+    // The colors also change with the computer and in Settings.
     new MutationObserver(nameThemeToggle).observe(document.documentElement, { attributeFilter: ['data-theme'] });
     nameThemeToggle();
 
@@ -189,6 +193,7 @@
                 window.location.href = '/';
                 return;
             }
+            if (lockedOut(data)) return;
             showToast(data.error || 'Could not import that file.', 'error');
         } catch (error) {
             showToast('Could not import that file.', 'error');

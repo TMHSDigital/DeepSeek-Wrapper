@@ -57,7 +57,7 @@ import pytest
 
 def _request(session):
     scope = {"type": "http", "method": "POST", "path": "/chat/stream", "headers": [],
-             "query_string": b"", "session": session}
+             "query_string": b"", "session": session, "client": ("testclient", 1), "server": ("testserver", 80)}
     return Request(scope)
 
 
@@ -143,7 +143,7 @@ async def test_without_a_message_the_last_user_message_is_answered_once(web_app,
     assert gen_events[-1].startswith("data: ") and json.loads(gen_events[-1][6:])["type"] == "complete"
 
     # Resend with no message while the last stored message is the user's.
-    web_app.conversations.save(session["conversation_id"], _stored(web_app, session)[:1])
+    web_app.conversations.save(session["conversation_id"], _stored(web_app, session)[:1], shared=True)
     gen = await _open_stream(web_app, session)
     [e async for e in gen]
     assert [m["role"] for m in _stored(web_app, session)] == ["user", "assistant"]

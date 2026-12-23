@@ -177,6 +177,7 @@
         try {
             const response = await fetch(url, { method: 'DELETE' });
             const data = await response.json().catch(() => ({}));
+            lockedOut(data);
             return response.ok && data.success ? '' : (data.error || 'Could not delete it.');
         } catch (error) {
             return 'Could not reach the app. Is it still running?';
@@ -190,6 +191,7 @@
         } catch (error) {
             return null;
         }
+        if (lockedOut(data)) return null;
         const chats = data.conversations || [];
         byId('saved-chats').hidden = !data.available;
         // Leave the list alone while a delete is being confirmed in it.
