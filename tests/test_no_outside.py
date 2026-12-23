@@ -61,8 +61,10 @@ def test_other_ways_to_send_or_look_up_are_refused():
             s.bind(("127.0.0.1", 0))
             await asyncio.get_running_loop().sock_sendto(s, b"x", (OUTSIDE, 53))
 
-    for way in (lambda: socket.gethostbyaddr(OUTSIDE), lambda: socket.getnameinfo((OUTSIDE, 53), 0),
-                lambda: asyncio.run(send_from_a_socket())):
+    ways = [lambda: socket.gethostbyaddr(OUTSIDE), lambda: socket.getnameinfo((OUTSIDE, 53), 0)]
+    if hasattr(asyncio.AbstractEventLoop, "sock_sendto"):  # new in Python 3.11
+        ways.append(lambda: asyncio.run(send_from_a_socket()))
+    for way in ways:
         with pytest.raises(socket.gaierror, match="tests may not"):
             way()
     try:

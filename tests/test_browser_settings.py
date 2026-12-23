@@ -461,6 +461,20 @@ def test_deleting_the_open_chat_is_confirmed_after_the_page_is_loaded_again(page
     until(page, "document.activeElement.textContent === 'Saved chats'")
 
 
+def test_the_heading_keeps_the_focus_when_the_page_is_slow_to_finish(page):
+    """The browser goes to the place that #settings names once more when everything has loaded."""
+    held = []
+    page.route("**/slow.png", lambda route: held.append(route))
+    page.add_init_script("""document.addEventListener('DOMContentLoaded', () => {
+        const slow = new Image(); slow.src = '/slow.png'; document.body.append(slow); })""")
+    page.goto(page.url.split("#")[0] + "?again=1#settings", wait_until="commit")
+    page.wait_for_selector("#settings section")
+    until(page, "document.activeElement.textContent === 'Settings'")
+    page.evaluate("document.getElementById('settings').focus()")  # as the browser does it, at a moment it chooses
+    held[0].abort()
+    until(page, "document.readyState === 'complete' && document.activeElement.textContent === 'Settings'")
+
+
 def test_nothing_is_claimed_while_the_app_does_not_answer(page):
     page.route("**/api/settings", lambda route: route.abort())
     page.evaluate("openSettings()")

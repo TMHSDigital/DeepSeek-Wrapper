@@ -1078,9 +1078,12 @@
         if (location.hash !== '#settings') return;
         let said = '';
         try { said = sessionStorage.getItem('ds_said') || ''; sessionStorage.removeItem('ds_said'); } catch (error) { /* no message */ }
-        const ready = show(said ? 'Saved chats' : undefined);
+        const section = said ? 'Saved chats' : undefined, ready = show(section);
         reading.opened = getPref('ds_details_default');
         await ready;
         if (said) say(said);
+        // When everything has loaded, the browser goes to the place the address names and takes the focus from the heading.
+        if (document.readyState !== 'complete') await new Promise(done => window.addEventListener('load', done, { once: true }));
+        setTimeout(() => { if (built && document.activeElement === main) arrive(section); });
     });
 })();
