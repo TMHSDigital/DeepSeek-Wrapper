@@ -2,7 +2,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="deepseek-wrapper",
-    version="0.4.0",
+    version="0.5.0",
     description="Python wrapper for DeepSeek LLM API (local and remote)",
     author="TMHSDigital",
     url="https://github.com/TMHSDigital/deepseek-wrapper",

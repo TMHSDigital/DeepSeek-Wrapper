@@ -6,6 +6,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Changed
 
 - The page, your chats and their files open only after the browser has shown the access code, which is in `local-access-code.txt` in the folder the app was started in. `DeepSeek Chat.cmd` and `deepseek-wrapper web --open` do that for you; opened another way, the page asks once in each browser until the app restarts. This covers sending messages and every API route except `GET /healthz`. Scripts that call the API of an app on their own computer need the code too; see the [API reference](docs/api-reference.md#the-access-code). An app served to others through `ALLOWED_HOSTS`, or in a container, does not ask.
@@ -259,6 +261,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - `docs/deployment.md` describes `ALLOWED_HOSTS`, the `SESSION_SECRET_KEY` default, and what to set before binding to `0.0.0.0`. (8720c63)
 
+[0.5.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.5.0
 [0.4.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.4.0
 [0.3.0]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.3.0
 [0.2.1]: https://github.com/TMHSDigital/DeepSeek-Wrapper/releases/tag/v0.2.1
